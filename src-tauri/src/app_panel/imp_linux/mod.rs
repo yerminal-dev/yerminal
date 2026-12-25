@@ -3,13 +3,15 @@ use crate::design::launch::{LaunchError, LaunchSpec, Started};
 use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 
+mod browser;
 mod detect;
 // The backends that construct every variant come with the next steps (GNOME Shell, X11).
 #[allow(dead_code)]
 mod host;
-// Used by the launchers that come with the backends.
+// `wait_for_window` is for programs the design area starts, which come later.
 #[allow(dead_code)]
 mod launch;
+mod own_app;
 mod pass;
 mod session;
 
@@ -65,17 +67,36 @@ fn hooks(app: &AppHandle, session: &Arc<Session>) -> Hooks {
     }
 }
 
-/// Launching (browser and own apps) comes with the backends: a session without one never gets
-/// here, and one with a backend has nothing to launch with yet.
+/// Opens a site in the user's own browser or one of the user's own apps. The program is looked up
+/// inside the launch, so an app that is already open is only activated.
 pub fn open(
     app: &AppHandle,
     id: &str,
     launch: Launch,
     rect: DockRect,
 ) -> Result<PanelState, String> {
-    imp_other::open(app, id, launch, rect)
+    let Some(session) = session() else {
+        return imp_other::open(app, id, launch, rect);
+    };
+    let (custom, mode) = match &launch {
+        Launch::Browser(site) => (false, site.mode),
+        Launch::Custom(_) => (true, app_panel_apps::WindowMode::default()),
+    };
+    let request = OpenRequest {
+        id,
+        custom,
+        mode,
+        free: app_panel_apps::stored_free_rect(app, id).map(PhysicalRect::from),
+    };
+    let (view, hooks) = (view(app, rect)?, hooks(app, session));
+    session.open_with(request, view, hooks, |host| match &launch {
+        Launch::Browser(site) => browser::obtain_site(host, &site.url),
+        Launch::Custom(own) => own_app::obtain(host, own),
+    })
 }
 
+/// Opens a site by its address (debug builds only). The window is recognised by its address, so
+/// the title hint is not needed here.
 #[cfg(debug_assertions)]
 pub fn open_url(
     app: &AppHandle,
@@ -85,7 +106,16 @@ pub fn open_url(
     mode: app_panel_apps::WindowMode,
     rect: DockRect,
 ) -> Result<PanelState, String> {
-    imp_other::open_url(app, id, url, hint, mode, rect)
+    if session().is_none() {
+        return imp_other::open_url(app, id, url, hint, mode, rect);
+    }
+    let site = app_panel_apps::WebTarget {
+        id: id.to_owned(),
+        url: url.to_owned(),
+        title_hint: hint.to_owned(),
+        mode,
+    };
+    open(app, id, Launch::Browser(site), rect)
 }
 
 pub fn activate(app: &AppHandle, id: &str, rect: DockRect) -> Result<PanelState, String> {
@@ -161,8 +191,14 @@ pub fn release_all(non_blocking: bool) {
     }
 }
 
+/// The icon of an open own app, from its desktop entry. A site has none here: the browser's icon
+/// would say nothing about it, and the page shows its own.
 pub fn app_icon(id: &str) -> Option<String> {
-    imp_other::app_icon(id)
+    let Some(session) = session() else {
+        return imp_other::app_icon(id);
+    };
+    let open = session.state().apps.iter().any(|open| open == id);
+    own_app::icon(id).filter(|_| open)
 }
 
 pub fn start_for_design(spec: &LaunchSpec) -> Result<Started, LaunchError> {

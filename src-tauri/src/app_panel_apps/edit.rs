@@ -29,7 +29,7 @@ pub fn add(
 ) -> Result<CustomApp, String> {
     let name = clean_name(name)?;
     let args = clean_args(args)?;
-    check_exe_syntax(exe_path)?;
+    check_app_path(exe_path)?;
     if list.iter().any(|a| same_exe(&a.exe_path, exe_path)) {
         return Err("That app is already in the list".to_owned());
     }
