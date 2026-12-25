@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { PointerMenu, type PointerMenuItem, type PointerMenuTarget } from "../workspace/PointerMenu";
 import { PublishRemoteDialog, type GithubAccount, type PublishChoice } from "./PublishRemoteDialog";
 import { suggestRepoName } from "./remoteUrl";
+import { maskUrlCredentials, summarizeGitMessage as summarize } from "./syncMessage";
 import "./git-sync.css";
 
 type RemoteState = { branch: string | null; upstream: string | null; ahead: number; behind: number; hasRemote: boolean };
@@ -28,12 +29,6 @@ type Props = {
   publishSlot?: HTMLElement | null;
 };
 
-function summarize(label: string, message: string): string {
-  const lines = String(message).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const text = lines.length > 2 ? lines.slice(-2).join(" · ") : lines.join(" · ");
-  return `${label}: ${text.length > 220 ? `${text.slice(0, 217)}…` : text || "done"}`;
-}
-
 /**
  * Remote toolbar of a repository: Push (or Publish) and Pull stay visible with their counts;
  * Fetch, New branch, Refresh and the list/tree switch live in the ⋯ menu.
@@ -42,6 +37,8 @@ function summarize(label: string, message: string): string {
 export function SyncBar({ repoPath, refreshKey, onChanged, onError, onAheadChange, onNewBranch, onRefresh, view = "list", onViewChange, onDiscardAll, publishSlot }: Props) {
   const [state, setState] = useState<RemoteState | null>(null);
   const [busy, setBusy] = useState<Operation | null>(null);
+  const [failure, setFailure] = useState<{ label: string; output: string } | null>(null);
+  const [showOutput, setShowOutput] = useState(false);
   const [menu, setMenu] = useState<PointerMenuTarget | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [account, setAccount] = useState<GithubAccount | null>(null);
@@ -61,12 +58,14 @@ export function SyncBar({ repoPath, refreshKey, onChanged, onError, onAheadChang
 
   const run = async (operation: Operation) => {
     if (busy) return;
+    setFailure(null);
     setBusy(operation);
     const label = operation === "fetch" ? "Fetch" : operation === "pull" ? "Pull" : state?.upstream ? "Push" : "Publish";
     try {
       const message = await invoke<string>(`git_${operation}`, { path: repoPath });
       onError(summarize(label, message));
     } catch (reason) {
+      setFailure({ label: `${label} failed`, output: maskUrlCredentials(String(reason)) });
       onError(summarize(`${label} failed`, String(reason)));
     } finally {
       setBusy(null);
@@ -88,6 +87,7 @@ export function SyncBar({ repoPath, refreshKey, onChanged, onError, onAheadChang
   const publishNew = async (choice: PublishChoice) => {
     setPublishing(false);
     if (busy) return;
+    setFailure(null);
     setBusy("push");
     try {
       const message = choice.kind === "github"
@@ -95,6 +95,7 @@ export function SyncBar({ repoPath, refreshKey, onChanged, onError, onAheadChang
         : await invoke<string>("git_add_remote_publish", { path: repoPath, name: choice.name, url: choice.url });
       onError(summarize("Publish", message));
     } catch (reason) {
+      setFailure({ label: "Publish failed", output: maskUrlCredentials(String(reason)) });
       onError(summarize("Publish failed", String(reason)));
     } finally {
       setBusy(null);
@@ -157,6 +158,13 @@ export function SyncBar({ repoPath, refreshKey, onChanged, onError, onAheadChang
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
     </button>
     {publishCard && publishSlot && createPortal(<div className="publish-card"><span className="publish-card-title">{state?.branch} is not on a remote</span><button type="button" className="publish-card-button" disabled={busy !== null} onClick={() => (hasRemote ? void run("push") : openPublish())}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M7 18a4 4 0 0 1-.5-7.97A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9zM12 16V9m-3 3 3-3 3 3" /></svg>Publish branch</button></div>, publishSlot)}
+    {failure && <button type="button" className="sync-button sync-output" onClick={() => setShowOutput(true)} title="Show the full Git output"><span>Show output</span></button>}
+    {failure && showOutput && createPortal(<div className="git-confirm-backdrop" onMouseDown={() => setShowOutput(false)}>
+      <section className="git-confirm-dialog" role="dialog" aria-modal="true" aria-label="Git output" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="git-confirm-heading"><div><h2>{failure.label}</h2></div></div>
+        <pre className="git-output">{failure.output}</pre>
+        <footer><button type="button" autoFocus onClick={() => setShowOutput(false)}>Close</button></footer>
+      </section></div>, document.body)}
     <PointerMenu target={menu} onClose={closeMenu} />
     {publishing && state?.branch && <PublishRemoteDialog branch={state.branch} defaultRepoName={suggestRepoName(repoPath.split(/[\\/]/).filter(Boolean).pop() ?? "")} account={account} onSubmit={(choice) => void publishNew(choice)} onCancel={() => setPublishing(false)} />}
   </div>;

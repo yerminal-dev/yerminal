@@ -28,7 +28,7 @@ export type FileChange = { path: string; kind: string; staged: boolean; unstaged
 /** What the discard confirmation names: one file (old single-file command) or a folder / all changes (batched command). */
 type DiscardTarget = { label: string; paths: string[]; single: boolean };
 
-export function GitRepositoryChanges({ repoInfo, refreshNonce, onBranchChanged, onPendingChange, onOpenDiff, onOpenFile, onOpenCommitFile, onError }: { repoInfo: RepositoryInfo; refreshNonce: number; onBranchChanged: () => void; onPendingChange?: (root: string, pending: boolean) => void; onOpenDiff: (root: string, change: FileChange, staged: boolean, summary: string) => void; onOpenFile: (root: string, relativePath: string) => void; onOpenCommitFile: (root: string, commit: CommitInfo, file: CommitFileChange) => void; onError: (message: string) => void }) {
+export function GitRepositoryChanges({ repoInfo, refreshNonce, onBranchChanged, onPendingChange, onOpenDiff, onOpenFile, onOpenCommitFile, onDiffSummary, onError }: { repoInfo: RepositoryInfo; refreshNonce: number; onBranchChanged: () => void; onPendingChange?: (root: string, pending: boolean) => void; onOpenDiff: (root: string, change: FileChange, staged: boolean, summary: string) => void; onOpenFile: (root: string, relativePath: string) => void; onOpenCommitFile: (root: string, commit: CommitInfo, file: CommitFileChange) => void; /** Called whenever the summary shown under an open diff changes, so open diffs stay current. */ onDiffSummary?: (root: string, summary: string) => void; onError: (message: string) => void }) {
   const repoPath = repoInfo.root;
   const [changes, setChanges] = useState<FileChange[]>([]);
   const [fileAction, setFileAction] = useState<{ path: string; action: string } | null>(null);
@@ -64,6 +64,7 @@ export function GitRepositoryChanges({ repoInfo, refreshNonce, onBranchChanged, 
   }, [repoPath, changes.length, aheadCount, onPendingChange]);
   const stagedChanges = changes.filter((change) => change.staged);
   const unstagedChanges = changes.filter((change) => change.unstaged);
+  const diffSummary = `${repoInfo.branch} · ${stagedChanges.length} staged · ${unstagedChanges.length} changed`;
   const conflictedPaths = changes.filter((change) => change.kind === "conflicted").map((change) => change.path);
 
   /** Last applied branch/state; the remote, outgoing and history reads re-run only when it changes (or a commit forces it). */
@@ -204,10 +205,12 @@ export function GitRepositoryChanges({ repoInfo, refreshNonce, onBranchChanged, 
   };
 
   useEffect(() => { void refresh(); }, [refresh, refreshNonce]);
+  // The bar under an open diff shows this text; push it on every change so it never keeps the counts of the click.
+  useEffect(() => { if (statusLoaded) onDiffSummary?.(repoInfo.root, diffSummary); }, [statusLoaded, repoInfo.root, diffSummary, onDiffSummary]);
   useEffect(() => { setDiscardTarget(null); }, [repoPath]);
 
   const renderChangeRow = (change: FileChange, staged: boolean, depth = -1) => { const rowKey = `${staged ? "staged" : "unstaged"}:${change.path}`; return <div className={`change-row${selectedKey === rowKey ? " selected" : ""}`} key={rowKey}>
-    <button className="change-main-row" aria-current={selectedKey === rowKey ? "true" : undefined} onClick={() => { setSelectedKey(rowKey); onOpenDiff(repoInfo.root, change, staged, `${repoInfo.branch} · ${stagedChanges.length} staged · ${unstagedChanges.length} changed`); }} type="button" title={change.path} style={depth >= 0 ? { paddingLeft: 13 + depth * 12 } : undefined}>
+    <button className="change-main-row" aria-current={selectedKey === rowKey ? "true" : undefined} onClick={() => { setSelectedKey(rowKey); onOpenDiff(repoInfo.root, change, staged, diffSummary); }} type="button" title={change.path} style={depth >= 0 ? { paddingLeft: 13 + depth * 12 } : undefined}>
       {/* Reference row: a file glyph, name and folder on the left, the status letter on the right. The group says which list it is. */}
       <svg className="change-file-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>
       <span className="change-name">

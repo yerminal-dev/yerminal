@@ -19,6 +19,35 @@ function renderInput(overrides: Partial<Parameters<typeof NewEntryInput>[0]> = {
   return props;
 }
 
+describe("validateEntryName on Linux", () => {
+  it("accepts names that only Windows forbids", () => {
+    for (const name of ["a:b.txt", "a\\b", "what?.txt", "trailing.", "CON", "nul.txt", "a*b"]) {
+      expect(validateEntryName(name, [], "linux"), name).toBeNull();
+    }
+  });
+
+  it("still rejects empty names, slashes, dot and dot-dot", () => {
+    for (const name of ["", "   ", "a/b", ".", ".."]) {
+      expect(validateEntryName(name, [], "linux"), name).not.toBeNull();
+    }
+  });
+
+  it("treats names that differ only by case as different", () => {
+    expect(validateEntryName("MAIN.ts", ["main.ts"], "linux")).toBeNull();
+    expect(validateEntryName("main.ts", ["main.ts"], "linux")).toMatch(/already exists/i);
+  });
+
+  it("uses the Linux rules when the page is marked as Linux", () => {
+    document.documentElement.dataset.platform = "linux";
+    try {
+      expect(validateEntryName("a:b.txt", [])).toBeNull();
+    } finally {
+      delete document.documentElement.dataset.platform;
+    }
+    expect(validateEntryName("a:b.txt", [])).not.toBeNull();
+  });
+});
+
 describe("validateEntryName", () => {
   it("rejects empty and whitespace-only names", () => {
     expect(validateEntryName("   ", [])).toMatch(/enter a name/i);

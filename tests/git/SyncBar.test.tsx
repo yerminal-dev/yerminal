@@ -176,6 +176,29 @@ describe("SyncBar", () => {
     await waitFor(() => expect(onError).toHaveBeenCalledWith("Pull: Fast-forward"));
   });
 
+  it("keeps the reason of a rejected push, masks URL credentials and opens the full output", async () => {
+    const user = userEvent.setup();
+    const output = [
+      "To https://me:s3cret@example.com/org/repo.git",
+      " ! [rejected]        main -> main (fetch first)",
+      "error: failed to push some refs to 'https://me:s3cret@example.com/org/repo.git'",
+      "hint: Updates were rejected because the remote contains work that you do not",
+      "hint: have locally.",
+    ].join("\n");
+    const { onError } = setup({ branch: "main", upstream: "origin/main", ahead: 1, behind: 0, hasRemote: true }, { git_push: () => { throw output; } });
+    await user.click(await screen.findByRole("button", { name: /Push/ }));
+    await waitFor(() => expect(onError).toHaveBeenCalled());
+    const message = String(onError.mock.calls[0][0]);
+    expect(message).toContain("fetch first");
+    expect(message).not.toContain("s3cret");
+    expect(message).not.toContain("hint:");
+    await user.click(await screen.findByRole("button", { name: /Show output/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Git output" });
+    expect(dialog.textContent).toContain("have locally.");
+    expect(dialog.textContent).not.toContain("s3cret");
+    expect(dialog.textContent).toContain("***@example.com");
+  });
+
   it("surfaces a failed operation and still refreshes", async () => {
     const user = userEvent.setup();
     const { onChanged, onError } = setup({ branch: "main", upstream: "origin/main", ahead: 0, behind: 1, hasRemote: true }, {

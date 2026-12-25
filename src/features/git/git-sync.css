@@ -28,3 +28,4 @@
 .sync-button.primary .sync-count { background: color-mix(in srgb, var(--theme-background) 22%, transparent); color: inherit; }
 .sync-button.sync-pull { background: transparent; border-color: var(--theme-border, #2c2c34); color: var(--theme-text); }
 .sync-button.sync-more svg { width: 16px; height: 16px; }
+.git-output { max-height: 40vh; margin: 0; overflow: auto; padding: 8px 12px; border: 1px solid var(--theme-border); border-radius: 8px; background: var(--theme-background); color: var(--theme-text); font: var(--fs-sm)/1.4 var(--font-mono, monospace); white-space: pre-wrap; word-break: break-word; user-select: text; }

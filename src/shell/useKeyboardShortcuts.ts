@@ -27,7 +27,8 @@ type UseKeyboardShortcutsArgs = {
 export function useKeyboardShortcuts({ terminalOpenPrompt, settingsOpen, quickOpenOpen, setQuickOpenOpen, setActiveTool, setActiveMainView, startTerminal, closeTerminal, activeTerminalId, splitActiveTerminal, activeGroupTerminals, focusTerminal, focusedTerminalView, activeTerminalWorkspace, activeViewKey, setTerminalViews, exitTerminalFocus }: UseKeyboardShortcutsArgs) {
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      const key = event.key.toLowerCase();
+      // WebKitGTK reports Shift+Tab as "Unidentified" or "ISO_Left_Tab"; the physical key is reliable.
+      const key = event.code === "Tab" ? "tab" : event.key.toLowerCase();
       const target = event.target;
       const isTerminalInput = target instanceof HTMLElement && target.matches(".xterm-helper-textarea");
       const isEditorInput = target instanceof HTMLElement && Boolean(target.closest(".monaco-code-editor"));
@@ -44,6 +45,10 @@ export function useKeyboardShortcuts({ terminalOpenPrompt, settingsOpen, quickOp
         exitTerminalFocus();
         return;
       }
+      // A modal dialog owns the keyboard: global shortcuts stay out of its way. Quick Open keeps its own
+      // shortcut only while it is the topmost modal (it toggles itself); non-modal popovers do not set aria-modal.
+      const modals = document.querySelectorAll("[aria-modal=\"true\"]");
+      if (modals.length > 0 && !(isQuickOpenShortcut && modals[modals.length - 1].getAttribute("aria-label") === "Quick Open")) return;
       if (isTextEntry && !isTerminalInput && !isEditorInput) {
         if (isQuickOpenShortcut) consumeShortcut();
         return;

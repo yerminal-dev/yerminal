@@ -10,7 +10,8 @@
 //!   itself; the agent starts its dev server first). `command`: Yerminal starts the program (no
 //!   shell; `cwd` absolute or relative to the project, default the project) and waits for its
 //!   window: it could not start: `launch_failed`; no window in time: `no_window` (it was stopped);
-//!   not Windows: `unsupported_platform`.
+//!   not Windows: `unsupported_platform`. Where design mode cannot be shown (`design_available`),
+//!   `design_open` and `design_highlight` answer `unsupported_platform` instead of success.
 //! - `design_get_round {project, n?}` -> `{round}`; no `n`: the newest open round. Items carry the
 //!   `ref` and `stale` of their element. No such round: `not_found`.
 //! - `design_get_skill {project}` -> `{name, content}` or `null`: the UI design skill of the project
@@ -135,8 +136,18 @@ fn check_url(url: &str) -> Result<(), BridgeError> {
     Ok(())
 }
 
+/// The page can only show design mode where the host supports it; otherwise an answer of success
+/// would tell the agent something is on screen that is not.
+fn require_design<C: DesignHost>(ctx: &C) -> Result<(), BridgeError> {
+    if ctx.design_available() {
+        return Ok(());
+    }
+    Err(BridgeError::new(codes::UNSUPPORTED_PLATFORM, "Design mode is not available on this platform"))
+}
+
 async fn design_open<C: DesignHost>(ctx: C, params: Value) -> MethodResult {
     let params: OpenParams = parse(DESIGN_OPEN, params)?;
+    require_design(&ctx)?;
     let target = open_target(params.target)?;
     let client = super::current_client();
     let caller_pid = super::current_peer_pid();
@@ -253,6 +264,7 @@ struct HighlightParams {
 
 async fn design_highlight<C: DesignHost>(ctx: C, params: Value) -> MethodResult {
     let params: HighlightParams = parse(DESIGN_HIGHLIGHT, params)?;
+    require_design(&ctx)?;
     blocking(move || {
         let project: Project = resolve_project(&params.project)?;
         match (&params.el, &params.area) {

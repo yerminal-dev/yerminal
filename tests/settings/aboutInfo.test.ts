@@ -27,6 +27,13 @@ describe("webviewLabel", () => {
     expect(webviewLabel(WINDOWS_EDGE)).toBe("WebView2 131.0.2903.70");
     expect(webviewLabel("Mozilla/5.0 (X11; Linux x86_64)")).toBe("Unknown");
   });
+
+  it("reports WebKitGTK with the native version on Linux and keeps the Windows text", () => {
+    const linux = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+    expect(webviewLabel(linux, "2.44.3")).toBe("WebKitGTK 2.44.3");
+    expect(webviewLabel(linux, null)).toBe("Unknown");
+    expect(webviewLabel(WINDOWS_EDGE, "2.44.3")).toBe("WebView2 131.0.2903.70");
+  });
 });
 
 describe("buildDiagnostics", () => {
@@ -36,6 +43,13 @@ describe("buildDiagnostics", () => {
       "Platform: Windows",
       "Webview: WebView2 131.0.2903.70",
     ]);
+  });
+});
+
+describe("buildDiagnostics on Linux", () => {
+  it("uses the native WebKitGTK version", () => {
+    const lines = buildDiagnostics({ version: "0.4.4", userAgent: "Mozilla/5.0 (X11; Linux x86_64)", webviewVersion: "2.44.3" }).split("\n");
+    expect(lines[2]).toBe("Webview: WebKitGTK 2.44.3");
   });
 });
 
