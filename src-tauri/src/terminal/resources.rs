@@ -4,6 +4,9 @@ use std::hash::Hash;
 use serde::Serialize;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
+#[cfg(target_os = "linux")]
+mod cpu_linux;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalResourceUsage {
@@ -44,6 +47,8 @@ pub(crate) struct TerminalProcessRoot {
 pub struct TerminalResourceMonitor {
     metrics_system: Option<System>,
     previous_process_start_times: HashMap<Pid, u64>,
+    #[cfg(target_os = "linux")]
+    cpu_usage: cpu_linux::CpuUsage<Pid>,
 }
 
 impl Default for TerminalResourceMonitor {
@@ -51,6 +56,8 @@ impl Default for TerminalResourceMonitor {
         Self {
             metrics_system: System::new().ok(),
             previous_process_start_times: HashMap::new(),
+            #[cfg(target_os = "linux")]
+            cpu_usage: cpu_linux::CpuUsage::default(),
         }
     }
 }
@@ -179,27 +186,35 @@ impl TerminalResourceMonitor {
                 false,
                 process_table_only().with_cpu().with_memory(),
             );
+            #[cfg(target_os = "linux")]
+            self.cpu_usage.update(std::time::Instant::now(), cpu_times(metrics_system, &measured));
         }
 
         let system: &System = metrics_system;
+        // Per process, 100 for a fully busy core; `None` while there is no usable delta.
+        #[cfg(target_os = "linux")]
+        let process_cpu = |pid: &Pid, _: &sysinfo::Process| self.cpu_usage.percent(pid);
+        #[cfg(not(target_os = "linux"))]
+        let process_cpu = |_: &Pid, process: &sysinfo::Process| Some(process.cpu_usage());
         let cpu_count = std::thread::available_parallelism()
             .map(|count| count.get() as f32)
             .unwrap_or(1.0);
         let sum = |process_ids: &HashSet<Pid>| {
             let mut memory_bytes = 0u64;
-            let mut cpu_usage = 0.0f32;
+            let mut cpu_usage = Some(0.0f32);
             for pid in process_ids {
                 if let Some(process) = system.process(pid.clone()) {
                     memory_bytes = memory_bytes.saturating_add(process.memory());
-                    cpu_usage += process.cpu_usage();
+                    cpu_usage = cpu_usage.zip(process_cpu(pid, process)).map(|(sum, cpu)| sum + cpu);
                 }
             }
             (memory_bytes, cpu_usage)
         };
         let previous = &self.previous_process_start_times;
-        let cpu_of = |process_ids: &HashSet<Pid>, cpu_usage: f32| {
-            cpu_sample_ready(process_ids, previous, &process_start_times)
-                .then(|| machine_cpu_percent(cpu_usage, cpu_count))
+        let cpu_of = |process_ids: &HashSet<Pid>, cpu_usage: Option<f32>| {
+            cpu_usage
+                .filter(|_| cpu_sample_ready(process_ids, previous, &process_start_times))
+                .map(|usage| machine_cpu_percent(usage, cpu_count))
         };
 
         let sessions = requested_trees
@@ -232,6 +247,20 @@ impl TerminalResourceMonitor {
         self.previous_process_start_times = process_start_times;
         TerminalResourceReport { sessions, total }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn cpu_times(system: &System, pids: &[Pid]) -> HashMap<Pid, cpu_linux::CpuTime> {
+    pids.iter()
+        .filter_map(|pid| {
+            let process = system.process(pid.clone())?;
+            let time = cpu_linux::CpuTime {
+                start_time: process.start_time(),
+                used_ms: process.accumulated_cpu_time(),
+            };
+            Some((pid.clone(), time))
+        })
+        .collect()
 }
 
 /// Parent to children, skipping links to a reused parent pid (a child older than its "parent").

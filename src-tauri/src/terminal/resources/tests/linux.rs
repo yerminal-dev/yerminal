@@ -1,4 +1,5 @@
-//! Measures real child processes: sysinfo lists threads as processes on Linux.
+//! Measures real child processes: sysinfo lists threads as processes on Linux, and its own CPU
+//! delta does not survive the two refresh passes of a sample.
 
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -83,4 +84,20 @@ fn threads_do_not_count_as_descendants() {
     let helper = start_threaded_helper();
     let mut system = System::new().expect("process table");
     assert!(roots_with_descendants(&mut system, &[helper.root()]).is_empty());
+}
+
+#[test]
+fn one_busy_thread_is_reported_as_one_busy_core() {
+    let busy = Running::start(Command::new("sh").args(["-c", "while :; do :; done"]));
+    let mut monitor = TerminalResourceMonitor::default();
+    assert_eq!(monitor.collect(vec![busy.root()])[0].cpu_percent, None);
+    let cores = std::thread::available_parallelism().map_or(1.0, |count| count.get() as f32);
+    // Two later samples: the value must not depend on the first delta only.
+    for _ in 0..2 {
+        std::thread::sleep(Duration::from_millis(500));
+        let percent = monitor.collect(vec![busy.root()])[0].cpu_percent.expect("cpu of a stable tree");
+        let core_percent = percent * cores;
+        // Wide on purpose: a loaded machine gives the loop only part of a core.
+        assert!((20.0..=115.0).contains(&core_percent), "{core_percent}% of a core");
+    }
 }
