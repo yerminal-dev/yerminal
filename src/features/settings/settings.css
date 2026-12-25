@@ -65,6 +65,7 @@
 .settings-row-text b { display: block; font-size: var(--fs-md); line-height: 18px; font-weight: 500; color: var(--theme-text); }
 .settings-row-text span { display: block; font-size: var(--fs-sm); line-height: 16px; color: var(--text-muted); }
 .settings-row-control { flex: none; display: flex; align-items: center; gap: 6px; }
+.settings-row-control .settings-status { margin: 0; white-space: nowrap; }
 /* The row holding a segmented control may shrink, so its labels truncate instead of overflowing the row. */
 .settings-row-control:has(> .settings-seg) { flex: 0 1 auto; min-width: 0; }
 

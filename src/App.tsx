@@ -4,6 +4,7 @@ import { GitGraphPanel } from "./features/git/GitGraphPanel";
 import { GitChanges } from "./features/git/GitChanges";
 import { AppPanelDock, type AppDragHandle } from "./features/app-panel/AppPanelDock";
 import { isWindowsPlatform } from "./features/app-panel/platform";
+import { refreshGnomeSetup, useGnomeSetup } from "./features/app-panel/gnomeSetup";
 import { RightActivityRail, type RailApp } from "./shell/RightActivityRail";
 import { DesignPane } from "./features/design/DesignPane";
 import { useDesign } from "./features/design/useDesign";
@@ -96,8 +97,13 @@ function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
   const appsSupported = isWindowsPlatform();
+  /** GNOME on Wayland has the Apps panel too, with the extension it asks for there; Design stays on Windows. */
+  const onGnome = useGnomeSetup().status !== null;
+  const appsAvailable = appsSupported || onGnome;
   const design = useDesign();
   const [appPanelOpen, setAppPanelOpen] = useState(() => appsSupported && readDockPrefs().open);
+  useEffect(() => { void refreshGnomeSetup(); }, []);
+  useEffect(() => { if (onGnome && readDockPrefs().open) setAppPanelOpen(true); }, [onGnome]);
   const setAppPanel = useCallback((next: boolean) => { setAppPanelOpen(next); writeDockPrefs({ open: next }); }, []);
   /** The app selection drawn inside the panel; the rail's Apps button toggles it, launching an app leaves it. */
   const [appBrowse, setAppBrowse] = useState(false);
@@ -166,7 +172,7 @@ function App() {
   // Where the hosted app is shown (issue #106) and the app marks: global, or per workspace with the
   // "Apps per workspace" setting (issue #137), which also gives each workspace its own hosted apps.
   const { icons: appIcons, setIcon: setAppIcon, placement: appPlacement, setPlacement: changeAppPlacement, scope: appScope } = useWorkspaceApps({
-    enabled: appsSupported && settings.appsPerWorkspace === true,
+    enabled: appsAvailable && settings.appsPerWorkspace === true,
     workspaceId: activeTerminalWorkspace?.id ?? null,
     workspaceIds: terminalWorkspaceState.workspaces.map((workspace) => workspace.id),
   });
@@ -391,9 +397,9 @@ function App() {
           </div>
         </Panel>
       </PanelGroup>
-      {appsSupported && <AppPanelDock open={appPanelOpen} onClose={() => setAppPanel(false)} onOpen={() => openAppPanel()} browse={appBrowse} onBrowseChange={setAppBrowse} placement={appPlacement} layout={terminalLayoutMode} stageHost={stageHost} onPlacementChange={changeAppPlacement} onHostedChange={setAppHosted} onAppsChange={handleAppsChange} activateRequest={appActivateRequest} contextMenuRequest={appContextMenuRequest} dragRef={appDragRef} appIcons={appIcons} onAppIconChange={setAppIcon} scope={appScope} />}
+      {appsAvailable && <AppPanelDock open={appPanelOpen} onClose={() => setAppPanel(false)} onOpen={() => openAppPanel()} browse={appBrowse} onBrowseChange={setAppBrowse} placement={appPlacement} layout={terminalLayoutMode} stageHost={stageHost} onPlacementChange={changeAppPlacement} onHostedChange={setAppHosted} onAppsChange={handleAppsChange} activateRequest={appActivateRequest} contextMenuRequest={appContextMenuRequest} dragRef={appDragRef} appIcons={appIcons} onAppIconChange={setAppIcon} scope={appScope} />}
       {appsSupported && design.active && <DesignPane design={design} />}
-      <RightActivityRail unsupported={!appsSupported} appsOpen={appPanelOpen && (appBrowse || !appHosted)} onToggleApps={toggleAppBrowse} apps={openApps} activeAppId={appPanelOpen && !appBrowse ? activeAppId : null} appIcons={appIcons} onSelectApp={selectRailApp} onAppContextMenu={openRailAppContextMenu} onAppPointerDown={(id, event) => appDragRef.current?.begin(id, event)} designOpen={design.active} onToggleDesign={appsSupported ? toggleDesign : undefined} />
+      <RightActivityRail unsupported={!appsAvailable} appsOpen={appPanelOpen && (appBrowse || !appHosted)} onToggleApps={toggleAppBrowse} apps={openApps} activeAppId={appPanelOpen && !appBrowse ? activeAppId : null} appIcons={appIcons} onSelectApp={selectRailApp} onAppContextMenu={openRailAppContextMenu} onAppPointerDown={(id, event) => appDragRef.current?.begin(id, event)} designOpen={design.active} onToggleDesign={appsSupported ? toggleDesign : undefined} />
       </div>
       {quickOpenOpen && <QuickOpenDialog
         workspaces={terminalWorkspaceState.workspaces}

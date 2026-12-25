@@ -23,6 +23,7 @@ mod capture;
 mod commands;
 mod free_plan;
 mod geometry;
+pub mod gnome_setup;
 mod icon;
 mod placement;
 mod registry;
