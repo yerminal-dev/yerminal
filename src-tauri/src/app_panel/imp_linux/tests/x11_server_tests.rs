@@ -1,5 +1,5 @@
 //! The X11 backend against a real server. Start one that nobody uses and name it:
-//! `Xvfb :97 -screen 0 1280x800x24 &` then
+//! `Xvfb :97 -screen 0 1280x800x24 -noreset &` then
 //! `YERMINAL_TEST_DISPLAY=:97 cargo test x11_server -- --ignored --test-threads=1`.
 //! With a window manager on it (an EWMH one) that one is tested, otherwise a small one in here
 //! plays its part: no frames and no title bars, minimized windows are unmapped.
@@ -213,18 +213,71 @@ fn closing_asks_and_a_dead_window_is_gone() {
     d.until("not listed", || d.find(d.app).is_none());
 }
 
-#[test]
-#[ignore = "needs an X server of its own: set YERMINAL_TEST_DISPLAY"]
-fn a_server_that_does_not_answer_is_given_up_in_time() {
-    let d = Desktop::start();
-    let saved = d.attach();
+/// Keeps the server from answering anybody but the test. False: this one does not honor that.
+fn grabbed(d: &Desktop) -> bool {
     d.conn.grab_server().unwrap().check().unwrap();
     // Xwayland lets everybody else go on, so nothing can be shown there.
     let (sender, answered) = std::sync::mpsc::channel();
     let name = display();
     std::thread::spawn(move || sender.send(RustConnection::connect(Some(&name)).is_ok()));
-    if answered.recv_timeout(Duration::from_millis(300)) == Ok(true) {
+    let honored = answered.recv_timeout(Duration::from_millis(300)) != Ok(true);
+    if !honored {
         eprintln!("skipped: this server does not honor a grab");
+    }
+    honored
+}
+
+#[test]
+#[ignore = "needs an X server of its own: set YERMINAL_TEST_DISPLAY"]
+fn a_window_whose_release_failed_is_not_cut_again() {
+    let d = Desktop::start();
+    let app = d.app as WindowId;
+    let saved = d.attach();
+    let window = rect(450, 60, 420, 500);
+    let clip = rect(0, 20, 400, 450);
+    d.host.place(app, &Placement::At { window, clip }).unwrap();
+    assert_eq!(d.shape(d.app, SK::BOUNDING), [clip]);
+    if !grabbed(&d) {
+        return;
+    }
+    assert_eq!(d.host.release(app, saved), Err(HostError::NotAnswering));
+    d.conn.ungrab_server().unwrap().check().unwrap();
+    d.until("listed again", || d.host.list().is_ok());
+
+    // As a try that got half way leaves it. `list` repairs a hosted window every 200 ms.
+    let whole = rect(0, 0, 420, 500);
+    let all = Rectangle {
+        x: 0,
+        y: 0,
+        width: 420,
+        height: 500,
+    };
+    for kind in [SK::BOUNDING, SK::INPUT] {
+        d.conn
+            .shape_rectangles(SO::SET, kind, ClipOrdering::UNSORTED, d.app, 0, 0, &[all])
+            .unwrap()
+            .check()
+            .unwrap();
+    }
+    let end = Instant::now() + Duration::from_millis(700);
+    while Instant::now() < end {
+        d.host.list().unwrap();
+        for kind in [SK::BOUNDING, SK::INPUT] {
+            assert_eq!(d.shape(d.app, kind), [whole]);
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    // The next try still knows what to give back.
+    d.host.release(app, saved).unwrap();
+    d.until("given back", || d.info(d.app).frame == saved);
+}
+
+#[test]
+#[ignore = "needs an X server of its own: set YERMINAL_TEST_DISPLAY"]
+fn a_server_that_does_not_answer_is_given_up_in_time() {
+    let d = Desktop::start();
+    let saved = d.attach();
+    if !grabbed(&d) {
         return;
     }
     let started = Instant::now();
