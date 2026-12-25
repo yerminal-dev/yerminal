@@ -107,6 +107,18 @@ fn create_directory_rejects_paths_outside_root() {
     }
 }
 
+#[cfg(not(windows))]
+#[test]
+fn validate_new_entry_name_follows_unix_rules() {
+    for name in ["", "  ", ".", "..", "a/b", "na\0me"] {
+        assert!(validate_new_entry_name(name).is_err(), "{name:?}");
+    }
+    for name in ["notes.txt", "a:b.txt", "a\\b", "what?.txt", "trailing.", "CON", "nul.txt", "dots..inside"] {
+        assert!(validate_new_entry_name(name).is_ok(), "{name}");
+    }
+}
+
+#[cfg(windows)]
 #[test]
 fn validate_new_entry_name_rejects_unsafe_names() {
     for name in ["", "  ", ".", "..", "a/b", "a\\b", "a:b", "na\0me", " name "] {
@@ -228,6 +240,7 @@ fn write_text_file_only_creates_empty_files_with_valid_names_and_parents() {
     );
     assert!(!dir.path().join("new.txt").exists());
 
+    #[cfg(windows)]
     for reserved in ["CON", "con.txt", "NUL.log", "COM1"] {
         let error =
             write_text_file(&root, &fixture_path(&dir, reserved), "", "").unwrap_err();
