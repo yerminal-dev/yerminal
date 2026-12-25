@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import licenseText from "../../../LICENSE?raw";
 import { RELEASES, type ReleaseNote } from "../releaseNotes/releaseNotes";
@@ -32,18 +33,33 @@ export function platformLabel(userAgent: string): string {
   return "Unknown";
 }
 
-/** The app runs in WebView2 on Windows, which identifies itself with an Edg/ token. */
-export function webviewLabel(userAgent: string): string {
+/**
+ * The app runs in WebView2 on Windows, which identifies itself with an Edg/ token. On Linux the
+ * user agent of WebKitGTK carries a fixed version, so the version reported by the backend is used.
+ */
+export function webviewLabel(userAgent: string, nativeVersion?: string | null): string {
   const match = /Edg\/([\d.]+)/.exec(userAgent);
-  return match ? `WebView2 ${match[1]}` : "Unknown";
+  if (match) return `WebView2 ${match[1]}`;
+  if (nativeVersion && platformLabel(userAgent) === "Linux") return `WebKitGTK ${nativeVersion}`;
+  return "Unknown";
+}
+
+/** The webview version the backend reads from the system, or null when it cannot say. */
+export async function loadWebviewVersion(): Promise<string | null> {
+  try {
+    const version = await invoke<string | null>("webview_version");
+    return typeof version === "string" && version.trim() ? version.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Plain text for support requests: version and channel, operating system, webview. */
-export function buildDiagnostics({ version, userAgent }: { version: string; userAgent: string }): string {
+export function buildDiagnostics({ version, userAgent, webviewVersion }: { version: string; userAgent: string; webviewVersion?: string | null }): string {
   return [
     `Yerminal v${version} (${channelLabel(version)})`,
     `Platform: ${platformLabel(userAgent)}`,
-    `Webview: ${webviewLabel(userAgent)}`,
+    `Webview: ${webviewLabel(userAgent, webviewVersion)}`,
   ].join("\n");
 }
 

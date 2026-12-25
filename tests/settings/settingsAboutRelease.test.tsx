@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => undefined) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: opener.openUrl, revealItemInDir: vi.fn() }));
 
+const core = vi.hoisted(() => ({ invoke: vi.fn(async (_command: string): Promise<unknown> => null) }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: core.invoke }));
+
 import { SettingsDialog, type AppSettings } from "../../src/features/settings/SettingsDialog";
 import { CURRENT_VERSION, RELEASES, whatsNewRelease } from "../../src/features/releaseNotes/releaseNotes";
 
@@ -28,6 +31,32 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+});
+
+describe("About section webview on Linux", () => {
+  const LINUX_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const openAbout = async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole("button", { name: "About" }));
+    return screen.getByRole("region", { name: "About" });
+  };
+
+  it("shows the WebKitGTK version from the backend command", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(LINUX_UA);
+    core.invoke.mockImplementation(async (command: string) => (command === "webview_version" ? "2.44.3" : null));
+    const about = await openAbout();
+    expect(await within(about).findByText("WebKitGTK 2.44.3")).toBeInTheDocument();
+  });
+
+  it("falls back to the user agent result when the command fails", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(LINUX_UA);
+    core.invoke.mockRejectedValue(new Error("no"));
+    const about = await openAbout();
+    expect(await within(about).findByText("Unknown")).toBeInTheDocument();
+    expect(within(about).queryByText(/WebKitGTK/)).toBeNull();
+  });
 });
 
 describe("About section", () => {

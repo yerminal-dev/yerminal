@@ -1,5 +1,5 @@
-import { useState, type RefObject } from "react";
-import { APP_LICENSE, buildDiagnostics, channelLabel, newIssueUrl, openProjectUrl, platformLabel, releasesPageUrl, webviewLabel, whatsNewTitle } from "./aboutInfo";
+import { useEffect, useState, type RefObject } from "react";
+import { APP_LICENSE, buildDiagnostics, channelLabel, newIssueUrl, openProjectUrl, loadWebviewVersion, platformLabel, releasesPageUrl, webviewLabel, whatsNewTitle } from "./aboutInfo";
 import { BrandMark } from "../../brand/BrandMark";
 import { CURRENT_VERSION, RELEASES, issueUrl, whatsNewRelease } from "../releaseNotes/releaseNotes";
 
@@ -9,9 +9,17 @@ const OPEN_FAILED = "Could not open the link in the browser.";
 export function AboutSection() {
   const [message, setMessage] = useState("");
   const userAgent = navigator.userAgent;
+  const [webviewVersion, setWebviewVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (platformLabel(userAgent) !== "Linux") return;
+    let alive = true;
+    void loadWebviewVersion().then((version) => { if (alive) setWebviewVersion(version); });
+    return () => { alive = false; };
+  }, [userAgent]);
 
   const copyDiagnostics = () => {
-    const text = buildDiagnostics({ version: CURRENT_VERSION, userAgent });
+    const text = buildDiagnostics({ version: CURRENT_VERSION, userAgent, webviewVersion });
     Promise.resolve()
       .then(() => navigator.clipboard.writeText(text))
       .then(() => setMessage("Diagnostics copied."), () => setMessage("Could not copy diagnostics."));
@@ -34,7 +42,7 @@ export function AboutSection() {
     </div>
     <dl className="settings-facts">
       <div><dt>Platform</dt><dd>{platformLabel(userAgent)}</dd></div>
-      <div><dt>Webview</dt><dd>{webviewLabel(userAgent)}</dd></div>
+      <div><dt>Webview</dt><dd>{webviewLabel(userAgent, webviewVersion)}</dd></div>
       <div><dt>License</dt><dd>{APP_LICENSE}</dd></div>
     </dl>
     <div className="settings-links">
