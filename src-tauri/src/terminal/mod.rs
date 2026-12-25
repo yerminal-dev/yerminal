@@ -20,7 +20,7 @@ pub use attention::{
 pub use input::LineError;
 pub use history::{TerminalOutput, TerminalOutputSnapshot};
 pub use output::TerminalOutputBatch;
-pub use launch::validate_terminal_directory;
+pub use launch::{default_shell, validate_terminal_directory};
 pub use profiles::{agent_profile_details, agent_profile_list, AgentProfileDetail, find_agent_profile, load_agent_limits, load_agent_profiles, AgentProfile, AgentProfileInfo};
 pub use resources::{TerminalResourceMonitor, TerminalResourceReport};
 pub use session::{

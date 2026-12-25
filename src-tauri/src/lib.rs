@@ -40,6 +40,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             check_terminal_directory,
             create_terminal,
+            default_shell,
             create_agent_terminal,
             list_agent_profiles,
             list_agent_profile_details,
