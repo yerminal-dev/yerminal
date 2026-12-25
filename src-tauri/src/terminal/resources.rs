@@ -94,6 +94,12 @@ pub(super) fn cpu_sample_ready<P: Eq + Hash>(
         .all(|pid| previous_start_times.get(pid) == current_start_times.get(pid))
 }
 
+/// Pid, parent and start time of processes only. Linux threads have pids of their own and would
+/// otherwise be listed as child processes.
+fn process_table_only() -> ProcessRefreshKind {
+    ProcessRefreshKind::nothing().without_tasks()
+}
+
 impl TerminalResourceMonitor {
     #[cfg(test)]
     pub(crate) fn collect(&mut self, roots: Vec<TerminalProcessRoot>) -> Vec<TerminalResourceUsage> {
@@ -124,7 +130,7 @@ impl TerminalResourceMonitor {
         // Two passes: the process table alone (pid, parent, start time), then CPU and memory only
         // for the processes of the terminal trees. Asking every process on the machine for CPU and
         // memory opens each of them, every tick.
-        metrics_system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        metrics_system.refresh_processes_specifics(ProcessesToUpdate::All, true, process_table_only());
 
         let process_start_times: HashMap<Pid, u64> = metrics_system
             .processes()
@@ -171,7 +177,7 @@ impl TerminalResourceMonitor {
             metrics_system.refresh_processes_specifics(
                 ProcessesToUpdate::Some(&measured),
                 false,
-                ProcessRefreshKind::nothing().with_cpu().with_memory(),
+                process_table_only().with_cpu().with_memory(),
             );
         }
 
@@ -253,7 +259,7 @@ pub(super) fn roots_with_descendants(
     if !roots.iter().any(|root| root.running) {
         return HashSet::new();
     }
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, process_table_only());
     let children = child_map(system);
     roots
         .iter()
@@ -278,7 +284,7 @@ pub(super) fn read_process_start_time(process_id: u32) -> Option<u64> {
     system.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[pid.clone()]),
         true,
-        ProcessRefreshKind::nothing(),
+        process_table_only(),
     );
     system.process(pid).map(|process| process.start_time())
 }
