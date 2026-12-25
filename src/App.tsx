@@ -204,7 +204,7 @@ function App() {
   const layout = activeTerminalWorkspace?.layout ?? null;
   const activeEditorWorkspace = editorWorkspaces[activeTerminalWorkspace?.id ?? ""] ?? createEmptyEditorWorkspaceState();
   const { editorLayoutMode, createEditorGroup, registerEditorLayoutControl, changeEditorLayoutMode, activateEditorGroup, moveEditorTab, closeEditorGroup, selectEditorTab } = useEditorGroups({ activeTerminalWorkspace, setEditorWorkspaces, setActiveMainView });
-  const { openEditorFile, openCommitFileInEditor, saveEditorFile, reloadEditorFile, closeEditorTab, editorWorkspacesRef } = useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setEditorWorkspaces, editorOperationIdsRef, settings, repoPath, setActiveMainView, setActiveTool });
+  const { openEditorFile, openCommitFileInEditor, saveEditorFile, reloadEditorFile, closeEditorTab, editorWorkspacesRef } = useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setEditorWorkspaces, editorOperationIdsRef, settings, repoPath, setActiveMainView, setActiveTool, showToast });
 
   const activeToolGroup = TOOL_GROUPS.find((group) => group.toolIds.includes(activeTool)) ?? TOOL_GROUPS[0];
   lastToolByGroupRef.current[activeToolGroup.id] = activeTool;

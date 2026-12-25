@@ -11,6 +11,7 @@ describe("classifyToast", () => {
     ["Merged feature/login", "success"],
     ["Fast-forwarded to feature/login", "success"],
     ["Merge aborted", "success"],
+    ["Created notes.txt again", "success"],
     ["Merge conflicts in 2 files. Resolve them in Git Changes", "warning"],
     ["Pull: Pull stopped with merge conflicts. Resolve them in Git Changes", "warning"],
     ["Choose a unique workspace name.", "warning"],

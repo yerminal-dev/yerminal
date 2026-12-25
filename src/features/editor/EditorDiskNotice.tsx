@@ -4,6 +4,9 @@ type EditorDiskNoticeProps = { tab: EditorFileTab; onReload?: (tabId: string) =>
 
 /** Bar above the editor while the open file and the disk disagree and the user has to decide. */
 export function EditorDiskNotice({ tab, onReload, onOverwrite }: EditorDiskNoticeProps) {
+  if (tab.diskState === "deleted") return <div className="editor-language-welcome" role="alert">
+    <span>This file was deleted on disk. Your text is kept here. Save to create the file again.</span>
+  </div>;
   if (tab.diskState !== "changed") return null;
   return <div className="editor-language-welcome" role="alert">
     <span>The file changed on disk. Your edits are kept here.</span>

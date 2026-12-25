@@ -3,7 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { EditorFileTab } from "./CodeWorkspace";
-import { describeSaveError, readEditorFile } from "./editorFileWrites";
+import { describeSaveError, isMissingOnDiskError, readEditorFile } from "./editorFileWrites";
 import { getEditorTabModelValue, getEditorTabVersion, markEditorTabSaved, replaceEditorTabContent, subscribeEditorTabDirty } from "./editorModelStore";
 import { editorOperationKey, editorResourceKey, isEditorTabUnsaved, normalizeEditorNewlines, updateEditorTab, type EditorWorkspaceState } from "./editorWorkspaceState";
 
@@ -39,6 +39,7 @@ export function isPathAffected(path: string, changedKeys: ReadonlySet<string>): 
 /**
  * Compares open files with the disk when the watcher reports them and whenever the window gets focus (watcher events can
  * be missed). A tab without unsaved edits follows the disk; a tab with unsaved edits is only marked, so the user decides.
+ * A deleted file keeps its text in the tab, which is marked until the file is back or saved again.
  * The comparison is by content, so the app's own saves never count as an outside change.
  */
 export function useEditorExternalChanges({ editorWorkspacesRef, setEditorWorkspaces, editorOperationIdsRef, savingEditorFilesRef }: Args) {
@@ -47,9 +48,9 @@ export function useEditorExternalChanges({ editorWorkspacesRef, setEditorWorkspa
 
   const applyDiskContent = useCallback(({ workspaceId, tab }: OpenFile, disk: string, force: boolean) => {
     const update = (change: (item: EditorFileTab) => EditorFileTab) => setEditorWorkspaces((current) => updateEditorTab(current, workspaceId, tab.id, change));
-    const adopt = () => update((item) => ({ ...item, content: disk, savedContent: disk, diskState: undefined, saveError: null }));
+    const adopt = () => update((item) => ({ ...item, content: disk, savedContent: disk, diskState: undefined, lineEndingSample: undefined, saveError: null }));
     if (!force && disk === tab.savedContent) {
-      update((item) => item.diskState && item.savedContent === disk ? { ...item, diskState: undefined } : item);
+      update((item) => item.diskState && item.savedContent === disk ? { ...item, diskState: undefined, saveError: null } : item);
       return;
     }
     const current = getEditorTabModelValue(tab.id) ?? tab.content;
@@ -88,6 +89,7 @@ export function useEditorExternalChanges({ editorWorkspacesRef, setEditorWorkspa
       if (!operations.has(operationKey) || operations.get(operationKey) !== operationOf(file)) continue;
       const forced = file.tab.id === forcedTabId;
       if (disk !== null) applyDiskContent(file, disk, forced);
+      else if (isMissingOnDiskError(failure)) setEditorWorkspaces((current) => updateEditorTab(current, file.workspaceId, file.tab.id, (item) => item.diskState === "deleted" ? item : { ...item, diskState: "deleted" }));
       else if (forced) setEditorWorkspaces((current) => updateEditorTab(current, file.workspaceId, file.tab.id, (item) => ({ ...item, saveError: describeSaveError(failure) })));
     }
   }, [applyDiskContent, editorOperationIdsRef, editorWorkspacesRef, savingEditorFilesRef, setEditorWorkspaces]);

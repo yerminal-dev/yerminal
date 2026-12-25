@@ -35,7 +35,9 @@ export type EditorFileTab = {
   /** Mirror of the Monaco model's dirty state, updated only when it flips. Guards read the live value via isEditorTabUnsaved. */
   dirty?: boolean;
   /** Set while the file on disk no longer matches the last loaded or saved text and the user has to decide. */
-  diskState?: "changed";
+  diskState?: "changed" | "deleted";
+  /** Text whose line endings the next save keeps, set when a failed save left only an empty file on disk. */
+  lineEndingSample?: string;
 };
 
 export type EditorGroupState = {
@@ -198,6 +200,7 @@ function EditorGroupPane({ enabledLanguages, fontFamily, fontSize, minimap, them
         <button className="editor-file-tab-select" role="tab" aria-selected={group.activeTabId === tab.id} onClick={() => onSelect(group.id, tab.id)} type="button" title={tab.path + " · Middle-click to close"}>
           <span className="editor-file-tab-icon" aria-hidden="true">{tab.name.split(".").pop()?.slice(0, 2).toUpperCase() ?? "·"}</span>
           <span>{tab.name}</span>
+          {tab.diskState === "deleted" && <span className="editor-file-tab-deleted-mark" aria-label="Deleted on disk" title="Deleted on disk">deleted</span>}
           {tab.sourceCommitId ? <span className="editor-file-tab-readonly-mark" aria-label="Read only" title="Commit snapshot">◉</span> : tab.dirty ? <span className="editor-file-tab-dirty-mark" aria-label="Unsaved changes" title="Unsaved changes">●</span> : null}
           {tab.status === "loading" && <span className="editor-file-tab-loading" aria-label="Loading" />}
         </button>
@@ -214,7 +217,7 @@ function EditorGroupPane({ enabledLanguages, fontFamily, fontSize, minimap, them
       </div>
       </div>
       <footer className="code-editor-statusbar" aria-live="polite">
-        <span className={activeTab.saveError ? "code-editor-save-error" : ""}>{activeTab.saveError ?? (activeTab.isSaving ? "Saving changes…" : isDirty ? "Unsaved changes" : isReadOnly ? activeTab.view === "diff" ? "Read-only diff" : "Read-only commit snapshot" : activeTab.status === "ready" ? "All changes saved" : activeTab.status === "loading" ? "Loading" : "Unavailable")}</span>
+        <span className={activeTab.saveError ? "code-editor-save-error" : ""}>{activeTab.saveError ?? (activeTab.isSaving ? "Saving changes…" : activeTab.diskState === "deleted" ? "Deleted on disk" : isDirty ? "Unsaved changes" : isReadOnly ? activeTab.view === "diff" ? "Read-only diff" : "Read-only commit snapshot" : activeTab.status === "ready" ? "All changes saved" : activeTab.status === "loading" ? "Loading" : "Unavailable")}</span>
         <EditorStatusLineCount ready={activeTab.status === "ready"} tabId={activeTab.id} content={activeTab.content} /><span>UTF-8</span>
       </footer>
     </> : <div className="code-editor-empty"><h2>No file open</h2><p>Open a file from the explorer or Git history.</p></div>}

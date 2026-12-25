@@ -67,6 +67,7 @@
 .app-shell[data-theme] .code-workspace .editor-file-tab-icon { color: var(--text-muted); }
 .app-shell[data-theme] .code-workspace .editor-file-tab-dirty-mark { color: var(--text-amber); }
 .app-shell[data-theme] .code-workspace .editor-file-tab-readonly-mark { color: var(--text-muted); }
+.app-shell[data-theme] .code-workspace .editor-file-tab-deleted-mark { color: var(--text-muted); font-size: var(--fs-xs); }
 .app-shell[data-theme] .code-workspace .editor-file-tab-close { width: 20px; flex: 0 0 20px; height: 20px; align-self: center; margin-right: 6px; border-radius: 4px; color: var(--text-muted); font-size: var(--fs-md); }
 .app-shell[data-theme] .code-workspace .editor-file-tab-close:hover { background: var(--hover); color: var(--theme-text); }
 .app-shell[data-theme] .code-workspace .editor-tabs-empty { align-self: center; padding: 0 8px; color: var(--text-muted); font-size: var(--fs-sm); }

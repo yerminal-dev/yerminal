@@ -11,6 +11,7 @@ export function classifyToast(message: string): ToastKind {
   if (
     /^(Fetch|Pull|Push|Publish):/.test(text)
     || /^Created (merge )?commit /.test(text)
+    || /^Created .+ again$/.test(text)
     || /^(Merged|Fast-forwarded to|Already up to date|Merge aborted)/.test(text)
   ) return "success";
   return "error";

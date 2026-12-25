@@ -112,6 +112,7 @@ describe("open file changed on disk by another program", () => {
     await screen.findByRole("button", { name: "Reload" });
     const writes = writeCalls().length;
     await user.type(editor, "!");
+    expect(editor).toHaveValue("my edit!");
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
     expect(writeCalls()).toHaveLength(writes);
     expect(disk).toBe("written elsewhere");

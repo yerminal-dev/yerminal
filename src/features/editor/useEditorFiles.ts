@@ -6,7 +6,7 @@ import type { AppSettings } from "../settings/SettingsDialog";
 import type { ToolId } from "../workspace/toolDefinitions";
 import type { TerminalWorkspace } from "../terminal/terminalTypes";
 import type { EditorFileTab } from "./CodeWorkspace";
-import { describeSaveError, isChangedOnDiskError, writeEditorFile } from "./editorFileWrites";
+import { describeSaveError, EmptyFileLeftError, isChangedOnDiskError, isMissingOnDiskError, writeEditorFile } from "./editorFileWrites";
 import { useEditorExternalChanges } from "./useEditorExternalChanges";
 import { getEditorTabModelValue, getEditorTabVersion, markEditorTabSaved, releaseEditorTabModel, retainEditorTab, subscribeEditorTabDirty, subscribeEditorTabEdits } from "./editorModelStore";
 import { detectEditorLanguage } from "./editorLanguages";
@@ -31,12 +31,13 @@ type UseEditorFilesArgs = {
   repoPath: string;
   setActiveMainView: Dispatch<SetStateAction<"code" | "terminals">>;
   setActiveTool: Dispatch<SetStateAction<ToolId>>;
+  showToast?: (message: string) => void;
 };
 
-export function useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setEditorWorkspaces, editorOperationIdsRef, settings, repoPath, setActiveMainView, setActiveTool }: UseEditorFilesArgs) {
+export function useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setEditorWorkspaces, editorOperationIdsRef, settings, repoPath, setActiveMainView, setActiveTool, showToast }: UseEditorFilesArgs) {
   const nextEditorOperationIdRef = useRef(0);
   const savingEditorFilesRef = useRef(new Set<string>());
-  const pendingEditorSavesRef = useRef(new Map<string, Promise<void>>());
+  const pendingEditorSavesRef = useRef(new Map<string, Promise<unknown>>());
   // One pending auto-save per open tab instance. Edits only reset these timers; no React state changes per keystroke.
   const autoSaveTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const editorWorkspacesRef = useRef(editorWorkspaces);
@@ -150,7 +151,9 @@ export function useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setE
           ? "This file isn't UTF-8 text and can't be previewed."
           : normalized.includes("too large")
             ? "This file exceeds the 1 MiB preview limit."
-            : message;
+            : isMissingOnDiskError(reason)
+              ? "This file no longer exists on disk."
+              : message;
       updateTab((tab) => ({ ...tab, status: "error", error }));
     }
   }, [activeTerminalWorkspace?.id, editorWorkspaces]);
@@ -164,7 +167,7 @@ export function useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setE
     const tab = editorWorkspaces[workspaceId]?.tabs.find((candidate) => candidate.id === tabId);
     if (!tab || tab.status !== "ready" || tab.sourceCommitId || tab.view === "diff" || tab.content === null || tab.savedContent === null) return;
     // The Monaco model owns the content and the dirty state; React state holds the last loaded or saved snapshot.
-    if (!isEditorTabUnsaved(tab) && !overwrite) return;
+    if (!isEditorTabUnsaved(tab) && !overwrite && tab.diskState !== "deleted") return;
     // While the disk holds another version only the user decides; auto-save must not repeat the refused write.
     if (auto && tab.diskState) return;
     const content = getEditorTabModelValue(tabId) ?? tab.content;
@@ -176,7 +179,7 @@ export function useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setE
     const operationId = ++nextEditorOperationIdRef.current;
     editorOperationIdsRef.current.set(operationKey, operationId);
     savingEditorFilesRef.current.add(resourceKey);
-    const contentToSave = preserveEditorLineEndings(content, tab.savedContent);
+    const contentToSave = preserveEditorLineEndings(content, tab.lineEndingSample ?? tab.savedContent);
     const expectedContent = tab.savedContent;
     const isCurrentOperation = () => editorOperationIdsRef.current.get(operationKey) === operationId;
     setEditorWorkspaces((current) => {
@@ -185,11 +188,12 @@ export function useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setE
       return { ...current, [workspaceId]: { ...workspace, tabs: workspace.tabs.map((item) => item.id === tabId ? { ...item, isSaving: true, saveError: null } : item) } };
     });
 
-    let pendingSave: Promise<void> | null = null;
+    let pendingSave: Promise<boolean> | null = null;
     try {
-      pendingSave = writeEditorFile({ root: tab.root, path: tab.path, content: contentToSave, expectedContent, overwrite });
+      pendingSave = writeEditorFile({ root: tab.root, path: tab.path, content: contentToSave, expectedContent, overwrite, recreate: !auto });
       pendingEditorSavesRef.current.set(resourceKey, pendingSave);
-      await pendingSave;
+      const recreated = await pendingSave;
+      if (recreated) showToast?.(`Created ${tab.name} again`);
       if (!isCurrentOperation()) return;
       // Edits made while the write was in flight keep the tab dirty: the mark is the version that was written.
       if (savedVersion !== null) markEditorTabSaved(tabId, savedVersion);
@@ -200,7 +204,7 @@ export function useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setE
           ...current,
           [workspaceId]: {
             ...workspace,
-            tabs: workspace.tabs.map((item) => item.id === tabId ? { ...item, savedContent: contentToSave, isSaving: false, saveError: null, diskState: undefined } : item),
+            tabs: workspace.tabs.map((item) => item.id === tabId ? { ...item, savedContent: contentToSave, isSaving: false, saveError: null, diskState: undefined, lineEndingSample: undefined } : item),
           },
         };
       });
@@ -208,16 +212,22 @@ export function useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setE
       if (!isCurrentOperation()) return;
       // A conflict is not an error text: the tab keeps its edits and offers Reload and Overwrite.
       const conflict = isChangedOnDiskError(reason);
-      setEditorWorkspaces((current) => updateEditorTab(current, workspaceId, tabId, (item) => conflict
-        ? { ...item, isSaving: false, saveError: null, diskState: "changed" }
-        : { ...item, isSaving: false, saveError: describeSaveError(reason) }));
+      const missing = isMissingOnDiskError(reason);
+      // The disk now holds the empty file this save created: the text here counts as an unsaved edit of it.
+      const emptyFileLeft = reason instanceof EmptyFileLeftError;
+      if (emptyFileLeft) markEditorTabSaved(tabId, -1);
+      setEditorWorkspaces((current) => updateEditorTab(current, workspaceId, tabId, (item) => {
+        if (conflict) return { ...item, isSaving: false, saveError: null, diskState: "changed" };
+        if (missing) return { ...item, isSaving: false, saveError: auto ? null : describeSaveError(reason), diskState: "deleted" };
+        return { ...item, isSaving: false, saveError: describeSaveError(reason), ...(emptyFileLeft ? { savedContent: "", diskState: undefined, lineEndingSample: contentToSave } : {}) };
+      }));
     } finally {
       savingEditorFilesRef.current.delete(resourceKey);
       if (pendingSave && pendingEditorSavesRef.current.get(resourceKey) === pendingSave) {
         pendingEditorSavesRef.current.delete(resourceKey);
       }
     }
-  }, [activeTerminalWorkspace?.id, editorWorkspaces]);
+  }, [activeTerminalWorkspace?.id, editorWorkspaces, showToast]);
   const saveEditorFileRef = useRef(saveEditorFile);
   saveEditorFileRef.current = saveEditorFile;
   // Restarts the tab's 1-second quiet period. An in-flight save for the same file defers the attempt by another period.
