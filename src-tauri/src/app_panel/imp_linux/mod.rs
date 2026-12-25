@@ -5,6 +5,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 mod browser;
 mod detect;
+mod giveback;
 // The backends that construct every variant come with the next steps (GNOME Shell, X11).
 #[allow(dead_code)]
 mod host;

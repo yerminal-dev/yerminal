@@ -1,7 +1,7 @@
 //! Hosted windows on an X11 desktop, through the X server and any EWMH window manager.
 use super::*;
 use std::collections::HashMap;
-use std::sync::TryLockError;
+use std::sync::{MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
@@ -66,6 +66,8 @@ struct Attached {
     seen: Seen,
     asked_at: Option<Instant>,
     repaired_at: Instant,
+    /// It is being given back, or could not be: nothing is repaired on it any more.
+    leaving: bool,
 }
 
 type Hosted = HashMap<Window, Attached>;
@@ -92,17 +94,28 @@ impl X11Host {
         &self,
         work: impl FnOnce(&Link, &mut Hosted) -> Result<T, HostError>,
     ) -> Result<T, HostError> {
-        let end = Instant::now() + CALL;
-        let mut state = loop {
+        self.call_until(Instant::now() + CALL, work)
+    }
+
+    fn lock(&self, end: Instant) -> Result<MutexGuard<'_, State>, HostError> {
+        loop {
             match self.state.try_lock() {
-                Ok(state) => break state,
-                Err(TryLockError::Poisoned(p)) => break p.into_inner(),
+                Ok(state) => return Ok(state),
+                Err(TryLockError::Poisoned(p)) => return Ok(p.into_inner()),
                 Err(TryLockError::WouldBlock) if Instant::now() >= end => {
                     return Err(HostError::NotAnswering);
                 }
                 Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(2)),
             }
-        };
+        }
+    }
+
+    fn call_until<T>(
+        &self,
+        end: Instant,
+        work: impl FnOnce(&Link, &mut Hosted) -> Result<T, HostError>,
+    ) -> Result<T, HostError> {
+        let mut state = self.lock(end)?;
         let State { link, attached } = &mut *state;
         let open = match link.take() {
             Some(open) => {
@@ -218,7 +231,7 @@ impl Attached {
             && self.seen.drags(info.frame, link.button_held()?);
         self.seen.moving = info.moving;
         self.seen.last = info.frame;
-        if self.repaired_at.elapsed() < REPAIR || info.minimized {
+        if self.leaving || self.repaired_at.elapsed() < REPAIR || info.minimized {
             return Ok(());
         }
         self.repaired_at = Instant::now();
@@ -352,7 +365,7 @@ impl LinuxHost for X11Host {
         self.call(|link, hosted| {
             let look = link.look(id)?;
             if let Some(attached) = hosted.get_mut(&id) {
-                attached.main = main;
+                (attached.main, attached.leaving) = (main, false);
                 return Ok(attached.before.frame);
             }
             let frame = look.info.frame;
@@ -377,6 +390,7 @@ impl LinuxHost for X11Host {
                 },
                 asked_at: None,
                 repaired_at: Instant::now(),
+                leaving: false,
             };
             hosted.insert(id, attached);
             Ok(frame)
@@ -424,7 +438,12 @@ impl LinuxHost for X11Host {
         let Ok(id) = x_id(window) else {
             return Ok(());
         };
-        self.call(|link, hosted| {
+        let end = Instant::now() + CALL;
+        // Before the server is asked: a try that fails must not be undone by the next `list`.
+        if let Some(attached) = self.lock(end)?.attached.get_mut(&id) {
+            (attached.clip, attached.leaving) = (None, true);
+        }
+        self.call_until(end, |link, hosted| {
             let Some(attached) = hosted.get(&id) else {
                 return Ok(());
             };

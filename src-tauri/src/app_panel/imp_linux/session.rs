@@ -1,3 +1,4 @@
+use super::giveback::{Leaving, RETRY_EVERY};
 use super::*;
 use std::sync::atomic::AtomicIsize;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -50,7 +51,12 @@ pub struct Session {
     pub(super) unconfirmed: AtomicIsize,
     /// Held for the whole of an open: two launches at once would see each other's new window.
     open_lock: Mutex<()>,
+    /// Windows of closed tabs that were not given back yet (see `giveback`).
+    pub(super) leaving: Mutex<Vec<Leaving>>,
+    /// Held while a window is taken over or given back: a late retry must not hit a new tab.
+    pub(super) changing_hands: Mutex<()>,
     pub(super) close_wait: Duration,
+    pub(super) retry_every: Duration,
 }
 
 impl Session {
@@ -65,7 +71,10 @@ impl Session {
             driver,
             unconfirmed: AtomicIsize::new(0),
             open_lock: Mutex::new(()),
+            leaving: Mutex::new(Vec::new()),
+            changing_hands: Mutex::new(()),
             close_wait: CLOSE_WAIT,
+            retry_every: RETRY_EVERY,
         }
     }
 
@@ -97,7 +106,7 @@ impl Session {
             return Ok(self.registry_state());
         }
         let window = obtain(self.host.as_ref())?;
-        let frame = self.host.attach(window, main).map_err(|e| e.to_string())?;
+        let frame = self.take_over(window, main).map_err(|e| e.to_string())?;
         let added = {
             let mut panel = self.lock_panel();
             panel.shown = true;
@@ -116,12 +125,12 @@ impl Session {
             })
         };
         if !added {
-            let _ = self.host.release(window, frame);
+            self.give_back_new(window, frame);
             return Err("This app is already open".to_owned());
         }
         if let Err(e) = self.ensure_follower(hooks) {
             self.lock_panel().registry.remove(request.id);
-            let _ = self.host.release(window, frame);
+            self.give_back_new(window, frame);
             return Err(e.to_string());
         }
         self.apply_now();
@@ -187,20 +196,35 @@ impl Session {
 
     /// Asks one hosted window to close. Its process is not touched.
     pub fn close(&self, id: &str, view: View) -> PanelState {
-        let removed = self.lock_panel().registry.remove(id);
-        if let Some(entry) = removed {
-            self.close_entries(std::slice::from_ref(&entry));
-        }
+        let removed = {
+            let mut panel = self.lock_panel();
+            let removed: Vec<Entry> = panel.registry.remove(id).into_iter().collect();
+            self.leave(&removed);
+            removed
+        };
+        self.close_entries(&removed);
         set_view(&mut self.lock_panel(), None, &view);
         self.apply_now();
         self.registry_state()
     }
 
     pub fn close_all(&self) -> PanelState {
-        let entries = self.lock_panel().registry.drain();
+        let entries = {
+            let mut panel = self.lock_panel();
+            let entries = panel.registry.drain();
+            self.leave(&entries);
+            entries
+        };
         self.close_entries(&entries);
         self.apply_now();
         self.registry_state()
+    }
+
+    /// Called with the panel locked, together with the removal of the tabs: the follow thread must
+    /// not end in between.
+    fn leave(&self, entries: &[Entry]) {
+        let leaving = |e: &Entry| Leaving::new(e.hwnd, restore_geometry(&e.saved));
+        self.lock_leaving().extend(entries.iter().map(leaving));
     }
 
     /// Asks each window to close, waits once (shared limit) and gives back the ones still open
@@ -218,9 +242,7 @@ impl Session {
             std::thread::sleep(Duration::from_millis(50));
         }
         for entry in entries {
-            let _ = self
-                .host
-                .release(entry.hwnd, restore_geometry(&entry.saved));
+            self.give_back(entry.hwnd);
         }
     }
 
@@ -291,8 +313,16 @@ impl Session {
             return;
         };
         panel.applied = Applied::default();
-        let drained = panel.registry.drain();
+        let entries = panel.registry.drain();
         drop(panel);
+        let mut drained: Vec<(WindowId, PhysicalRect)> = entries
+            .iter()
+            .map(|e| (e.hwnd, restore_geometry(&e.saved)))
+            .collect();
+        // Held for bookkeeping only, so never busy for long; the panic hook may hold it itself.
+        if let Ok(mut leaving) = self.leaving.try_lock() {
+            drained.extend(leaving.drain(..).map(|l| (l.window, l.saved)));
+        }
         if let Some(d) = driver.as_mut() {
             d.applied = Applied::default();
         }
@@ -301,8 +331,8 @@ impl Session {
         }
         let host = Arc::clone(&self.host);
         run_bounded(limit, move || {
-            for entry in &drained {
-                let _ = host.release(entry.hwnd, restore_geometry(&entry.saved));
+            for (window, saved) in drained {
+                let _ = host.release(window, saved);
             }
         });
     }
@@ -360,14 +390,15 @@ impl Session {
         Ok(())
     }
 
-    /// Light polling; it stops when the last hosted window is gone.
+    /// Light polling; it stops when the last hosted window is gone and given back.
     fn poll_loop(&self, hooks: &Hooks) {
         loop {
             std::thread::sleep(Duration::from_millis(FOLLOW_INTERVAL_MS));
             self.report_gone(hooks);
+            self.retry_release();
             {
                 let mut panel = self.lock_panel();
-                if panel.registry.entries().is_empty() {
+                if panel.registry.entries().is_empty() && self.lock_leaving().is_empty() {
                     panel.following = false;
                     drop(panel);
                     self.apply_now();
@@ -390,7 +421,9 @@ impl Session {
                         .chain(events.try_iter())
                         .any(|e| e == HostEvent::Lost);
                 }
-                Err(RecvTimeoutError::Timeout) if !self.settle_due() => continue,
+                Err(RecvTimeoutError::Timeout) if !self.settle_due() && !self.release_due() => {
+                    continue;
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => lost = true,
             }
@@ -398,6 +431,7 @@ impl Session {
                 return self.lose_host(hooks);
             }
             self.report_gone(hooks);
+            self.retry_release();
             self.apply_now();
             self.report_moved(hooks);
         }
@@ -422,6 +456,7 @@ impl Session {
         let had_windows = {
             let mut panel = self.lock_panel();
             panel.following = false;
+            self.lock_leaving().clear();
             !panel.registry.drain().is_empty()
         };
         self.forget_applied();

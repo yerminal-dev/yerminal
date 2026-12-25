@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 mod browser_tests;
 mod detect_tests;
+mod giveback_tests;
 mod host_tests;
 mod own_app_tests;
 mod pass_tests;
@@ -59,6 +60,8 @@ struct Desk {
     list_fails: bool,
     place_fails: bool,
     vetoes_close: bool,
+    /// The next calls of `release` fail, this many times.
+    release_fails: (u32, HostError),
     /// What a window makes of the rectangle it is asked for.
     size_answer: Option<fn(PhysicalRect) -> PhysicalRect>,
     events: Option<Sender<HostEvent>>,
@@ -167,8 +170,13 @@ impl LinuxHost for FakeHost {
     }
 
     fn release(&self, id: WindowId, saved: PhysicalRect) -> Result<(), HostError> {
-        self.desk().calls.push(Call::Release(id, saved));
-        Ok(())
+        let mut desk = self.desk();
+        desk.calls.push(Call::Release(id, saved));
+        if desk.release_fails.0 == 0 {
+            return Ok(());
+        }
+        desk.release_fails.0 -= 1;
+        Err(desk.release_fails.1.clone())
     }
 
     fn active(&self) -> Result<Option<WindowId>, HostError> {
@@ -212,17 +220,25 @@ fn start(profile: HostProfile) -> (Arc<FakeHost>, Arc<Session>) {
             list_fails: false,
             place_fails: false,
             vetoes_close: false,
+            release_fails: (0, HostError::NotAnswering),
             size_answer: None,
             events: None,
         }),
     });
+    let session = session_on(host.clone());
+    (host, session)
+}
+
+/// A session on locks of its own that does not wait long.
+fn session_on(host: Arc<dyn LinuxHost>) -> Arc<Session> {
     let mut session = Session::new(
-        host.clone(),
+        host,
         Box::leak(Box::new(Mutex::new(Panel::new()))),
         Box::leak(Box::new(Mutex::new(Driver::new()))),
     );
     session.close_wait = Duration::from_millis(60);
-    (host, Arc::new(session))
+    session.retry_every = Duration::from_millis(20);
+    Arc::new(session)
 }
 
 const DOCK: PhysicalRect = PhysicalRect {
