@@ -199,6 +199,18 @@ describe("SyncBar", () => {
     expect(dialog.textContent).toContain("***@example.com");
   });
 
+  it("closes the full output with Escape, also when the focus is not on its button", async () => {
+    const user = userEvent.setup();
+    setup({ branch: "main", upstream: "origin/main", ahead: 1, behind: 0, hasRemote: true }, { git_push: () => { throw "fatal: no access"; } });
+    await user.click(await screen.findByRole("button", { name: /Push/ }));
+    await user.click(await screen.findByRole("button", { name: /Show output/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Git output" });
+    await user.click(dialog.querySelector("pre")!);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Git output" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Show output/ })).toBeInTheDocument();
+  });
+
   it("surfaces a failed operation and still refreshes", async () => {
     const user = userEvent.setup();
     const { onChanged, onError } = setup({ branch: "main", upstream: "origin/main", ahead: 0, behind: 1, hasRemote: true }, {

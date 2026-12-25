@@ -56,6 +56,20 @@ export function SyncBar({ repoPath, refreshKey, onChanged, onError, onAheadChang
   useEffect(() => { void load(); }, [load, refreshKey]);
   useEffect(() => { onAheadChange?.(state?.ahead ?? 0); }, [state?.ahead, onAheadChange]);
 
+  // On the window, because a click on the output text takes the focus off the Close button.
+  const outputOpen = failure !== null && showOutput;
+  useEffect(() => {
+    if (!outputOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setShowOutput(false);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [outputOpen]);
+
   const run = async (operation: Operation) => {
     if (busy) return;
     setFailure(null);
