@@ -135,7 +135,8 @@ describe("openFolderInNewTerminal", () => {
       type: "split",
       id: expect.any(String),
       direction: "horizontal",
-      ratio: 0.5,
+      // The existing layout is two columns wide, so the new terminal takes one third.
+      ratio: 2 / 3,
       children: [current, { type: "terminal", sessionId: "fourth" }],
     });
     expect(result.type === "split" && result.children[0]).toBe(current);

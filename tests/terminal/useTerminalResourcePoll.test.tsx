@@ -40,6 +40,20 @@ describe("useTerminalResourcePoll", () => {
     expect(tauri.invoke).toHaveBeenCalledTimes(2);
   });
 
+  it("clears the total when the last terminal closes, even with a sample still in flight", async () => {
+    render(<TerminalResourceSummary groups={[{ id: "g", name: "Main", terminalIds: ["one"] }]} activeGroupId="g" />);
+    const poll = renderHook(({ ids }) => useTerminalResourcePoll(ids), { initialProps: { ids: ["one"] } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText("CPU 3% · RAM 412 MB")).toBeInTheDocument();
+    let finish: (value: unknown) => void = () => {};
+    tauri.invoke.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(TERMINAL_RESOURCE_POLL_MS); });
+    poll.rerender({ ids: [] });
+    expect(screen.queryByText(/RAM/)).toBeNull();
+    await act(async () => { finish({ sessions: [], total: { sessionCount: 1, processCount: 1, memoryBytes: 412 * MB, cpuPercent: 3 } }); });
+    expect(screen.queryByText(/RAM/)).toBeNull();
+  });
+
   it("does not poll without sessions and hides the stat after unmount", async () => {
     const empty = renderHook(() => useTerminalResourcePoll([]));
     await act(async () => { await vi.advanceTimersByTimeAsync(TERMINAL_RESOURCE_POLL_MS * 2); });

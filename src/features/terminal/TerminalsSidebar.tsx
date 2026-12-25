@@ -1,4 +1,4 @@
-import { displayPath } from "./displayPath";
+import { displayPath, shortFolderPath } from "./displayPath";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { terminalMenuItems } from "./terminalLayoutTree";
 import type { TerminalGroup } from "./terminalWorkspaceActions";
@@ -141,8 +141,7 @@ export function TerminalsSidebar(props: Props) {
   const cwdTail = (directory: string | null | undefined) => {
     const full = displayPath(directory);
     if (!full) return null;
-    const last = full.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
-    return { full, tail: last ? "\u2026\\" + last : full };
+    return { full, tail: shortFolderPath(full) };
   };
 
   // One row of the nested agent tree, drawn without a card: connector cells, then two lines. Line 1 is the fold chevron,

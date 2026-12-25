@@ -101,6 +101,51 @@ describe("floating terminal persistence", () => {
   });
 });
 
+describe("floating terminal default positions", () => {
+  const start = (sessionIds: string[]) => renderHook(({ ids }) => useFloatingTerminalLayout("workspace-1", ids), { initialProps: { ids: sessionIds } });
+  const corners = (positions: Record<string, { x: number; y: number }>) => new Set(Object.values(positions).map(({ x, y }) => `${x},${y}`));
+
+  it("does not put a terminal on the one that took the only slot before it", () => {
+    const { result, rerender } = start(["two"]);
+    const before = result.current.positions.two;
+    rerender({ ids: ["one", "two"] });
+    expect(result.current.positions.two).toEqual(before);
+    expect(corners(result.current.positions).size).toBe(2);
+  });
+
+  it("reuses the free slot after a terminal closes", () => {
+    const { result, rerender } = start(["one", "two"]);
+    rerender({ ids: ["two"] });
+    rerender({ ids: ["two", "three"] });
+    expect(result.current.positions.two).toEqual(DEFAULTS.two);
+    expect(result.current.positions.three).toEqual(DEFAULTS.one);
+  });
+
+  it("does not open on a stored position", () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ workspaceId: "workspace-1", mode: "floating", positions: { one: { x: 52, y: 4, width: 40, height: 40 } } }));
+    const { result } = start(["one", "two"]);
+    expect(result.current.positions.one).toEqual({ x: 52, y: 4, width: 40, height: 40 });
+    expect(result.current.positions.two).toEqual(DEFAULTS.one);
+  });
+
+  it("cascades when every slot is taken, and stays inside the canvas", () => {
+    const stored = { one: { x: 3, y: 3, width: 40, height: 40 }, two: { x: 51.5, y: 3, width: 40, height: 40 }, three: { x: 3, y: 51.5, width: 40, height: 40 }, four: { x: 51.5, y: 51.5, width: 40, height: 40 } };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ workspaceId: "workspace-1", mode: "floating", positions: stored }));
+    const { result, rerender } = start(["one", "two", "three", "four"]);
+    rerender({ ids: ["one", "two", "three"] });
+    rerender({ ids: ["one", "two", "three", "five"] });
+    expect(corners(result.current.positions).size).toBe(4);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ workspaceId: "workspace-1", mode: "floating", positions: { one: stored.one, two: stored.two } }));
+    const both = start(["one", "two"]);
+    both.rerender({ ids: ["two", "one", "three", "four", "five", "six", "seven"] });
+    expect(corners(both.result.current.positions).size).toBe(7);
+    for (const rect of Object.values(both.result.current.positions)) {
+      expect(rect.x + rect.width).toBeLessThanOrEqual(100);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(100);
+    }
+  });
+});
+
 describe("floating terminal keyboard resize", () => {
   it("nudges the edge named by the handle in 4% steps", () => {
     const { result } = renderFloatingLayout();

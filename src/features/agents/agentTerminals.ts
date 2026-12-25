@@ -1,5 +1,6 @@
 import { displayPath } from "../terminal/displayPath";
 import { removeTerminal } from "../terminal/terminalLayoutTree";
+import { currentDefaultShell } from "../terminal/defaultShell";
 import type { LayoutNode, ShellKind, TerminalSession, TerminalWorkspace } from "../terminal/terminalTypes";
 import { LEGACY_AGENT_GROUP_PREFIX, syncTerminalGroups } from "../terminal/terminalWorkspaceState";
 import { createInitialTerminalGroups, type TerminalGroup } from "../terminal/terminalWorkspaceActions";
@@ -31,7 +32,7 @@ export function isAgentClosed(value: unknown): value is { id: string } {
 
 /** The terminal row a spawned sub-agent gets. It never takes focus when it opens. */
 export function agentTerminalSession(spawn: AgentSpawned, now: number, parentName?: string): TerminalSession {
-  const shell: ShellKind = typeof navigator !== "undefined" && navigator.userAgent.includes("Windows") ? "powershell" : "bash";
+  const shell: ShellKind = currentDefaultShell();
   return {
     id: spawn.id,
     name: spawn.name,

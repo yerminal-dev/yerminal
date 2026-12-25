@@ -1,5 +1,5 @@
 import { displayPath } from "./displayPath";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { PointerMenu, type PointerMenuTarget } from "../workspace/PointerMenu";
 import type { TerminalExitOptions } from "./TerminalPane";
 import { FloatingTerminalDockGuides } from "./FloatingTerminalLayoutControls";
@@ -52,6 +52,20 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
   useEffect(() => onModeState(floatingLayout.mode, floatingLayout.setMode), [floatingLayout.mode, floatingLayout.setMode, onModeState]);
   const tiledAllTerminals = !focusedTerminalId && floatingLayout.mode === "tiled" && Boolean(layout);
   const minimumTiledWidth = layout ? getMinimumTerminalLayoutWidth(layout) : 0;
+  // The last measured width is kept while the view is hidden and has no size.
+  const [scrollportWidth, setScrollportWidth] = useState(0);
+  useLayoutEffect(() => {
+    const scrollport = scrollportRef.current;
+    if (!scrollport) return;
+    const measure = () => {
+      if (scrollport.clientWidth > 0) setScrollportWidth(scrollport.clientWidth);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scrollport);
+    return () => observer.disconnect();
+  }, []);
+  const tiledSurfaceWidth = scrollportWidth > 0 ? Math.max(scrollportWidth, minimumTiledWidth) : undefined;
   const geometry = useMemo(() => {
     if (focusedTerminalId && visibleTerminalIds.includes(focusedTerminalId)) return { panes: new Map([[focusedTerminalId, { x: 0, y: 0, width: 100, height: 100 }]]), dividers: [] };
     if (floatingLayout.mode === "floating") {
@@ -62,11 +76,11 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
       }
       return { panes, dividers: [] };
     }
-    if (layout) return getLayoutGeometry(layout);
+    if (layout) return getLayoutGeometry(layout, tiledSurfaceWidth);
     const panes = new Map<string, LayoutRect>();
     if (activeTerminalId) panes.set(activeTerminalId, { x: 0, y: 0, width: 100, height: 100 });
     return { panes, dividers: [] };
-  }, [activeTerminalId, focusedTerminalId, floatingLayout.mode, floatingLayout.positions, layout, visibleTerminalIds.join("\u0000")]);
+  }, [activeTerminalId, focusedTerminalId, floatingLayout.mode, floatingLayout.positions, layout, tiledSurfaceWidth, visibleTerminalIds.join("\u0000")]);
 
   const activePaneVisible = Boolean(activeTerminalId && geometry.panes.has(activeTerminalId));
 

@@ -156,14 +156,33 @@ export async function openFolderInNewTerminal<T extends { id: string }>({
   return terminal;
 }
 
+/** How many terminals share the width side by side: stacked ones count once. */
+function layoutColumnCount(node: TerminalLayoutNode): number {
+  if (node.type === "terminal") return 1;
+  const first = layoutColumnCount(node.children[0]);
+  const second = layoutColumnCount(node.children[1]);
+  return node.direction === "horizontal" ? first + second : Math.max(first, second);
+}
+
+/** Adds the terminal on the right with an equal share of the width; the ratios inside the current layout are kept. */
 export function appendTerminalToLayout(layout: TerminalLayoutNode | null, sessionId: string): TerminalLayoutNode {
   const terminal: TerminalLayoutNode = { type: "terminal", sessionId };
   if (!layout) return terminal;
+  const columns = layoutColumnCount(layout);
   return {
     type: "split",
     id: crypto.randomUUID(),
     direction: "horizontal",
-    ratio: 0.5,
+    ratio: columns / (columns + 1),
     children: [layout, terminal],
   };
+}
+
+/**
+ * The focus view after a terminal opens. A group that shows only one terminal (Focus mode) switches to the new one,
+ * unless it opens in the background (an agent, or `focusOnStart: false`). A group that shows everything is left alone.
+ */
+export function focusViewForNewTerminal(views: Record<string, string | null>, key: string, terminalId: string, background: boolean): Record<string, string | null> {
+  if (background || !views[key]) return views;
+  return { ...views, [key]: terminalId };
 }
