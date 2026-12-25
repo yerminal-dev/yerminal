@@ -123,8 +123,8 @@ export function TerminalOpenDialog({ ask, folders, initialFolder, groups, active
     }
   };
 
-  // Enter in the name field confirms, as long as a folder is chosen when the prompt asks for one.
-  const onNameKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  // Enter in a text field (run command, name) confirms, as long as a folder is chosen when the prompt asks for one.
+  const onFieldKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
     event.preventDefault();
     if (!ask.folder || folder) confirm();
@@ -155,12 +155,12 @@ export function TerminalOpenDialog({ ask, folders, initialFolder, groups, active
       </fieldset>}
       <label className="terminal-open-field">
         <span>Run command (optional)</span>
-        <input className="terminal-open-name" type="text" aria-label="Run command" autoComplete="off" value={command} onChange={(event) => setCommand(event.currentTarget.value)} />
+        <input className="terminal-open-name" type="text" aria-label="Run command" autoComplete="off" value={command} onChange={(event) => setCommand(event.currentTarget.value)} onKeyDown={onFieldKeyDown} />
       </label>
       <div className="terminal-open-chips">{RUN_COMMAND_CHIPS.map((chip) => <button key={chip} type="button" onClick={() => setCommand(chip)}>{chip}</button>)}</div>
       <label className="terminal-open-field">
         <span>Name</span>
-        <input className="terminal-open-name" type="text" aria-label="Terminal name" placeholder={automaticNameFor(targetGroupId)} maxLength={TERMINAL_NAME_MAX_LENGTH} autoComplete="off" value={terminalName} onChange={(event) => setTerminalName(event.currentTarget.value)} onKeyDown={onNameKeyDown} />
+        <input className="terminal-open-name" type="text" aria-label="Terminal name" placeholder={automaticNameFor(targetGroupId)} maxLength={TERMINAL_NAME_MAX_LENGTH} autoComplete="off" value={terminalName} onChange={(event) => setTerminalName(event.currentTarget.value)} onKeyDown={onFieldKeyDown} />
       </label>
       <div className="terminal-open-options-row">
         {ask.group && <label className="terminal-open-check"><input type="checkbox" checked={openInNewGroup} onChange={(event) => setOpenInNewGroup(event.currentTarget.checked)} /><span>Open in a new group</span></label>}
