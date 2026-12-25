@@ -6,6 +6,7 @@ mod browser_tests;
 mod detect_tests;
 mod giveback_tests;
 mod host_tests;
+mod launch_env_tests;
 mod own_app_tests;
 mod pass_tests;
 mod sandbox_tests;

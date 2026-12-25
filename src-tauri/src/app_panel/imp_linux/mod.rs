@@ -12,6 +12,7 @@ mod host;
 // `wait_for_window` is for programs the design area starts, which come later.
 #[allow(dead_code)]
 mod launch;
+mod launch_env;
 mod own_app;
 mod pass;
 mod session;

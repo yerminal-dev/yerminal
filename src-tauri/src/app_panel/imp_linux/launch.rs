@@ -115,6 +115,7 @@ pub fn start(argv: &[String], dir: Option<&Path>) -> Result<u32, String> {
     if let Some(dir) = dir {
         command.current_dir(dir);
     }
+    launch_env::clean(&mut command);
     let mut child = command
         .spawn()
         .map_err(|e| format!("Cannot start {program}: {e}"))?;
