@@ -49,6 +49,44 @@ fn a_new_window_is_told_by_its_class_or_app_id() {
 }
 
 #[test]
+fn startup_wm_class_may_name_either_part_of_the_window_class() {
+    let window = |program: &str| WindowInfo {
+        program_class: program.to_owned(),
+        ..new_window(201, "main-window", 0)
+    };
+    let app = app("editor");
+    let none = Err(NO_OWN_WINDOW_MESSAGE.to_owned());
+    assert_eq!(open(&app, 4_000_000, vec![window("editor")]), Ok(201));
+    // Only StartupWMClass names a program, the desktop file name does not.
+    for other in ["", "Chat", "org.example.Editor"] {
+        assert_eq!(open(&app, 4_000_000, vec![window(other)]), none);
+    }
+    let unnamed = DesktopEntry {
+        wm_class: String::new(),
+        ..app
+    };
+    assert_eq!(open(&unnamed, 4_000_000, vec![window("")]), none);
+}
+
+#[test]
+fn a_browser_added_as_an_app_does_not_take_a_site_window() {
+    let browser = DesktopEntry {
+        id: "brave-browser.desktop".to_owned(),
+        exec: "brave-browser-stable %U".to_owned(),
+        wm_class: "Brave-browser".to_owned(),
+        ..Default::default()
+    };
+    let window = |instance: &str| WindowInfo {
+        program_class: "Brave-browser".to_owned(),
+        ..new_window(201, instance, 0)
+    };
+    let site = open(&browser, 4_000_000, vec![window("music.example.org")]);
+    assert_eq!(site, Err(NO_OWN_WINDOW_MESSAGE.to_owned()));
+    let own = open(&browser, 4_000_000, vec![window("brave-browser")]);
+    assert_eq!(own, Ok(201));
+}
+
+#[test]
 fn a_new_window_of_the_started_process_needs_no_class() {
     // A process that is really there and not yerminal itself: the parent of this test.
     let parent = std::os::unix::process::parent_id();

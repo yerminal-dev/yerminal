@@ -64,8 +64,10 @@ pub struct WindowInfo {
     pub id: WindowId,
     /// Owning process (0 when unknown; a sandboxed app may report its sandbox's process).
     pub pid: u32,
-    /// WM_CLASS / Wayland app id. Browser app windows carry their address in it.
+    /// Instance part of WM_CLASS / Wayland app id. Browser app windows carry their address in it.
     pub class: String,
+    /// Class part of WM_CLASS: the program, the same for all its windows. Empty when unknown.
+    pub program_class: String,
     pub title: String,
     /// Sandbox app id (Flatpak, Snap), when the desktop knows one.
     pub sandbox_id: Option<String>,

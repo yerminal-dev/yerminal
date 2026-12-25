@@ -52,8 +52,7 @@ pub fn obtain_with(
         NO_OWN_WINDOW_MESSAGE,
         || start(&argv),
         |launched, top, info| {
-            owner.has(top, info.sandbox_id.as_deref())
-                || (top.pid != 0 && descends_from(top.pid, launched, &parent_of))
+            owner.has(top, info) || (top.pid != 0 && descends_from(top.pid, launched, &parent_of))
         },
     )
 }
@@ -62,6 +61,9 @@ pub fn obtain_with(
 struct Owner {
     /// StartupWMClass and the desktop file name (the app id a Wayland app should use).
     classes: Vec<String>,
+    /// StartupWMClass once more, for the class part of WM_CLASS. Empty for a browser: its site
+    /// windows carry the same one, only the instance tells them from its own.
+    program_class: String,
     /// Flatpak app id or snap name.
     sandbox: Option<String>,
     /// The program file, links resolved. Empty for interpreters and wrappers.
@@ -90,8 +92,13 @@ impl Owner {
             _ => String::new(),
         };
         let name = file_name(&exe).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        let program_class = match browser::recognise(entry) {
+            Some(_) => String::new(),
+            None => entry.wm_class.clone(),
+        };
         Owner {
             classes,
+            program_class,
             sandbox: flatpak.or(snap).map(str::to_owned),
             exe: if RUNNERS.contains(&name) {
                 String::new()
@@ -101,15 +108,17 @@ impl Owner {
         }
     }
 
-    fn has(&self, window: &TopWindow, sandbox: Option<&str>) -> bool {
-        if let Some(id) = sandbox.filter(|id| !id.is_empty()) {
+    fn has(&self, window: &TopWindow, info: &WindowInfo) -> bool {
+        if let Some(id) = info.sandbox_id.as_deref().filter(|id| !id.is_empty()) {
             let own = self.sandbox.as_deref();
             return own == Some(id) || own.is_some() && id.split('_').next() == own;
         }
         let by_class = self
             .classes
             .iter()
-            .any(|c| c.eq_ignore_ascii_case(&window.class));
-        by_class || (!self.exe.is_empty() && self.exe == window.exe)
+            .any(|c| c.eq_ignore_ascii_case(&info.class));
+        let by_program = !self.program_class.is_empty()
+            && self.program_class.eq_ignore_ascii_case(&info.program_class);
+        by_class || by_program || (!self.exe.is_empty() && self.exe == window.exe)
     }
 }

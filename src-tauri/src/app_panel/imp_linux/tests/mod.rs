@@ -31,6 +31,7 @@ fn window(id: WindowId, frame: PhysicalRect) -> WindowInfo {
         id,
         pid: 0,
         class: "browser".to_owned(),
+        program_class: String::new(),
         title: "App".to_owned(),
         sandbox_id: None,
         frame,

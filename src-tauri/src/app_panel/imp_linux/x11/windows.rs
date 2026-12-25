@@ -215,7 +215,7 @@ impl Asked<'_> {
         let pid = known.or(said).unwrap_or(0);
         let (name, old_name) = (self.name.reply()?.value, self.old_name.reply()?.value);
         let title = if name.is_empty() { old_name } else { name };
-        let class = class_name(&self.class.reply()?.value);
+        let (class, program_class) = class_names(&self.class.reply()?.value);
 
         let has = |state: Atom| states.contains(&state);
         let margins = margins(net, gtk);
@@ -223,6 +223,7 @@ impl Asked<'_> {
             id: self.window as WindowId,
             pid,
             class,
+            program_class,
             title: String::from_utf8_lossy(&title).into_owned(),
             // `list` fills it in: only a window that is looked for needs it.
             sandbox_id: None,

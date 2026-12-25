@@ -100,16 +100,21 @@ fn the_hidden_state_wins_over_wm_state() {
 
 #[test]
 fn the_class_is_the_instance_that_holds_the_address() {
+    let names = |value: &[u8]| {
+        let (instance, class) = class_names(value);
+        [instance, class]
+    };
     assert_eq!(
-        class_name(b"app.example.com__work\0Browser\0"),
-        "app.example.com__work"
+        names(b"app.example.com__work\0Browser\0"),
+        ["app.example.com__work", "Browser"]
     );
     assert_eq!(
-        class_name(b"music.youtube.com\0Brave-browser\0"),
-        "music.youtube.com"
+        names(b"music.youtube.com\0Brave-browser\0"),
+        ["music.youtube.com", "Brave-browser"]
     );
-    assert_eq!(class_name(b"\0Browser\0"), "Browser");
-    assert_eq!(class_name(b""), "");
+    assert_eq!(names(b"\0Browser\0"), ["Browser", "Browser"]);
+    assert_eq!(names(b"editor"), ["editor", ""]);
+    assert_eq!(names(b""), ["", ""]);
 }
 
 fn seen() -> Seen {

@@ -142,11 +142,15 @@ pub fn is_minimized(hidden: Option<bool>, wm_state: Option<u32>) -> bool {
 }
 
 /// WM_CLASS holds two strings, instance and class. A Chromium app window has its address in the
-/// instance, the class is the browser's.
-pub fn class_name(value: &[u8]) -> String {
-    let mut parts = value.split(|b| *b == 0).filter(|p| !p.is_empty());
-    let name = parts.next().unwrap_or_default();
-    String::from_utf8_lossy(name).into_owned()
+/// instance, the class is the browser's. A window without an instance is known by its class.
+pub fn class_names(value: &[u8]) -> (String, String) {
+    let mut parts = value.split(|b| *b == 0);
+    let mut next = || String::from_utf8_lossy(parts.next().unwrap_or_default()).into_owned();
+    let (instance, class) = (next(), next());
+    if instance.is_empty() {
+        return (class.clone(), class);
+    }
+    (instance, class)
 }
 
 /// What was seen of a hosted window, to tell a drag by the user from this backend's placements.
