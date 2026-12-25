@@ -1,0 +1,8 @@
+{
+  "uuid": "yerminal-host@yerminal-dev.github.io",
+  "name": "yerminal app windows",
+  "description": "Lets yerminal keep the app windows you open from its Apps panel in place. Installed by yerminal with your permission; remove it in yerminal under Settings > Apps.",
+  "session-modes": ["user", "unlock-dialog"],
+  "shell-version": ["48", "49", "50"],
+  "url": "https://github.com/yerminal-dev/yerminal"
+}

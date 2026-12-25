@@ -4,15 +4,14 @@ use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 
 mod browser;
-mod detect;
+pub(super) mod detect;
 mod giveback;
-// The backends that construct every variant come with the next steps (GNOME Shell, X11).
-#[allow(dead_code)]
+mod gnome;
 mod host;
 // `wait_for_window` is for programs the design area starts, which come later.
 #[allow(dead_code)]
 mod launch;
-mod launch_env;
+pub(super) mod launch_env;
 mod own_app;
 mod pass;
 mod session;
@@ -25,22 +24,43 @@ use session::*;
 #[cfg(test)]
 mod tests;
 
-/// The backend for this desktop session. Without one the panel stays unsupported (see
-/// `imp_other`); a backend is added by returning its host here.
-fn backend() -> Option<Arc<dyn LinuxHost>> {
-    match detect(&SessionEnv::read()) {
-        SessionKind::GnomeWayland => None,
-        SessionKind::X11 => Some(Arc::new(x11::X11Host::new())),
-        SessionKind::Unsupported(_) => None,
-    }
+/// What serves this desktop session, on the process-wide locks.
+struct Backend {
+    session: Arc<Session>,
+    /// GNOME only: whether the extension is there. It can be installed, enabled and disabled while
+    /// yerminal runs.
+    presence: Option<gnome::Presence>,
 }
 
-/// The one session of this process, on the process-wide locks; None without a backend.
+static BACKEND: OnceLock<Option<Backend>> = OnceLock::new();
+
+/// The backend for this desktop session. Without one the panel stays unsupported (see
+/// `imp_other`); a backend is added by returning its host here.
+fn backend() -> Option<Backend> {
+    let (host, presence): (Arc<dyn LinuxHost>, _) = match detect(&SessionEnv::read()) {
+        SessionKind::GnomeWayland => (
+            Arc::new(gnome::GnomeHost::new()),
+            Some(gnome::Presence::new(gnome::extension_version)),
+        ),
+        SessionKind::X11 => (Arc::new(x11::X11Host::new()), None),
+        SessionKind::Unsupported(_) => return None,
+    };
+    Some(Backend {
+        session: Arc::new(Session::new(host, &PANEL, &DRIVER)),
+        presence,
+    })
+}
+
+/// The one session of this process; None while no backend can serve it.
 fn session() -> Option<&'static Arc<Session>> {
-    static SESSION: OnceLock<Option<Arc<Session>>> = OnceLock::new();
-    SESSION
-        .get_or_init(|| backend().map(|host| Arc::new(Session::new(host, &PANEL, &DRIVER))))
-        .as_ref()
+    let backend = BACKEND.get_or_init(backend).as_ref()?;
+    usable(&backend.session, backend.presence.as_ref()).then_some(&backend.session)
+}
+
+/// Tabs that are open stay in charge of their session: it notices by itself when the extension
+/// goes away, and a shell that is slow to answer once must not look like that.
+fn usable(session: &Session, presence: Option<&gnome::Presence>) -> bool {
+    presence.is_none_or(|p| !session.state().apps.is_empty() || p.ready())
 }
 
 fn view(app: &AppHandle, rect: DockRect) -> Result<View, String> {
@@ -187,9 +207,10 @@ pub fn rescue_orphans(app: &AppHandle) {
     imp_other::rescue_orphans(app);
 }
 
+/// Asks nobody whether the backend is there: this runs in the panic hook too.
 pub fn release_all(non_blocking: bool) {
-    match session() {
-        Some(session) => session.release_all(non_blocking),
+    match BACKEND.get().and_then(Option::as_ref) {
+        Some(backend) => backend.session.release_all(non_blocking),
         None => imp_other::release_all(non_blocking),
     }
 }
