@@ -66,7 +66,7 @@ export function SyncBar({ repoPath, refreshKey, onChanged, onError, onAheadChang
       onError(summarize(label, message));
     } catch (reason) {
       setFailure({ label: `${label} failed`, output: maskUrlCredentials(String(reason)) });
-      onError(summarize(`${label} failed`, String(reason)));
+      onError(summarize(`${label} failed`, String(reason), { failed: true }));
     } finally {
       setBusy(null);
       await load();
@@ -96,7 +96,7 @@ export function SyncBar({ repoPath, refreshKey, onChanged, onError, onAheadChang
       onError(summarize("Publish", message));
     } catch (reason) {
       setFailure({ label: "Publish failed", output: maskUrlCredentials(String(reason)) });
-      onError(summarize("Publish failed", String(reason)));
+      onError(summarize("Publish failed", String(reason), { failed: true }));
     } finally {
       setBusy(null);
       await load();
