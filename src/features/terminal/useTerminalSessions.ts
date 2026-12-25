@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { askTerminalConfirm } from "./terminalConfirm";
 import type { AppSettings } from "../settings/SettingsDialog";
 import { applyTerminalGroupChoice, groupTerminalFolder, rememberTerminalFolder, resolveTerminalOpenDefaults, terminalOpenAsk, type TerminalGroupChoice, type TerminalOpenAsk, type TerminalOpenChoice } from "./terminalOpenTarget";
-import { nextTerminalName, planRestore, readTerminalSessions, RESTORE_STAGGER_MS, SNAPSHOT_DEBOUNCE_MS, snapshotWorkspaceSessions, writeTerminalSessions, type PersistedTerminalSession, type PersistedTerminalSessions } from "./terminalSessionStore";
+import { nextTerminalName, planRestore, readTerminalSessions, restoredTerminalId, RESTORE_STAGGER_MS, SNAPSHOT_DEBOUNCE_MS, snapshotWorkspaceSessions, writeTerminalSessions, type PersistedTerminalSession, type PersistedTerminalSessions } from "./terminalSessionStore";
 import { appendTerminalToLayout, removeTerminalFromGroups } from "./terminalWorkspaceActions";
 import { buildTerminalLayout, splitTerminal } from "./terminalLayoutTree";
 import type { TerminalExitOptions } from "./TerminalPane";
@@ -239,7 +239,7 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
         }
       }
       const shell: ShellKind = item.shell === "bash" || item.shell === "zsh" ? item.shell : "powershell";
-      const id = crypto.randomUUID();
+      const id = restoredTerminalId(item.id, new Set(terminalsRef.current.map((terminal) => terminal.id)));
       restoredTerminalIdsRef.current.add(id);
       setTerminals((current) => [...current, { id, exited: false, name: item.name, shell, shellLabel: shell === "powershell" ? "PowerShell" : shell, workingDirectory: directory }]);
       updateTerminalWorkspace(workspaceId, (workspace) => {
