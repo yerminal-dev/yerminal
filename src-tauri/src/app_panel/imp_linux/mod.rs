@@ -12,6 +12,7 @@ mod host;
 mod launch;
 mod pass;
 mod session;
+mod x11;
 
 use detect::*;
 use host::*;
@@ -20,12 +21,12 @@ use session::*;
 #[cfg(test)]
 mod tests;
 
-/// The backend for this desktop session. None exists yet, so the panel stays unsupported on every
-/// Linux session (see `imp_other`); a backend is added by returning its host here.
+/// The backend for this desktop session. Without one the panel stays unsupported (see
+/// `imp_other`); a backend is added by returning its host here.
 fn backend() -> Option<Arc<dyn LinuxHost>> {
     match detect(&SessionEnv::read()) {
         SessionKind::GnomeWayland => None,
-        SessionKind::X11 => None,
+        SessionKind::X11 => Some(Arc::new(x11::X11Host::new())),
         SessionKind::Unsupported(_) => None,
     }
 }
