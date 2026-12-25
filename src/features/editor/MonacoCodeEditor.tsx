@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { editor } from "monaco-editor/editor";
 import type { EditorLanguageId } from "./editorLanguages";
 import { loadMonaco, type MonacoRuntime } from "./monacoRuntime";
-import { acquireEditorTabModel, discardEditorTabModel, getEditorTabViewState, noteEditorTabEdit, setEditorTabViewState } from "./editorModelStore";
+import { acquireEditorTabModel, discardEditorTabModel, getEditorTabViewState, keepEditorTabPosition, noteEditorTabEdit, setEditorTabViewState } from "./editorModelStore";
 import type { ThemeId } from "../settings/SettingsDialog";
 import { applyYerminalTheme } from "./monacoTheme";
 import { reportEditorCursor } from "./editorCursorStore";
@@ -69,6 +69,12 @@ export function MonacoCodeEditor(props: MonacoCodeEditorProps) {
       const changes = model.onDidChangeContent(() => {
         if (!latest.current.readOnly) noteEditorTabEdit(current.id);
       });
+      // A reload from disk keeps the cursor, selection and scroll position where they were.
+      const stopKeepingPosition = keepEditorTabPosition(current.id, (replace) => {
+        const viewState = instance.saveViewState();
+        replace();
+        if (viewState) instance.restoreViewState(viewState);
+      });
       const cursorChanges = instance.onDidChangeCursorPosition((event) => reportEditorCursor(current.id, { line: event.position.lineNumber, column: event.position.column }));
       const startPosition = instance.getPosition();
       if (startPosition) reportEditorCursor(current.id, { line: startPosition.lineNumber, column: startPosition.column });
@@ -96,7 +102,7 @@ export function MonacoCodeEditor(props: MonacoCodeEditorProps) {
       // Teardown keeps the model alive for the next switch; the model is released only when its tab closes.
       dispose = () => {
         try { setEditorTabViewState(current.id, instance.saveViewState()); } catch { /* model already released with its tab */ }
-        stopFontWatch(); stopRenderWatch(); changes.dispose(); cursorChanges.dispose(); wheelRoot?.removeEventListener("wheel", onWheel, true); reportEditorCursor(current.id, null); instance.dispose();
+        stopFontWatch(); stopRenderWatch(); changes.dispose(); stopKeepingPosition(); cursorChanges.dispose(); wheelRoot?.removeEventListener("wheel", onWheel, true); reportEditorCursor(current.id, null); instance.dispose();
       };
       setMounted({ runtime, model, editor: instance });
     }).catch(() => {

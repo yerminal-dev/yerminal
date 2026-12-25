@@ -2,7 +2,9 @@ import type { editor } from "monaco-editor/editor";
 
 // The model is the source of truth for content. savedVersion is the Monaco alternative version id that matches the
 // last load or save; the tab is dirty while the model's current id differs from it.
-type TabModelEntry = { model: editor.ITextModel; viewState: editor.ICodeEditorViewState | null; savedVersion: number; dirty: boolean };
+type TabModelEntry = { model: editor.ITextModel; viewState: editor.ICodeEditorViewState | null; savedVersion: number; dirty: boolean; replacing: boolean; keepPosition: KeepPosition | null };
+/** Runs a content replacement and puts the mounted editor's cursor and scroll position back afterwards. */
+type KeepPosition = (replace: () => void) => void;
 const tabModels = new Map<string, TabModelEntry>();
 type EditListener = (tabId: string) => void;
 type DirtyListener = (tabId: string, dirty: boolean) => void;
@@ -25,7 +27,7 @@ export function acquireEditorTabModel(tabId: string, create: () => editor.ITextM
   if (existing) return existing.model;
   const model = create();
   // The content the model was created with is the saved state.
-  tabModels.set(tabId, { model, viewState: null, savedVersion: model.getAlternativeVersionId(), dirty: false });
+  tabModels.set(tabId, { model, viewState: null, savedVersion: model.getAlternativeVersionId(), dirty: false, replacing: false, keepPosition: null });
   return model;
 }
 
@@ -61,7 +63,57 @@ export function markEditorTabSaved(tabId: string, version: number): void {
   syncDirty(tabId, entry);
 }
 
+/** The mounted editor registers how to keep its position. Call the returned function when it unmounts. */
+export function keepEditorTabPosition(tabId: string, keepPosition: KeepPosition): () => void {
+  const entry = tabModels.get(tabId);
+  if (!entry) return () => undefined;
+  entry.keepPosition = keepPosition;
+  return () => { if (entry.keepPosition === keepPosition) entry.keepPosition = null; };
+}
+
+/**
+ * Replaces the text with the version on disk and marks it saved. Only the changed span is edited, and as one undo step,
+ * so the undo history stays and the replaced text can be brought back. No-op when the tab has no model yet.
+ */
+export function replaceEditorTabContent(tabId: string, content: string): void {
+  const entry = tabModels.get(tabId);
+  if (!entry) return;
+  const { model } = entry;
+  const before = model.getValue();
+  const after = content.replace(/^\uFEFF/, "").replace(/\r\n|\r|\n/g, model.getEOL());
+  const shortest = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shortest && before[start] === after[start]) start += 1;
+  if (start > 0 && isHighSurrogate(before, start - 1)) start -= 1;
+  let tail = 0;
+  while (tail < shortest - start && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail += 1;
+  if (tail > 0 && isHighSurrogate(before, before.length - tail - 1)) tail -= 1;
+  const from = model.getPositionAt(start);
+  const to = model.getPositionAt(before.length - tail);
+  const replace = () => {
+    model.pushStackElement();
+    model.pushEditOperations([], [{ range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column }, text: after.slice(start, after.length - tail) }], () => null);
+    model.pushStackElement();
+  };
+  // Without this the dirty mark would flash on and off, because the edit itself looks like typing.
+  entry.replacing = true;
+  try {
+    if (entry.keepPosition) entry.keepPosition(replace);
+    else replace();
+  } finally {
+    entry.replacing = false;
+  }
+  entry.savedVersion = model.getAlternativeVersionId();
+  syncDirty(tabId, entry);
+}
+
+function isHighSurrogate(text: string, index: number): boolean {
+  const code = text.charCodeAt(index);
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
 function syncDirty(tabId: string, entry: TabModelEntry): void {
+  if (entry.replacing) return;
   const dirty = entry.model.getAlternativeVersionId() !== entry.savedVersion;
   if (dirty === entry.dirty) return;
   entry.dirty = dirty;
