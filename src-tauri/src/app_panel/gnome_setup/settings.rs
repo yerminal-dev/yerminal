@@ -1,5 +1,5 @@
 use super::files::UUID;
-use super::linux::launch_env;
+use crate::app_panel::imp_linux::launch_env;
 use std::process::Command;
 
 pub const ENABLED: &str = "enabled-extensions";

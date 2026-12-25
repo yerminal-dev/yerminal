@@ -2,19 +2,10 @@ use super::files::{ExtensionFiles, FilesState, METADATA};
 use super::settings::{self, Gsettings, ShellSettings};
 use super::shell::{LoadedExtension, SessionShell, Shell, ShellFacts, HOST_VERSION};
 use super::{GnomeSetup, SetupState};
+use crate::app_panel::imp_linux::detect::{detect, SessionEnv, SessionKind};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
-
-// Both are private to the Linux backend; they depend on nothing else there.
-#[allow(dead_code, clippy::duplicate_mod)]
-#[path = "../imp_linux/detect.rs"]
-pub mod detect;
-#[allow(dead_code, clippy::duplicate_mod)]
-#[path = "../imp_linux/launch_env.rs"]
-pub mod launch_env;
-
-use detect::{detect, SessionEnv, SessionKind};
 
 /// One change at a time, also when the user clicks twice.
 static CHANGE: Mutex<()> = Mutex::new(());

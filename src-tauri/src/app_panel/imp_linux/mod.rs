@@ -4,14 +4,14 @@ use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 
 mod browser;
-mod detect;
+pub(super) mod detect;
 mod giveback;
 mod gnome;
 mod host;
 // `wait_for_window` is for programs the design area starts, which come later.
 #[allow(dead_code)]
 mod launch;
-mod launch_env;
+pub(super) mod launch_env;
 mod own_app;
 mod pass;
 mod session;

@@ -15,6 +15,8 @@ mod settings;
 #[cfg(target_os = "linux")]
 mod shell;
 #[cfg(all(test, target_os = "linux"))]
+mod source_tests;
+#[cfg(all(test, target_os = "linux"))]
 mod tests;
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]

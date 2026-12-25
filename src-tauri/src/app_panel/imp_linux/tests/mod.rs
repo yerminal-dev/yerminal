@@ -6,6 +6,7 @@ mod browser_tests;
 mod detect_tests;
 mod giveback_tests;
 mod gnome_shell_desktop;
+mod gnome_shell_setup_tests;
 mod gnome_shell_tests;
 mod gnome_tests;
 mod host_tests;

@@ -45,10 +45,15 @@ const XML = `<node><interface name="${INTERFACE}">
 
 const METHODS = ['List', 'Active', 'Attach', 'Place', 'Clip', 'Unbind', 'Show', 'Capture', 'Close', 'Release'];
 
+// It stays on while the screen is locked (`unlock-dialog` in metadata.json), or every lock would take
+// the windows out of yerminal. Until the user is back it only gives windows back: it tells nothing
+// about them, takes no picture and changes none.
 export default class YerminalHost extends Extension {
     enable() {
         this._hosted = new Map();
         this._callers = new Map();
+        this._locked = Main.sessionMode.isLocked;
+        Main.sessionMode.connectObject('updated', () => this._lockChanged(), this);
         for (const name of METHODS)
             this[`${name}Async`] = (args, invocation) => this._answer(name, args, invocation);
         this._object = Gio.DBusExportedObject.wrapJSObject(XML, this);
@@ -57,6 +62,7 @@ export default class YerminalHost extends Extension {
     }
 
     disable() {
+        Main.sessionMode.disconnectObject(this);
         for (const hosted of [...this._hosted.values()])
             this._release(hosted);
         for (const caller of this._callers.values())
@@ -79,6 +85,8 @@ export default class YerminalHost extends Extension {
             await caller.checked;
             if (this._callers.get(sender) !== caller)
                 throw new CallError('Failed', 'the connection is closed');
+            if (Main.sessionMode.isLocked && name !== 'Release')
+                throw new CallError('Failed', 'the screen is locked');
             const result = await this[`_${name}`](caller, ...args);
             invocation.return_value(result ?? null);
         } catch (e) {
@@ -136,6 +144,16 @@ export default class YerminalHost extends Extension {
         if (GLib.path_get_basename(file) !== PROGRAM)
             throw new CallError('Denied', 'only yerminal may use this');
         caller.pid = pid;
+    }
+
+    // Whatever was refused meanwhile is asked for again after this; 0 stands for any window.
+    _lockChanged() {
+        const locked = Main.sessionMode.isLocked;
+        if (this._locked && !locked) {
+            for (const caller of this._callers.values())
+                this._tell(caller, 'Changed', 0);
+        }
+        this._locked = locked;
     }
 
     _tell(caller, signal, id) {
@@ -241,10 +259,7 @@ export default class YerminalHost extends Extension {
     }
 
     _Capture(caller, id) {
-        const hosted = this._own(caller, id);
-        if (Main.sessionMode.isLocked)
-            throw new CallError('Failed', 'the screen is locked');
-        return hosted.capture();
+        return this._own(caller, id).capture();
     }
 
     _Close(caller, id) {

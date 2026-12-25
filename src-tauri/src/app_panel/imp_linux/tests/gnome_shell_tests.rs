@@ -17,16 +17,7 @@ fn windows_are_hosted_in_gnome_shell() {
     match std::env::var(ROLE).as_deref() {
         Err(_) => {
             let desktop = GnomeDesktop::start();
-            let mut yerminal = desktop.play(TEST, "yerminal", "yerminal");
-            let end = Instant::now() + Duration::from_secs(100);
-            let status = loop {
-                match yerminal.0.try_wait().unwrap() {
-                    Some(status) => break status,
-                    None => assert!(Instant::now() < end, "timed out"),
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            };
-            assert!(status.success());
+            desktop.play_yerminal(TEST, "yerminal");
         }
         Ok("site") => show_window("site"),
         Ok("stranger") => stranger(),
@@ -36,7 +27,7 @@ fn windows_are_hosted_in_gnome_shell() {
 }
 
 /// Runs until it is killed or the window is closed.
-fn show_window(title: &str) {
+pub fn show_window(title: &str) {
     gtk::glib::set_prgname(Some(title));
     gtk::init().unwrap();
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
@@ -76,7 +67,7 @@ fn stranger() {
 }
 
 /// Another yerminal, which takes the site and is killed while it has it.
-fn killed() {
+pub fn killed() {
     std::thread::spawn(|| show_window("second"));
     let host = GnomeHost::new();
     let (site, main) = (by_title(&host, "site"), by_title(&host, "second"));
@@ -85,7 +76,7 @@ fn killed() {
     std::thread::sleep(Duration::from_secs(60));
 }
 
-const WINDOW: PhysicalRect = PhysicalRect {
+pub const WINDOW: PhysicalRect = PhysicalRect {
     x: 400,
     y: 50,
     width: 450,
@@ -97,12 +88,12 @@ const CLIP: PhysicalRect = PhysicalRect {
     width: 450,
     height: 453,
 };
-const PLACED: Placement = Placement::At {
+pub const PLACED: Placement = Placement::At {
     window: WINDOW,
     clip: CLIP,
 };
 
-fn by_title(host: &GnomeHost, title: &str) -> WindowId {
+pub fn by_title(host: &GnomeHost, title: &str) -> WindowId {
     until(title, || {
         let windows = host.list().ok()?;
         let found = windows.iter().find(|w| w.title == title && w.visible)?;
@@ -110,7 +101,7 @@ fn by_title(host: &GnomeHost, title: &str) -> WindowId {
     })
 }
 
-fn replay_here(role: &str, name: Option<&str>) -> Process {
+pub fn replay_here(test: &str, role: &str, name: Option<&str>) -> Process {
     let own = std::env::current_exe().unwrap();
     let program = match name {
         Some(name) => {
@@ -120,24 +111,24 @@ fn replay_here(role: &str, name: Option<&str>) -> Process {
         }
         None => own,
     };
-    Process(replay(Command::new(program), TEST, role))
+    Process(replay(Command::new(program), test, role))
 }
 
-struct Scene {
-    host: GnomeHost,
-    inside: Inside,
-    site: WindowId,
-    main: WindowId,
+pub struct Scene {
+    pub host: GnomeHost,
+    pub inside: Inside,
+    pub site: WindowId,
+    pub main: WindowId,
 }
 
 impl Scene {
-    fn info(&self, window: WindowId) -> WindowInfo {
+    pub fn info(&self, window: WindowId) -> WindowInfo {
         let list = self.host.list().unwrap();
         list.into_iter().find(|w| w.id == window).unwrap()
     }
 
     /// On the main window, wherever that is, and cut.
-    fn hosted(&self) -> bool {
+    pub fn hosted(&self) -> bool {
         let (site, main) = (self.inside.look(self.site), self.inside.look(self.main));
         let (left, top) = site.margin;
         let clip = (left, top + CLIP.y, CLIP.width, CLIP.height);
@@ -147,18 +138,18 @@ impl Scene {
             && !site.minimized
     }
 
-    fn wait_hosted(&self, when: &str) {
+    pub fn wait_hosted(&self, when: &str) {
         until(when, || self.hosted().then_some(()));
     }
 
-    fn wait_back(&self, before: &Look, when: &str) {
+    pub fn wait_back(&self, before: &Look, when: &str) {
         until(when, || {
             (self.inside.look(self.site) == *before).then_some(())
         });
     }
 }
 
-fn wait_event(events: &Receiver<HostEvent>, wanted: HostEvent) {
+pub fn wait_event(events: &Receiver<HostEvent>, wanted: HostEvent) {
     until(&format!("{wanted:?}"), || {
         events.try_iter().any(|e| e == wanted).then_some(())
     });
@@ -168,10 +159,10 @@ fn yerminal() {
     let inside = Inside::new();
     let presence = Presence::new(extension_version);
     until("the extension", || presence.ready().then_some(()));
-    let mut stranger = replay_here("stranger", Some("stranger"));
+    let mut stranger = replay_here(TEST, "stranger", Some("stranger"));
     assert!(stranger.0.wait().unwrap().success());
 
-    let _site = replay_here("site", Some("site"));
+    let _site = replay_here(TEST, "site", Some("site"));
     let host = GnomeHost::new();
     let site = by_title(&host, "site");
     std::thread::spawn(|| show_window("main"));
@@ -239,7 +230,7 @@ fn yerminal() {
     s.wait_back(&before, "released");
     s.host.release(site, saved).unwrap();
 
-    let killed = replay_here("killed", None);
+    let killed = replay_here(TEST, "killed", None);
     until("taken by the other one", || {
         s.inside.look(site).clip.map(|_| ())
     });

@@ -29,13 +29,24 @@ impl Drop for Process {
 
 /// The processes go before the folder they use.
 pub struct GnomeDesktop {
-    _processes: Vec<Process>,
+    // Stopped first: it uses the buses.
+    shell: Option<Process>,
+    _buses: Vec<Process>,
     env: Vec<(&'static str, String)>,
     root: tempfile::TempDir,
 }
 
 impl GnomeDesktop {
+    /// Signed in, with the extension in place.
     pub fn start() -> GnomeDesktop {
+        let mut desktop = GnomeDesktop::new(&format!("enabled-extensions=['{UUID}']\n"));
+        install(&desktop.root.path().join("data"));
+        desktop.sign_in();
+        desktop
+    }
+
+    /// Nobody is signed in and there is no extension. `keys`: more settings of the shell.
+    pub fn new(keys: &str) -> GnomeDesktop {
         let root = tempfile::tempdir().unwrap();
         let dir = |name: &str| {
             let dir = root.path().join(name);
@@ -44,12 +55,10 @@ impl GnomeDesktop {
         };
         use std::os::unix::fs::PermissionsExt as _;
         fs::set_permissions(dir("run"), fs::Permissions::from_mode(0o700)).unwrap();
-        install(&PathBuf::from(dir("data")));
         let settings = PathBuf::from(dir("config/glib-2.0/settings"));
         let keys = format!(
             "[org/gnome/desktop/interface]\nenable-hot-corners=false\n[org/gnome/shell]\n\
-             enabled-extensions=['{UUID}']\ndisable-user-extensions=false\n\
-             welcome-dialog-last-shown-version='999'\n"
+             disable-user-extensions=false\nwelcome-dialog-last-shown-version='999'\n{keys}"
         );
         fs::write(settings.join("keyfile"), keys).unwrap();
         let conf = root.path().join("bus.conf");
@@ -72,14 +81,26 @@ impl GnomeDesktop {
             ("LIBGL_ALWAYS_SOFTWARE", "1".to_owned()),
             ("LP_NUM_THREADS", "2".to_owned()),
         ];
-        let mut processes = Vec::new();
+        dir("data");
+        let mut buses = Vec::new();
         for name in ["DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"] {
             let (bus, address) = start_bus(&conf, &env);
-            processes.push(bus);
+            buses.push(bus);
             env.push((name, address));
         }
+        GnomeDesktop {
+            shell: None,
+            _buses: buses,
+            env,
+            root,
+        }
+    }
+
+    /// Starts the shell; one that runs already is ended first.
+    pub fn sign_in(&mut self) {
+        drop(self.shell.take());
         // `Eval`, which the test looks through, is only there in unsafe mode.
-        let shell = clean("gnome-shell", &env)
+        let shell = clean("gnome-shell", &self.env)
             .args(["--headless", "--unsafe-mode", "--no-x11"])
             .args(["--wayland-display", DISPLAY])
             .args(["--virtual-monitor", "1600x1000"])
@@ -87,13 +108,21 @@ impl GnomeDesktop {
             .stderr(Stdio::null())
             .spawn()
             .expect("gnome-shell");
-        // Stopped first: it uses the buses.
-        processes.insert(0, Process(shell));
-        GnomeDesktop {
-            _processes: processes,
-            env,
-            root,
-        }
+        self.shell = Some(Process(shell));
+    }
+
+    /// Plays yerminal in `role` until that part ends; it must end well.
+    pub fn play_yerminal(&self, test: &str, role: &str) {
+        let mut yerminal = self.play(test, role, "yerminal");
+        let end = Instant::now() + Duration::from_secs(100);
+        let status = loop {
+            match yerminal.0.try_wait().unwrap() {
+                Some(status) => break status,
+                None => assert!(Instant::now() < end, "timed out"),
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(status.success(), "{role}");
     }
 
     /// Runs `test` of this program again as `role`, with `name` as its file name.

@@ -1,9 +1,9 @@
 use super::files::{swap_in_steps, ExtensionFiles, FilesState, FILES, METADATA, UUID};
-use super::linux::detect::SessionEnv;
 use super::linux::{data_home, needed, Setup};
 use super::settings::{parse_list, print_list, ShellSettings, DISABLED, ENABLED};
 use super::shell::{read_extension, LoadedExtension, Shell, ShellFacts};
 use super::SetupState;
+use crate::app_panel::imp_linux::detect::SessionEnv;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fs;

@@ -15,6 +15,10 @@ pub const FILES: &[(&str, &str)] = &[
         "extension.js",
         include_str!("../../../linux/gnome-extension/extension.js"),
     ),
+    (
+        "hosted.js",
+        include_str!("../../../linux/gnome-extension/hosted.js"),
+    ),
 ];
 
 /// Where a new version is prepared and an old one is taken apart. Beside `extensions`, not in it:
