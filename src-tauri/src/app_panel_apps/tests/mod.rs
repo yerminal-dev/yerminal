@@ -11,6 +11,8 @@ fn local(_: &Path) -> bool {
 
 mod args_tests;
 mod catalog_store_tests;
+#[cfg(target_os = "linux")]
+mod desktop_tests;
 mod edit_tests;
 mod exe_path_tests;
 mod window_prefs_tests;

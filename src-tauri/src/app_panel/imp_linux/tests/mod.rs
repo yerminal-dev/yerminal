@@ -2,8 +2,10 @@ use super::*;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
+mod browser_tests;
 mod detect_tests;
 mod host_tests;
+mod own_app_tests;
 mod pass_tests;
 mod session_tests;
 mod x11_rules_tests;

@@ -10,6 +10,8 @@
 //! Windows quoting rules, handed over as an argument list, never through a shell). The registry is a small JSON file
 //! in the app data folder; entries that do not pass the path check are ignored when loaded, so a
 //! hand-edited file cannot point the launcher at a relative, network or device path.
+//!
+//! On Linux a custom app is the `.desktop` file of an installed application (see `desktop`).
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -18,6 +20,8 @@ use std::sync::Mutex;
 
 mod catalog;
 mod commands;
+#[cfg(target_os = "linux")]
+pub mod desktop;
 mod edit;
 mod store;
 mod store_types;
