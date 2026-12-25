@@ -215,6 +215,8 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
   const restorePlannedRef = useRef<Set<string> | null>(null);
   const restorePendingRef = useRef(new Set<string>());
   const restoreDoneRef = useRef(false);
+  // The same fact for the views: true until the last saved terminal has been added.
+  const [restoringTerminals, setRestoringTerminals] = useState(() => isTauri() && settings.terminalRestoreOnStartup !== false);
   useEffect(() => {
     showToastRef.current = showToast;
     if (restorePlannedRef.current !== null) return;
@@ -232,6 +234,7 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
     restorePendingRef.current = new Set(planned.keys());
     if (planned.size === 0) {
       restoreDoneRef.current = true;
+      setRestoringTerminals(false);
       return;
     }
     const restoreOne = async (workspaceId: string, rootPath: string, item: PersistedTerminalSession): Promise<boolean> => {
@@ -269,6 +272,7 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
         restorePendingRef.current.delete(workspaceId);
       }
       restoreDoneRef.current = true;
+      setRestoringTerminals(false);
       if (fellBackCount > 0) {
         showToastRef.current(`${fellBackCount === 1 ? "A saved folder no longer exists" : `${fellBackCount} saved folders no longer exist`}; those terminals opened in the workspace root.`);
       }
@@ -421,7 +425,7 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
   const cancelTerminalRename = useCallback(() => setEditingTerminalId(null), []);
 
   return {
-    handleTerminalExit, terminalOpenPrompt, finishTerminalOpenPrompt, browseTerminalFolder, automaticTerminalName, startTerminal, lastTerminalGroupRef,
+    handleTerminalExit, restoringTerminals, terminalOpenPrompt, finishTerminalOpenPrompt, browseTerminalFolder, automaticTerminalName, startTerminal, lastTerminalGroupRef,
     closeTerminal, deleteTerminalGroup, splitActiveTerminal, addTerminalToGroup, addTerminalToGroupDirectly, addTerminalToWorkspace, addTerminalToActiveGroup,
     renameTerminalName, beginRenameTerminal, saveTerminalName, cancelTerminalRename, terminalNameDraft, setTerminalNameDraft, terminalNameInputRef,
   };

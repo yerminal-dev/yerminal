@@ -14,6 +14,8 @@ type FloatingLayoutSnapshot = {
   workspaceId: string;
   mode: TerminalLayoutMode;
   positions: Record<string, FloatingTerminalRect>;
+  /** Saved positions of terminals the startup restore has not added yet. Empty once the restore has finished. */
+  awaiting: Record<string, FloatingTerminalRect>;
 };
 
 type DragState = {
@@ -107,11 +109,12 @@ function createDefaultPositions(sessionIds: string[]): Record<string, FloatingTe
 /**
  * Gives every terminal without a position a default slot no other terminal sits on. A slot depends on the terminal count,
  * so a terminal placed under an earlier count can already sit on the slot of a newer one. When all slots are taken, it steps diagonally.
+ * `reserved` slots belong to terminals that are still to come and count as taken.
  */
-function fillMissingPositions(sessionIds: string[], known: Record<string, FloatingTerminalRect>): Record<string, FloatingTerminalRect> {
+function fillMissingPositions(sessionIds: string[], known: Record<string, FloatingTerminalRect>, reserved: Record<string, FloatingTerminalRect>): Record<string, FloatingTerminalRect> {
   const defaults = createDefaultPositions(sessionIds);
   const positions = { ...known };
-  const isFree = (slot: FloatingTerminalRect) => !Object.values(positions).some((rect) => Math.abs(rect.x - slot.x) < SAME_POSITION_PERCENT && Math.abs(rect.y - slot.y) < SAME_POSITION_PERCENT);
+  const isFree = (slot: FloatingTerminalRect) => ![...Object.values(positions), ...Object.values(reserved)].some((rect) => Math.abs(rect.x - slot.x) < SAME_POSITION_PERCENT && Math.abs(rect.y - slot.y) < SAME_POSITION_PERCENT);
   for (const sessionId of sessionIds) {
     if (positions[sessionId]) continue;
     const own = defaults[sessionId];
@@ -124,23 +127,34 @@ function fillMissingPositions(sessionIds: string[], known: Record<string, Floati
   return positions;
 }
 
-function readSnapshot(workspaceId: string, sessionIds: string[]): FloatingLayoutSnapshot {
+/**
+ * Positions for the listed terminals: the current one, else the saved one, else a free default slot.
+ * While the restore runs, saved positions of terminals that are not listed yet are kept aside; after it they are dropped.
+ */
+function placeTerminals(sessionIds: string[], known: Record<string, FloatingTerminalRect>, saved: Record<string, FloatingTerminalRect>, restoring: boolean): Pick<FloatingLayoutSnapshot, "positions" | "awaiting"> {
+  const listed = new Set(sessionIds);
+  const pick = (rects: Record<string, FloatingTerminalRect>, wanted: boolean) => Object.fromEntries(Object.entries(rects).filter(([sessionId]) => listed.has(sessionId) === wanted));
+  const awaiting = restoring ? pick(saved, false) : {};
+  return { positions: fillMissingPositions(sessionIds, { ...pick(saved, true), ...pick(known, true) }, awaiting), awaiting };
+}
+
+function readSnapshot(workspaceId: string, sessionIds: string[], restoring: boolean): FloatingLayoutSnapshot {
   try {
     const stored = localStorage.getItem(storageKey(workspaceId));
     if (stored) {
       const value = JSON.parse(stored) as Partial<FloatingLayoutSnapshot>;
       if (value.workspaceId === workspaceId) {
-        const positions: Record<string, FloatingTerminalRect> = {};
-        for (const sessionId of sessionIds) {
-          if (isRect(value.positions?.[sessionId])) positions[sessionId] = normalizeStoredRect(value.positions[sessionId]);
+        const saved: Record<string, FloatingTerminalRect> = {};
+        for (const [sessionId, rect] of Object.entries(value.positions ?? {})) {
+          if (isRect(rect)) saved[sessionId] = normalizeStoredRect(rect);
         }
-        return { workspaceId, mode: value.mode === "floating" ? "floating" : "tiled", positions: fillMissingPositions(sessionIds, positions) };
+        return { workspaceId, mode: value.mode === "floating" ? "floating" : "tiled", ...placeTerminals(sessionIds, {}, saved, restoring) };
       }
     }
   } catch {
     // Ignore invalid persisted data and initialize a safe default layout.
   }
-  return { workspaceId, mode: "tiled", positions: fillMissingPositions(sessionIds, {}) };
+  return { workspaceId, mode: "tiled", ...placeTerminals(sessionIds, {}, {}, restoring) };
 }
 
 function edgeAtPoint(clientX: number, clientY: number, bounds: DOMRect): TerminalDockEdge | null {
@@ -181,12 +195,14 @@ function clampRectToCanvas(rect: FloatingTerminalRect, bounds: CanvasBounds): Fl
   };
 }
 
+/** `restoring` is true while the startup restore still adds terminals one by one, so `sessionIds` may be incomplete. */
 export function useFloatingTerminalLayout(
   workspaceId: string,
   sessionIds: string[],
   onDockToTiledLayout?: (sessionId: string, edge: TerminalDockEdge) => void,
+  restoring = false,
 ): FloatingTerminalLayoutController {
-  const [snapshot, setSnapshot] = useState<FloatingLayoutSnapshot>(() => readSnapshot(workspaceId, sessionIds));
+  const [snapshot, setSnapshot] = useState<FloatingLayoutSnapshot>(() => readSnapshot(workspaceId, sessionIds, restoring));
   const [draggingSessionId, setDraggingSessionId] = useState<string | null>(null);
   const [resizingSessionId, setResizingSessionId] = useState<string | null>(null);
   const [dockTarget, setDockTarget] = useState<TerminalDockEdge | null>(null);
@@ -198,7 +214,7 @@ export function useFloatingTerminalLayout(
   const sessionIdsKey = sessionIds.join("\u0000");
 
   useEffect(() => {
-    setSnapshot(readSnapshot(workspaceId, sessionIds));
+    setSnapshot(readSnapshot(workspaceId, sessionIds, restoring));
     setDraggingSessionId(null);
     setResizingSessionId(null);
     setDockTarget(null);
@@ -207,19 +223,19 @@ export function useFloatingTerminalLayout(
   }, [workspaceId]);
 
   useEffect(() => {
-    const validIds = new Set(sessionIds);
     setSnapshot((current) => {
-      if (current.workspaceId !== workspaceId) return readSnapshot(workspaceId, sessionIds);
-      const positions = Object.fromEntries(Object.entries(current.positions).filter(([sessionId]) => validIds.has(sessionId)));
-      return { ...current, positions: fillMissingPositions(sessionIds, positions) };
+      if (current.workspaceId !== workspaceId) return readSnapshot(workspaceId, sessionIds, restoring);
+      // A terminal that was listed and is gone was closed or could not start: its position is not kept.
+      return { ...current, ...placeTerminals(sessionIds, current.positions, current.awaiting, restoring) };
     });
-  }, [sessionIdsKey, workspaceId]);
+  }, [sessionIdsKey, workspaceId, restoring]);
 
   useEffect(() => {
     if (snapshot.workspaceId !== workspaceId) return;
     const timeoutId = window.setTimeout(() => {
       try {
-        localStorage.setItem(storageKey(workspaceId), JSON.stringify(snapshot));
+        const { awaiting, positions, ...layout } = snapshot;
+        localStorage.setItem(storageKey(workspaceId), JSON.stringify({ ...layout, positions: { ...awaiting, ...positions } }));
       } catch {
         // The in-memory layout remains usable when browser storage is unavailable.
       }
@@ -227,7 +243,7 @@ export function useFloatingTerminalLayout(
     return () => window.clearTimeout(timeoutId);
   }, [snapshot, workspaceId]);
 
-  const currentSnapshot = snapshot.workspaceId === workspaceId ? snapshot : readSnapshot(workspaceId, sessionIds);
+  const currentSnapshot = snapshot.workspaceId === workspaceId ? snapshot : readSnapshot(workspaceId, sessionIds, restoring);
 
   useEffect(() => {
     const surface = surfaceRef.current;
@@ -252,14 +268,15 @@ export function useFloatingTerminalLayout(
     observer.observe(surface);
     clampVisibleRects();
     return () => observer.disconnect();
-  }, [currentSnapshot.mode, workspaceId]);
+    // The list is a dependency because a late terminal gets a saved position that may not fit a smaller canvas.
+  }, [currentSnapshot.mode, sessionIdsKey, workspaceId]);
 
   const setMode = useCallback((mode: TerminalLayoutMode) => {
     setSnapshot((current) => {
-      const target = current.workspaceId === workspaceId ? current : readSnapshot(workspaceId, sessionIds);
+      const target = current.workspaceId === workspaceId ? current : readSnapshot(workspaceId, sessionIds, restoring);
       return { ...target, mode };
     });
-  }, [sessionIdsKey, workspaceId]);
+  }, [sessionIdsKey, workspaceId, restoring]);
 
   const getRect = useCallback((sessionId: string) => currentSnapshot.positions[sessionId] ?? createDefaultPositions(sessionIds)[sessionId] ?? { x: 4, y: 4, width: 50, height: 50 }, [currentSnapshot, sessionIdsKey]);
 
@@ -307,11 +324,11 @@ export function useFloatingTerminalLayout(
     const x = Math.max(0, Math.min(maxX, (event.clientX - drag.offsetX - bounds.left) / bounds.width * 100));
     const y = Math.max(0, Math.min(maxY, (event.clientY - drag.offsetY - bounds.top) / bounds.height * 100));
     setSnapshot((value) => {
-      const target = value.workspaceId === workspaceId ? value : readSnapshot(workspaceId, sessionIds);
+      const target = value.workspaceId === workspaceId ? value : readSnapshot(workspaceId, sessionIds, restoring);
       return { ...target, positions: { ...target.positions, [sessionId]: { ...current, x, y } } };
     });
     setDockTarget(drag.moved ? edgeAtPoint(event.clientX, event.clientY, surface.getBoundingClientRect()) : null);
-  }, [getRect, sessionIdsKey, workspaceId]);
+  }, [getRect, sessionIdsKey, workspaceId, restoring]);
 
   const endDrag = useCallback((sessionId: string, event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
@@ -339,10 +356,10 @@ export function useFloatingTerminalLayout(
 
   const updateRect = useCallback((sessionId: string, rect: FloatingTerminalRect) => {
     setSnapshot((value) => {
-      const target = value.workspaceId === workspaceId ? value : readSnapshot(workspaceId, sessionIds);
+      const target = value.workspaceId === workspaceId ? value : readSnapshot(workspaceId, sessionIds, restoring);
       return { ...target, positions: { ...target.positions, [sessionId]: rect } };
     });
-  }, [sessionIdsKey, workspaceId]);
+  }, [sessionIdsKey, workspaceId, restoring]);
 
   const startResize = useCallback((sessionId: string, direction: TerminalResizeDirection, event: ReactPointerEvent<HTMLElement>) => {
     if (currentSnapshot.mode !== "floating" || event.button !== 0 || !surfaceRef.current) return;

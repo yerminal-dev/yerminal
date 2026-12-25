@@ -37,7 +37,7 @@ const apiDir = "C:\\repo\\api";
 const SESSIONS_KEY = "yerminal.terminal-sessions.v1";
 const GROUP = "terminal-group-default";
 
-type Saved = { name: string; groupId: string; shell: string; workingDirectory: string | null; active: boolean };
+type Saved = { id?: string; name: string; groupId: string; shell: string; workingDirectory: string | null; active: boolean };
 
 function seed(options: { sessions?: Record<string, Saved[]>; settings?: Record<string, unknown>; extraWorkspace?: boolean } = {}) {
   localStorage.clear();
@@ -162,6 +162,18 @@ describe("restoring open terminals on startup", () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(createdDirectories()).toEqual([apiDir]);
     expect(savedSessions("workspace-2").map((session) => session.name)).toEqual(["other"]);
+  });
+
+  it("puts restored terminals back on their saved Free-layout positions and forgets the ones that are gone", async () => {
+    seed({ sessions: { "workspace-1": [{ ...api, id: "id-api" }, { ...logs, id: "id-logs" }] } });
+    const layoutKey = `yerminal:floating-terminal-layout:v1:workspace-1:${GROUP}`;
+    const positions = { "id-api": { x: 61, y: 7, width: 30, height: 30 }, "id-logs": { x: 5, y: 63, width: 30, height: 30 } };
+    localStorage.setItem(layoutKey, JSON.stringify({ workspaceId: `workspace-1:${GROUP}`, mode: "floating", positions: { ...positions, "id-gone": { x: 33, y: 33, width: 30, height: 30 } } }));
+    render(<App />);
+
+    await waitFor(() => expect(createdDirectories()).toHaveLength(2));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(layoutKey)!)).toMatchObject({ mode: "floating" }));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(layoutKey)!).positions).toEqual(positions));
   });
 
   it("starts twelve saved terminals in order without blocking the UI", async () => {
