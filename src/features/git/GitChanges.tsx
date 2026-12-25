@@ -13,7 +13,7 @@ function PendingRepositoryCard({ path }: { path: string }) {
   </section>;
 }
 
-export function GitChanges({ repoPaths, shared, onOpenRepository, onOpenDiff, onOpenFile, onOpenCommitFile, onError }: { repoPaths: string[]; shared?: { entries: RepositoryEntry[]; refresh: () => void }; onOpenRepository: () => void; onOpenDiff: (root: string, change: FileChange, staged: boolean, summary: string) => void; onOpenFile: (root: string, relativePath: string) => void; onOpenCommitFile: (root: string, commit: CommitInfo, file: CommitFileChange) => void; onError: (message: string) => void }) {
+export function GitChanges({ repoPaths, shared, onOpenRepository, onOpenDiff, onOpenFile, onOpenCommitFile, onDiffSummary, onError }: { repoPaths: string[]; shared?: { entries: RepositoryEntry[]; refresh: () => void }; onOpenRepository: () => void; onOpenDiff: (root: string, change: FileChange, staged: boolean, summary: string) => void; onOpenFile: (root: string, relativePath: string) => void; onOpenCommitFile: (root: string, commit: CommitInfo, file: CommitFileChange) => void; onDiffSummary?: (root: string, summary: string) => void; onError: (message: string) => void }) {
   const [refreshNonce, setRefreshNonce] = useState(0);
   // With `shared`, the parent owns the repository reads and this view only draws them.
   const ownEntries = useRepositoryEntries(shared ? [] : repoPaths, refreshNonce);
@@ -48,7 +48,7 @@ export function GitChanges({ repoPaths, shared, onOpenRepository, onOpenDiff, on
     <div className="git-repository-list" aria-label="Git repositories">
       {visibleEntries.map((entry) => <div key={entry.info ? repositoryKey(entry.info.root) : "pending:" + entry.path} className={`git-repository-slot${entry.info && repositoryKey(entry.info.root) === activeKey ? " is-active" : ""}`} onClick={() => { if (entry.info) setActiveKey(repositoryKey(entry.info.root)); }} hidden={!matchesRepositoryQuery(entryPath(entry), query)}>
         {entry.info
-          ? <GitRepositoryChanges repoInfo={entry.info} refreshNonce={refreshNonce} onBranchChanged={() => { setRefreshNonce((value) => value + 1); shared?.refresh(); }} onPendingChange={onPendingChange} onOpenDiff={onOpenDiff} onOpenFile={onOpenFile} onOpenCommitFile={onOpenCommitFile} onError={onError} />
+          ? <GitRepositoryChanges repoInfo={entry.info} refreshNonce={refreshNonce} onBranchChanged={() => { setRefreshNonce((value) => value + 1); shared?.refresh(); }} onPendingChange={onPendingChange} onOpenDiff={onOpenDiff} onOpenFile={onOpenFile} onOpenCommitFile={onOpenCommitFile} onDiffSummary={onDiffSummary} onError={onError} />
           : <PendingRepositoryCard path={entry.path} />}
       </div>)}
       {visibleEntries.length > 0 && matchCount === 0 && <div className="git-repository-search-empty" role="status">No repositories match</div>}
