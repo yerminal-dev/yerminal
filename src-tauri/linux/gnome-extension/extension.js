@@ -9,7 +9,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {CallError, Hosted, allWindows, findWindow, isNormal, isWayland, isZoomed, numbers} from './hosted.js';
 
 // Raised whenever yerminal needs something an older copy of this file cannot do.
-const VERSION = 1;
+const VERSION = 2;
 const BUS_NAME = 'io.github.yerminal_dev.Host';
 const OBJECT_PATH = '/io/github/yerminal_dev/Host';
 const INTERFACE = 'io.github.yerminal_dev.Host1';

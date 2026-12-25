@@ -9,7 +9,7 @@ const HOST_PATH: &str = "/io/github/yerminal_dev/Host";
 const HOST_INTERFACE: &str = "io.github.yerminal_dev.Host1";
 /// `VERSION` in the `extension.js` of this yerminal. It is raised with every change of the
 /// extension: an older number means that the shell still runs the code from before an update.
-pub const HOST_VERSION: u32 = 1;
+pub const HOST_VERSION: u32 = 2;
 
 /// What the running GNOME Shell says. Everything is empty when it cannot be asked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

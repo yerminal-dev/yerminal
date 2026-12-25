@@ -38,13 +38,33 @@ describe("GNOME extension setup", () => {
 
   it("counts a session that needs no extension, and no answer, as nothing to show", async () => {
     const { module, act, view } = await start();
-    for (const answer of [status("notNeeded"), undefined]) {
+    for (const answer of [status("notNeeded"), status("unsupportedSession", "why"), undefined]) {
       vi.mocked(invoke).mockResolvedValueOnce(answer);
       await act(() => module.refreshGnomeSetup());
       expect(view().status).toBeNull();
       expect(module.gnomeSetupText(view())).toBeNull();
       expect(module.blocksApps(view().status)).toBe(false);
     }
+  });
+
+  it("takes from the backend whether the session has the Apps panel", async () => {
+    const { module, act, view } = await start();
+    expect(view().apps).toBeNull();
+    expect(module.appsOffHint(view())).toBeNull();
+    const reason = "KDE on Wayland is not supported; GNOME and X11 sessions are";
+    for (const [answer, apps, hint] of [
+      [status("unsupportedSession", reason), false, reason],
+      [undefined, false, reason],
+      [status("notNeeded"), true, null],
+      [status("notInstalled"), true, null],
+    ] as const) {
+      vi.mocked(invoke).mockResolvedValueOnce(answer);
+      await act(() => module.refreshGnomeSetup());
+      expect(view().apps).toBe(apps);
+      expect(module.appsOffHint(view())).toBe(hint);
+    }
+    const mac = await start("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
+    expect(mac.module.appsOffHint(mac.view())).toBe("Available on Windows and Linux only");
   });
 
   it("remembers Not now across restarts, and Allow still works afterwards", async () => {

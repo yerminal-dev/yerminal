@@ -106,7 +106,10 @@ impl Session {
         let free = entry.and_then(|e| e.free);
         let same = d.applied.hwnd == active;
 
-        let moving = free.is_some() && info.is_some_and(|w| w.moving);
+        // A host that follows by itself leaves a window to the user while it is dragged, so a locked
+        // one is put back when that ends; one that is polled is put back at once.
+        let let_go_first = free.is_none() && profile.follow == Follow::Host;
+        let moving = (free.is_some() || let_go_first) && info.is_some_and(|w| w.moving);
         let drag_ended = d.dragging.is_some() && d.dragging == active && !moving;
         d.dragging = active.filter(|_| moving);
 
@@ -125,6 +128,10 @@ impl Session {
             {
                 accept_answer(d, live, free.is_some());
             }
+        } else if moving && let_go_first {
+            // Where the user holds it is neither its answer nor a reason to place it again.
+            live = None;
+            self.unconfirmed.store(0, Ordering::SeqCst);
         }
 
         let screen = i.dock.map(|dock| to_screen(dock, space.origin));
@@ -143,7 +150,8 @@ impl Session {
             free,
             moving,
             drag_ended,
-            settling: false,
+            // A size the user gave a locked window says nothing about its aspect ratio.
+            settling: drag_ended,
         };
         let mut plan = plan_follow(&forget_for_replace(d.applied, i.replace), &wanted);
 

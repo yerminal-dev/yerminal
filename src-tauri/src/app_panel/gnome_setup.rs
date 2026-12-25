@@ -12,6 +12,8 @@ mod files;
 mod linux;
 #[cfg(target_os = "linux")]
 mod settings;
+#[cfg(all(test, target_os = "linux"))]
+mod settings_tests;
 #[cfg(target_os = "linux")]
 mod shell;
 #[cfg(all(test, target_os = "linux"))]
@@ -23,13 +25,15 @@ mod tests;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SetupState {
-    /// Not a GNOME Wayland session: no extension is involved.
+    /// The session has a backend that needs no extension (X11).
     NotNeeded,
+    /// No backend serves this desktop session, so the Apps panel stays off.
+    UnsupportedSession,
     NotInstalled,
     /// Installed; GNOME Shell loads it (or its new version) with the next session.
     SignOutRequired,
     Active,
-    /// The installed files are not the ones of this yerminal.
+    /// The extension answers, with a version older than the one of this yerminal.
     UpdateRequired,
     /// Installed, but the user turned it off.
     Disabled,
@@ -43,7 +47,7 @@ pub enum SetupState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GnomeSetup {
     pub state: SetupState,
-    /// The reason, for `UnsupportedShell` and `Error`.
+    /// The reason, for `UnsupportedSession`, `UnsupportedShell` and `Error`.
     pub detail: Option<String>,
     /// There is something to remove.
     pub installed: bool,
@@ -59,7 +63,7 @@ impl GnomeSetup {
     }
 }
 
-/// Changes nothing.
+/// Also tells the Apps panel whether this Linux session has a backend. Changes nothing.
 #[tauri::command(async)]
 pub fn gnome_setup_status() -> GnomeSetup {
     #[cfg(target_os = "linux")]

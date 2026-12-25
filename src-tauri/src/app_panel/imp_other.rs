@@ -1,7 +1,13 @@
 use super::*;
 use tauri::AppHandle;
 
-pub(crate) const UNSUPPORTED: &str = "App panel is available on Windows only";
+#[cfg(target_os = "linux")]
+use super::imp_linux::unsupported;
+
+#[cfg(not(target_os = "linux"))]
+fn unsupported() -> String {
+    "App panel is available on Windows only".to_owned()
+}
 
 pub fn open(
     _app: &AppHandle,
@@ -9,7 +15,7 @@ pub fn open(
     _launch: Launch,
     _rect: DockRect,
 ) -> Result<PanelState, String> {
-    Err(UNSUPPORTED.to_owned())
+    Err(unsupported())
 }
 
 #[cfg(debug_assertions)]
@@ -21,11 +27,11 @@ pub fn open_url(
     _mode: app_panel_apps::WindowMode,
     _rect: DockRect,
 ) -> Result<PanelState, String> {
-    Err(UNSUPPORTED.to_owned())
+    Err(unsupported())
 }
 
 pub fn activate(_app: &AppHandle, _id: &str, _rect: DockRect) -> Result<PanelState, String> {
-    Err(UNSUPPORTED.to_owned())
+    Err(unsupported())
 }
 
 pub fn place(_app: &AppHandle, _rect: DockRect, _seq: u64) -> Result<(), String> {
@@ -58,11 +64,11 @@ pub fn set_mode(
     _free: bool,
     _rect: DockRect,
 ) -> Result<PanelState, String> {
-    Err(UNSUPPORTED.to_owned())
+    Err(unsupported())
 }
 
 pub fn snapshot() -> Result<Vec<u8>, String> {
-    Err(UNSUPPORTED.to_owned())
+    Err(unsupported())
 }
 
 pub fn state() -> PanelState {
@@ -95,5 +101,5 @@ pub fn open_launched(
     _hwnd: isize,
     _rect: DockRect,
 ) -> Result<PanelState, String> {
-    Err(UNSUPPORTED.to_owned())
+    Err(unsupported())
 }

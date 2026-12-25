@@ -7,8 +7,8 @@ use std::path::Path;
 
 /// The version of the extension and the digest of its files, see `digest`.
 const RELEASED: (u32, &str) = (
-    1,
-    "8c29d1285d1666d6d2a22ccce1419f38cf0963c9444e6904520034f9628afb37",
+    2,
+    "c317b99d955a873880070c77d30e46b0ff01dc5000d2dbf72c4aa3471ee3afad",
 );
 
 fn digest() -> String {

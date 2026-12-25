@@ -163,6 +163,48 @@ fn a_locked_window_the_user_moved_goes_back() {
     assert_eq!(host.calls(), [Call::Place(APP, at(DOCK))]);
 }
 
+/// The user takes a locked window by its own title strip, right after a placement and long after.
+#[test]
+fn a_locked_window_the_user_dragged_goes_back_when_it_is_let_go() {
+    for settled in [false, true] {
+        let (host, session) = start(HOST);
+        host_window(&session, "a", APP);
+        if settled {
+            settle(&session);
+            session.apply_now();
+        }
+        host.calls();
+        // Moved and made smaller, which is not the window's own ratio.
+        host.change(APP, |w| {
+            (w.moving, w.frame) = (true, rect(350, 240, 380, 500));
+        });
+        session.apply_now();
+        settle(&session);
+        session.apply_now();
+        assert_eq!(host.calls(), [], "it is left alone while it is dragged");
+        assert!(!session.settle_due());
+        host.change(APP, |w| w.moving = false);
+        session.apply_now();
+        assert_eq!(host.calls(), [Call::Place(APP, at(DOCK))]);
+        settle(&session);
+        session.apply_now();
+        assert_eq!(host.calls(), []);
+    }
+}
+
+/// A host that is polled has no say in who wins: nothing changes for it.
+#[test]
+fn a_polled_locked_window_is_put_back_during_the_drag() {
+    let (host, session) = start(POLL);
+    host_window(&session, "a", APP);
+    settle(&session);
+    session.apply_now();
+    host.calls();
+    host.change(APP, |w| (w.moving, w.frame.x) = (true, w.frame.x - 120));
+    session.apply_now();
+    assert_eq!(host.calls().len(), 1);
+}
+
 #[test]
 fn a_window_with_a_minimum_size_is_not_asked_forever() {
     let (host, session) = start(HOST);

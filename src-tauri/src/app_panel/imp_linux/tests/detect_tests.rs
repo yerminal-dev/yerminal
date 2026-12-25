@@ -82,3 +82,12 @@ fn no_display_is_no_session() {
     assert_eq!(detect(&SessionEnv::default()), none);
     assert_eq!(detect(&env("tty", "", " ", "GNOME")), none);
 }
+
+#[test]
+fn a_command_without_a_backend_says_what_is_missing() {
+    let message = |env| unsupported_message(&detect(&env));
+    let gnome = message(env("wayland", "wayland-0", ":0", "ubuntu:GNOME"));
+    assert!(gnome.contains("extension is not ready"), "{gnome}");
+    let kde = message(env("wayland", "wayland-0", ":0", "KDE"));
+    assert!(kde.starts_with("KDE on Wayland is not supported"), "{kde}");
+}
