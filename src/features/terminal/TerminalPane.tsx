@@ -26,13 +26,16 @@ async function writeClipboard(text: string): Promise<void> {
   try { await writeText(text); } catch { await navigator.clipboard?.writeText(text).catch(() => {}); }
 }
 
+/** Size of the last pane that was fitted on screen: the best guess for a terminal that starts in a hidden pane. */
+let lastVisibleSize: { cols: number; rows: number } | null = null;
+
 export type TerminalExitOptions = { startFailed?: boolean };
 
 export function TerminalPane({ sessionId, shell, profileId, workingDirectory, active, visible, onLinkHint, onFocus, onExit, startCommand, focusOnStart }: TerminalPaneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
-  const resizeSyncRef = useRef<() => void>(() => {});
+  const resizeSyncRef = useRef<(immediate?: boolean) => void>(() => {});
   const activeRef = useRef(active);
   // "Focus after opening" off: the first focus this pane would take on open is skipped; later activations focus as usual.
   const suppressFocusRef = useRef(focusOnStart === false);
@@ -197,9 +200,15 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       return Boolean(host && host.clientWidth > 0 && host.clientHeight > 0);
     };
 
-    const fitAndSchedulePtyResize = () => {
-      if (disposed || !hostHasSize()) return;
+    const fitToHost = () => {
       fit.fit();
+      if (visibleRef.current) lastVisibleSize = { cols: terminal.cols, rows: terminal.rows };
+    };
+
+    // Resizes are debounced while a pane is dragged; a pane that was just shown syncs at once (`immediate`).
+    const fitAndSchedulePtyResize = (immediate = false) => {
+      if (disposed || !hostHasSize()) return;
+      fitToHost();
       if (!visibleRef.current || !ptyReady || !isTauri()) return;
       const size = readTerminalSize();
       if (size.key === (resizeInFlight ? inFlightPtySizeKey : lastPtySize)) {
@@ -208,9 +217,14 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
         resizeTimer = null;
         return;
       }
-      if (pendingPtySize?.key === size.key) return;
+      if (pendingPtySize?.key === size.key && !immediate) return;
       pendingPtySize = size;
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      if (immediate) {
+        resizeTimer = null;
+        void flushPtyResize();
+        return;
+      }
       resizeTimer = window.setTimeout(() => {
         resizeTimer = null;
         void flushPtyResize();
@@ -224,7 +238,9 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
         terminal.writeln("Rust and Cargo must be installed to start the Tauri application.");
         return;
       }
-      fit.fit();
+      // A hidden host has no size and the fit would read its "100%" width as 100 px, starting the shell about 11 columns wide.
+      if (hostHasSize()) fitToHost();
+      else if (lastVisibleSize) terminal.resize(lastVisibleSize.cols, lastVisibleSize.rows);
       const initialSize = readTerminalSize();
       try {
         if (profileId) {
@@ -330,7 +346,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
   useEffect(() => {
     if (!visible || !terminalRef.current || !fitRef.current) return;
     requestAnimationFrame(() => {
-      resizeSyncRef.current();
+      resizeSyncRef.current(true);
       const terminal = terminalRef.current;
       if (terminal && isTauri() && activeRef.current) {
         if (suppressFocusRef.current) suppressFocusRef.current = false;
