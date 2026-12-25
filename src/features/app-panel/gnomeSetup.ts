@@ -1,7 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { APPS_UNSUPPORTED_HINT } from "./platform";
 
-export type GnomeSetupState = "notNeeded" | "notInstalled" | "signOutRequired" | "active" | "updateRequired" | "disabled" | "extensionsOff" | "unsupportedShell" | "error";
+export type GnomeSetupState = "notNeeded" | "unsupportedSession" | "notInstalled" | "signOutRequired" | "active" | "updateRequired" | "disabled" | "extensionsOff" | "unsupportedShell" | "error";
 
 /** Result of the `gnome_setup_*` commands. */
 export type GnomeSetupStatus = { state: GnomeSetupState; detail: string | null; installed: boolean };
@@ -9,6 +10,10 @@ export type GnomeSetupStatus = { state: GnomeSetupState; detail: string | null; 
 export type GnomeSetupView = {
   /** Null until the backend answered, and for good where no extension is involved. */
   status: GnomeSetupStatus | null;
+  /** Whether this Linux session has an Apps panel backend; null until the backend answered. */
+  apps: boolean | null;
+  /** Why it has none. */
+  appsProblem: string | null;
   busy: boolean;
   /** Why the last Allow or Remove failed. */
   problem: string | null;
@@ -37,7 +42,7 @@ function writeDeclined(declined: boolean): void {
   }
 }
 
-let view: GnomeSetupView = { status: null, busy: false, problem: null, updated: false, declined: readDeclined() };
+let view: GnomeSetupView = { status: null, apps: null, appsProblem: null, busy: false, problem: null, updated: false, declined: readDeclined() };
 const listeners = new Set<() => void>();
 
 function change(patch: Partial<GnomeSetupView>) {
@@ -55,7 +60,15 @@ function known(status: GnomeSetupStatus | null | undefined): GnomeSetupStatus | 
   return status && gnomeSetupText({ status, updated: false }) ? status : null;
 }
 
-/** Only Linux has sessions that need the extension; other platforms are not even asked. */
+/** What an answer changes. The session stays the same while yerminal runs, so no answer keeps what is known about it. */
+function answered(answer: GnomeSetupStatus | null | undefined): Partial<GnomeSetupView> {
+  const status = known(answer);
+  if (!answer) return { status };
+  const apps = answer.state !== "unsupportedSession";
+  return { status, apps, appsProblem: apps ? null : answer.detail };
+}
+
+/** Only on Linux the session decides about the panel and the extension; other platforms are not even asked. */
 function isLinux(): boolean {
   return typeof navigator !== "undefined" && /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
 }
@@ -64,8 +77,8 @@ function isLinux(): boolean {
 export async function refreshGnomeSetup(): Promise<void> {
   if (!isLinux() || view.busy) return;
   try {
-    const status = known(await invoke<GnomeSetupStatus | undefined>("gnome_setup_status"));
-    if (!view.busy) change({ status });
+    const answer = await invoke<GnomeSetupStatus | undefined>("gnome_setup_status");
+    if (!view.busy) change(answered(answer));
   } catch {
     // Not in the desktop app: no extension is involved.
   }
@@ -77,8 +90,8 @@ async function run(command: "gnome_setup_install" | "gnome_setup_remove", declin
   writeDeclined(declined);
   change({ busy: true, problem: null, updated: false, declined });
   try {
-    const status = known(await invoke<GnomeSetupStatus>(command));
-    change({ busy: false, status, updated: updating });
+    const answer = await invoke<GnomeSetupStatus>(command);
+    change({ ...answered(answer), busy: false, updated: updating });
   } catch (error) {
     change({ busy: false, problem: String(error) });
     await refreshGnomeSetup();
@@ -109,6 +122,12 @@ export function useGnomeSetupRefresh(enabled = true): void {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [enabled]);
+}
+
+/** Why the Apps button is off; null while a Linux session has not been asked yet. */
+export function appsOffHint({ apps, appsProblem }: Pick<GnomeSetupView, "apps" | "appsProblem">): string | null {
+  if (!isLinux()) return APPS_UNSUPPORTED_HINT;
+  return apps === false ? appsProblem ?? "Not available in this desktop session" : null;
 }
 
 /** Without a running extension the panel cannot hold a window. An old version keeps working until it is updated. */

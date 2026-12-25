@@ -63,6 +63,21 @@ fn usable(session: &Session, presence: Option<&gnome::Presence>) -> bool {
     presence.is_none_or(|p| !session.state().apps.is_empty() || p.ready())
 }
 
+/// Why a command of the panel cannot run in this session right now.
+pub(super) fn unsupported() -> String {
+    unsupported_message(&detect(&SessionEnv::read()))
+}
+
+fn unsupported_message(session: &SessionKind) -> String {
+    match session {
+        SessionKind::GnomeWayland => {
+            "yerminal's GNOME extension is not ready. See Settings > Apps.".to_owned()
+        }
+        SessionKind::X11 => "The Apps panel is not ready".to_owned(),
+        SessionKind::Unsupported(why) => why.to_string(),
+    }
+}
+
 fn view(app: &AppHandle, rect: DockRect) -> Result<View, String> {
     let window = app
         .get_webview_window("main")

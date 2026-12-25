@@ -17,8 +17,17 @@ pub struct Setup<'a> {
     pub shell: &'a dyn Shell,
 }
 
-pub fn needed(env: &SessionEnv) -> bool {
-    detect(env) == SessionKind::GnomeWayland
+/// The answer for a session where the extension plays no part; None on GNOME Wayland.
+pub fn without_extension(env: &SessionEnv) -> Option<GnomeSetup> {
+    match detect(env) {
+        SessionKind::GnomeWayland => None,
+        SessionKind::X11 => Some(GnomeSetup::not_needed()),
+        SessionKind::Unsupported(why) => Some(GnomeSetup {
+            state: SetupState::UnsupportedSession,
+            detail: Some(why.to_string()),
+            installed: false,
+        }),
+    }
 }
 
 pub fn status() -> GnomeSetup {
@@ -36,8 +45,8 @@ pub fn remove() -> Result<GnomeSetup, String> {
 }
 
 fn with_setup(run: impl FnOnce(Setup) -> Result<GnomeSetup, String>) -> Result<GnomeSetup, String> {
-    if !needed(&SessionEnv::read()) {
-        return Ok(GnomeSetup::not_needed());
+    if let Some(answer) = without_extension(&SessionEnv::read()) {
+        return Ok(answer);
     }
     let var = |name| std::env::var_os(name).map(PathBuf::from);
     let data_home =
@@ -86,8 +95,7 @@ impl Setup<'_> {
             Err(reason) => failure(reason, true),
             Ok((true, _)) => state(SetupState::ExtensionsOff),
             Ok((_, false)) => state(SetupState::Disabled),
-            Ok(_) if files == FilesState::Different => state(SetupState::UpdateRequired),
-            Ok(_) => match running(&shell) {
+            Ok(_) => match running(&shell, files == FilesState::Different) {
                 Ok(running) => state(running),
                 Err(reason) => failure(reason, true),
             },
@@ -122,9 +130,14 @@ impl Setup<'_> {
     }
 }
 
-/// The state of a complete extension that is turned on.
-fn running(shell: &ShellFacts) -> Result<SetupState, String> {
+/// The state of an installed extension that is turned on. `different`: its files are not the ones
+/// of this yerminal. Only the answer of the extension itself can ask for an update: until it runs,
+/// the next session comes first.
+fn running(shell: &ShellFacts, different: bool) -> Result<SetupState, String> {
     match (shell.host_version, &shell.extension) {
+        (Some(version), _) if different && version < HOST_VERSION => Ok(SetupState::UpdateRequired),
+        // It runs and is not older; signing out would only start the same files again.
+        (Some(_), _) if different => Ok(SetupState::Active),
         (Some(HOST_VERSION), _) => Ok(SetupState::Active),
         // The version from before the update still runs.
         (Some(_), _) => Ok(SetupState::SignOutRequired),

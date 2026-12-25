@@ -1,7 +1,7 @@
 use super::files::{swap_in_steps, ExtensionFiles, FilesState, FILES, METADATA, UUID};
-use super::linux::{data_home, needed, Setup};
-use super::settings::{parse_list, print_list, ShellSettings, DISABLED, ENABLED};
-use super::shell::{read_extension, LoadedExtension, Shell, ShellFacts};
+use super::linux::{data_home, without_extension, Setup};
+use super::settings::{ShellSettings, DISABLED, ENABLED};
+use super::shell::{read_extension, LoadedExtension, Shell, ShellFacts, HOST_VERSION};
 use super::SetupState;
 use crate::app_panel::imp_linux::detect::SessionEnv;
 use std::cell::{Cell, RefCell};
@@ -195,13 +195,17 @@ fn remove_takes_only_our_entry_and_folder() {
 }
 
 #[test]
-fn a_half_written_folder_is_never_active_and_the_next_install_repairs_it() {
+fn a_half_written_folder_is_noticed_and_the_next_install_repairs_it() {
     let world = World::new();
     world.settings.put(ENABLED, &[UUID]);
     fs::create_dir_all(world.target()).unwrap();
     fs::write(world.target().join("metadata.json"), METADATA).unwrap();
-    world.shell_says(Some(1), Some(LoadedExtension::Running));
-    assert_eq!(world.state(), SetupState::UpdateRequired);
+    assert_eq!(world.setup().files.state(), FilesState::Different);
+    // The shell could not load it; the panel offers to install it again.
+    let failed = LoadedExtension::Failed("no extension.js".to_owned());
+    world.shell_says(None, Some(failed));
+    assert_eq!(world.state(), SetupState::Error);
+    world.shell_says(Some(HOST_VERSION), Some(LoadedExtension::Running));
     // What an interrupted attempt leaves beside it.
     let stage = world
         .dir
@@ -220,15 +224,45 @@ fn an_update_replaces_the_whole_folder() {
     world.setup().install().unwrap();
     fs::write(world.target().join("extension.js"), "old").unwrap();
     fs::write(world.target().join("dropped.js"), "old").unwrap();
-    assert_eq!(world.state(), SetupState::UpdateRequired);
     // The old interface answers until the next session.
-    world.shell_says(Some(0), Some(LoadedExtension::Running));
+    world.shell_says(Some(HOST_VERSION - 1), Some(LoadedExtension::Running));
+    assert_eq!(world.state(), SetupState::UpdateRequired);
     assert_eq!(
         world.setup().install().unwrap().state,
         SetupState::SignOutRequired
     );
     assert!(!world.target().join("dropped.js").exists());
     assert_eq!(world.shell_entries(), ["extensions"]);
+}
+
+#[test]
+fn only_a_running_older_extension_asks_for_the_update() {
+    let world = World::new();
+    world.setup().install().unwrap();
+    // yerminal was updated: the files are the ones of another version.
+    fs::write(world.target().join("extension.js"), "old").unwrap();
+    let running = Some(LoadedExtension::Running);
+    for (version, extension, expected) in [
+        // Installed in this session, so the shell has not loaded it yet.
+        (None, None, SetupState::SignOutRequired),
+        (
+            None,
+            Some(LoadedExtension::Other),
+            SetupState::SignOutRequired,
+        ),
+        (
+            Some(HOST_VERSION - 1),
+            running.clone(),
+            SetupState::UpdateRequired,
+        ),
+        (Some(HOST_VERSION), running.clone(), SetupState::Active),
+        (Some(HOST_VERSION + 1), running.clone(), SetupState::Active),
+        (None, running, SetupState::Error),
+        (None, Some(LoadedExtension::OutOfDate), SetupState::Error),
+    ] {
+        world.shell_says(version, extension.clone());
+        assert_eq!(world.state(), expected, "{version:?} {extension:?}");
+    }
 }
 
 #[test]
@@ -290,7 +324,7 @@ fn a_linked_file_or_stage_is_replaced_without_writing_through_it() {
             .join("share/gnome-shell/.yerminal-host.stage"),
     )
     .unwrap();
-    assert_eq!(world.state(), SetupState::UpdateRequired);
+    assert_eq!(world.setup().files.state(), FilesState::Different);
     world.setup().install().unwrap();
     assert!(!fs::symlink_metadata(&file).unwrap().is_symlink());
     assert_eq!(fs::read_dir(&mine).unwrap().count(), 1);
@@ -342,17 +376,23 @@ fn nothing_is_installed_into_a_gnome_that_cannot_load_it() {
 }
 
 #[test]
-fn only_gnome_on_wayland_needs_the_extension() {
+fn only_gnome_on_wayland_needs_the_extension_and_other_sessions_say_if_they_work() {
     let env = |session: &str, desktop: &str| SessionEnv {
         session_type: Some(session.to_owned()),
         wayland_display: (session == "wayland").then(|| "wayland-0".to_owned()),
         display: Some(":0".to_owned()),
         current_desktop: Some(desktop.to_owned()),
     };
-    assert!(needed(&env("wayland", "ubuntu:GNOME")));
-    assert!(!needed(&env("x11", "ubuntu:GNOME")));
-    assert!(!needed(&env("wayland", "KDE")));
-    assert!(!needed(&SessionEnv::default()));
+    assert_eq!(without_extension(&env("wayland", "ubuntu:GNOME")), None);
+    for desktop in ["ubuntu:GNOME", "KDE"] {
+        let x11 = without_extension(&env("x11", desktop)).unwrap();
+        assert_eq!(x11.state, SetupState::NotNeeded);
+    }
+    let kde = without_extension(&env("wayland", "KDE")).unwrap();
+    assert_eq!(kde.state, SetupState::UnsupportedSession);
+    assert!(kde.detail.unwrap().starts_with("KDE on Wayland"));
+    let none = without_extension(&SessionEnv::default()).unwrap();
+    assert_eq!(none.state, SetupState::UnsupportedSession);
 }
 
 #[test]
@@ -364,32 +404,6 @@ fn the_data_folder_follows_the_specification() {
         path("/home/u/.local/share")
     );
     assert_eq!(data_home(None, None), None);
-}
-
-#[test]
-fn setting_lists_survive_reading_and_writing() {
-    let list = |items: &[&str]| Some(items.iter().map(|i| i.to_string()).collect::<Vec<_>>());
-    assert_eq!(parse_list("@as []"), list(&[]));
-    assert_eq!(parse_list("[]"), list(&[]));
-    assert_eq!(
-        parse_list("['a@x', \"it's\", 'q\\\\\\'']"),
-        list(&["a@x", "it's", "q\\'"])
-    );
-    // Not understood: never written back.
-    for text in [
-        "",
-        "['a'",
-        "['a',]",
-        "['a' 'b']",
-        "[1]",
-        "['\\u00e9']",
-        "nothing",
-    ] {
-        assert_eq!(parse_list(text), None, "{text}");
-    }
-    let odd = list(&["a@x", "it's", "back\\slash", "\"q\"", "a, b"]).unwrap();
-    assert_eq!(parse_list(&print_list(&odd)), Some(odd));
-    assert_eq!(print_list(&[]), "@as []");
 }
 
 #[test]

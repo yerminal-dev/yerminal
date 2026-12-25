@@ -1,5 +1,7 @@
 use super::fake::FakeHost;
-use crate::design::{find_root, index_file, normalize, project_key, resolve_project, rounds_file};
+#[cfg(windows)]
+use crate::design::normalize;
+use crate::design::{find_root, index_file, project_key, resolve_project, rounds_file};
 
 #[test]
 fn a_subfolder_resolves_to_the_git_root() {
