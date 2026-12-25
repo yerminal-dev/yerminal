@@ -4,12 +4,12 @@
 //! while the global manager mutex is held: that would freeze every other terminal.
 
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex, PoisonError},
     thread,
     time::{Duration, Instant},
 };
 
-use super::{SessionManager, TerminalSession};
+use super::{ProcessJob, SessionManager, TerminalSession};
 
 /// Closes `id` through the shared manager lock. The lock is released before the
 /// child is killed and reaped, so a slow-dying process never freezes other commands.
@@ -28,6 +28,32 @@ pub fn close_session(manager: &Mutex<SessionManager>, id: &str) -> Result<(), St
 const EXIT_REAP_TIMEOUT: Duration = Duration::from_secs(2);
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
+/// Background kills that still have to be carried out. App exit waits for them: it would end
+/// their threads between asking a process to exit and killing it.
+static KILLS_IN_FLIGHT: Mutex<usize> = Mutex::new(0);
+static KILL_DONE: Condvar = Condvar::new();
+
+struct KillInFlight;
+
+impl KillInFlight {
+    fn start() -> Self {
+        *KILLS_IN_FLIGHT.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        Self
+    }
+
+    fn wait_for_all(timeout: Duration) {
+        let running = KILLS_IN_FLIGHT.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = KILL_DONE.wait_timeout_while(running, timeout, |running| *running > 0);
+    }
+}
+
+impl Drop for KillInFlight {
+    fn drop(&mut self) {
+        *KILLS_IN_FLIGHT.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        KILL_DONE.notify_all();
+    }
+}
+
 /// A session already removed from the manager whose child still has to be
 /// killed and reaped. Dispose of it only after the manager lock is released.
 pub struct PendingKill(Arc<TerminalSession>);
@@ -42,9 +68,10 @@ impl PendingKill {
     /// manager lock. If no thread can be started, only the kill is requested.
     pub fn reap_in_background(self, id: &str) {
         let session = Arc::clone(&self.0);
+        let in_flight = KillInFlight::start();
         let spawned = thread::Builder::new()
             .name(format!("pty-reap-{id}"))
-            .spawn(move || kill_and_wait(&session));
+            .spawn(move || kill_and_wait(&session, in_flight));
         if spawned.is_err() {
             self.0.terminate_tree();
             if let Ok(mut child) = self.0.child.lock() {
@@ -54,10 +81,12 @@ impl PendingKill {
     }
 }
 
-fn kill_and_wait(session: &TerminalSession) {
+fn kill_and_wait(session: &TerminalSession, in_flight: KillInFlight) {
     session.terminate_tree();
     if let Ok(mut child) = session.child.lock() {
         let _ = child.kill();
+        // Only the kill has to happen before the app may exit, not the wait.
+        drop(in_flight);
         let _ = child.wait();
     }
 }
@@ -66,8 +95,8 @@ fn kill_and_wait(session: &TerminalSession) {
 /// parallel, then each is polled until it exits or the shared `timeout` runs
 /// out, so one stuck child cannot hang the exit.
 pub(super) fn reap_all_bounded(pending: Vec<PendingKill>, timeout: Duration) {
+    ProcessJob::terminate_all(pending.iter().filter_map(|pending| pending.0.job.as_ref()));
     for pending in &pending {
-        pending.0.terminate_tree();
         if let Ok(mut child) = pending.0.child.lock() {
             let _ = child.kill();
         }
@@ -85,7 +114,9 @@ pub(super) fn reap_all_bounded(pending: Vec<PendingKill>, timeout: Duration) {
     }
 }
 
-/// Reaps the children at app exit within `EXIT_REAP_TIMEOUT`.
+/// Reaps the children at app exit within `EXIT_REAP_TIMEOUT`, after the terminals closed just
+/// before had their processes killed.
 pub fn reap_all_on_exit(pending: Vec<PendingKill>) {
     reap_all_bounded(pending, EXIT_REAP_TIMEOUT);
+    KillInFlight::wait_for_all(EXIT_REAP_TIMEOUT);
 }

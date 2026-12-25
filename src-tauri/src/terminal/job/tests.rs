@@ -1,5 +1,7 @@
+#[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(not(target_os = "linux"))]
 use super::ProcessJob;
 #[cfg(windows)]
 use crate::terminal::test_support::ProcessTree;
@@ -7,6 +9,7 @@ use crate::terminal::test_support::ProcessTree;
 #[cfg(windows)]
 const WAIT: Duration = Duration::from_secs(5);
 
+#[cfg(not(target_os = "linux"))]
 #[test]
 fn for_session_without_a_shell_pid_gives_no_job() {
     assert!(ProcessJob::for_session(None).is_none());

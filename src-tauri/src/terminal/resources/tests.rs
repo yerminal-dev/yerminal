@@ -150,3 +150,6 @@ fn resource_report_is_empty_without_running_sessions() {
     assert!(!report.sessions[0].available);
     assert_eq!(report.total, TerminalResourceTotal::default());
 }
+
+#[cfg(target_os = "linux")]
+mod linux;

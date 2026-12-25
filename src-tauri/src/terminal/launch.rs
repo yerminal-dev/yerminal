@@ -1,3 +1,5 @@
+#[cfg(not(windows))]
+use std::path::Path;
 use std::path::PathBuf;
 
 use super::ShellKind;
@@ -46,6 +48,35 @@ pub(super) fn resolve_shell(shell: ShellKind) -> Result<String, String> {
                 shell.label()
             )
         })
+}
+
+/// The shell a new terminal gets when the user chose none, as a `ShellKind` name.
+pub fn default_shell() -> &'static str {
+    #[cfg(windows)]
+    return "powershell";
+    #[cfg(not(windows))]
+    {
+        let zsh = resolve_shell(ShellKind::Zsh).ok();
+        default_shell_for(std::env::var_os("SHELL").as_deref(), zsh.as_deref().map(Path::new))
+    }
+}
+
+/// Zsh when it is the login shell and the zsh a terminal would start can really run, else Bash.
+#[cfg(not(windows))]
+fn default_shell_for(login_shell: Option<&std::ffi::OsStr>, zsh: Option<&Path>) -> &'static str {
+    let is_login_shell = login_shell.and_then(|shell| Path::new(shell).file_name()) == Some("zsh".as_ref());
+    if is_login_shell && zsh.is_some_and(is_executable) {
+        "zsh"
+    } else {
+        "bash"
+    }
+}
+
+#[cfg(not(windows))]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
 
 pub(super) fn resolve_program(program: &str) -> Result<String, String> {

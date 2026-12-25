@@ -131,3 +131,30 @@ fn shell_kind_labels_use_friendly_names() {
     assert_eq!(ShellKind::Zsh.label(), "Zsh");
 }
 
+#[cfg(windows)]
+#[test]
+fn the_default_shell_on_windows_is_powershell() {
+    assert_eq!(default_shell(), "powershell");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn zsh_is_the_default_shell_only_as_an_executable_login_shell() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().expect("create temp directory");
+    let zsh = folder.path().join("zsh");
+    fs::write(&zsh, "").expect("write zsh");
+    let choose = |login_shell: Option<&str>, zsh: Option<&Path>| {
+        default_shell_for(login_shell.map(std::ffi::OsStr::new), zsh)
+    };
+
+    fs::set_permissions(&zsh, fs::Permissions::from_mode(0o644)).expect("set mode");
+    assert_eq!(choose(Some("/usr/bin/zsh"), Some(&zsh)), "bash", "not executable");
+    fs::set_permissions(&zsh, fs::Permissions::from_mode(0o755)).expect("set mode");
+    assert_eq!(choose(Some("/usr/bin/zsh"), Some(&zsh)), "zsh");
+    assert_eq!(choose(Some("/usr/bin/zsh"), None), "bash", "not installed");
+    assert_eq!(choose(Some("/usr/bin/fish"), Some(&zsh)), "bash");
+    assert_eq!(choose(Some("/opt/zsh/bin/bash"), Some(&zsh)), "bash");
+    assert_eq!(choose(Some(""), Some(&zsh)), "bash");
+    assert_eq!(choose(None, Some(&zsh)), "bash");
+}

@@ -1,12 +1,22 @@
-//! Per-terminal-session Windows Job Object: every process started from a
-//! terminal (the shell and everything it launches) dies with the session.
+//! Per-terminal-session process tree: every process started from a terminal
+//! (the shell and everything it launches) dies with the session.
 //!
-//! The job is created with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so closing the
+//! On Windows this is a Job Object, on Linux a search of `/proc` (see `linux`);
+//! other platforms have no tree kill.
+//!
+//! The Windows job is created with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so closing the
 //! last handle kills the tree. That also covers yerminal exiting or crashing,
 //! because the OS closes the handle when the process goes away.
 
 #[cfg(windows)]
 use std::{io, sync::Once};
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+mod proc_table;
+#[cfg(target_os = "linux")]
+pub(super) use linux::TerminalTag;
 
 #[cfg(windows)]
 mod windows_job {
@@ -93,16 +103,19 @@ mod windows_job {
     }
 }
 
-/// Owns the kill-on-close job of one terminal session.
+/// Owns the process tree (on Windows the kill-on-close job) of one terminal session.
 pub(super) struct ProcessJob {
     #[cfg(windows)]
     handle: windows_job::JobHandle,
+    #[cfg(target_os = "linux")]
+    tree: linux::TerminalTree,
 }
 
 impl ProcessJob {
     /// Creates a job for a freshly spawned terminal shell. Returns `None` when
     /// there is no shell pid or the job cannot be created or assigned: the
     /// terminal then runs without the tree kill, and the reason is logged once.
+    #[cfg(not(target_os = "linux"))]
     pub(super) fn for_session(process_id: Option<u32>) -> Option<Self> {
         let process_id = process_id?;
         #[cfg(windows)]
@@ -122,11 +135,31 @@ impl ProcessJob {
         }
     }
 
+    /// The tree of a freshly spawned terminal shell that was started with `tag` in its
+    /// environment. The shell must not have been reaped yet.
+    #[cfg(target_os = "linux")]
+    pub(super) fn for_session(process_id: Option<u32>, tag: TerminalTag) -> Option<Self> {
+        Some(Self {
+            tree: linux::TerminalTree::new(tag, process_id),
+        })
+    }
+
     /// Kills every process started from the terminal, including the shell.
-    /// Non-blocking; the job stays owned until the session drops.
+    /// The job stays owned until the session drops. Returns at once, except on
+    /// Linux, where programs first get a moment to exit on their own.
     pub(super) fn terminate(&self) {
-        #[cfg(windows)]
-        self.handle.terminate();
+        Self::terminate_all([self]);
+    }
+
+    /// `terminate` for several terminals, which on Linux share one wait.
+    pub(super) fn terminate_all<'a>(jobs: impl IntoIterator<Item = &'a Self>) {
+        #[cfg(target_os = "linux")]
+        linux::terminate(&jobs.into_iter().map(|job| &job.tree).collect::<Vec<_>>());
+        #[cfg(not(target_os = "linux"))]
+        for _job in jobs {
+            #[cfg(windows)]
+            _job.handle.terminate();
+        }
     }
 
     #[cfg(windows)]

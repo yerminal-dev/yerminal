@@ -195,3 +195,9 @@ pub(crate) fn show_terminal_attention_toast(
 ) -> Result<(), String> {
     crate::terminal::show_attention_toast(&app, session_id, title, body)
 }
+
+/// The shell to offer first: "powershell", "bash" or "zsh".
+#[tauri::command(async)]
+pub(crate) fn default_shell() -> String {
+    crate::terminal::default_shell().to_owned()
+}
