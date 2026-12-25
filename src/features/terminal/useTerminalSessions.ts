@@ -1,4 +1,5 @@
 import { displayPath } from "./displayPath";
+import { currentDefaultShell, resolveDefaultShell, shellDisplayName } from "./defaultShell";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -65,6 +66,8 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
     }));
     setTerminalViews((current) => Object.fromEntries(Object.entries(current).map(([workspaceId, selectedId]) => [workspaceId, selectedId === id ? null : selectedId])));
   }, []);
+  // Ask the backend once up front, so agent rows and automatic names know the shell before the first terminal opens.
+  useEffect(() => { void resolveDefaultShell(); }, []);
   useAgentTerminals({ terminalsRef, setTerminals, setTerminalWorkspaceState, terminalWorkspaceState, forgetTerminal });
   const handleTerminalExit = useCallback((id: string, options?: TerminalExitOptions) => {
     if (options?.startFailed && restoredTerminalIdsRef.current.has(id)) {
@@ -111,7 +114,7 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
       return null;
     }
     try {
-      const shell: ShellKind = navigator.userAgent.includes("Windows") ? "powershell" : "bash";
+      const shell: ShellKind = await resolveDefaultShell();
       const id = crypto.randomUUID();
       const terminal: TerminalSession = {
         id,
@@ -158,7 +161,7 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
   // Names are kept unique across the open terminals, so two groups never show the same label.
   const automaticTerminalName = (groupTerminalIds: readonly string[]): string => {
     const takenNames = terminalsRef.current.map((terminal) => terminal.name);
-    const shellLabel = navigator.userAgent.includes("Windows") ? "PowerShell" : "bash";
+    const shellLabel = shellDisplayName(currentDefaultShell());
     if (groupTerminalIds.length === 0) return takenNames.some((name) => name.toLocaleLowerCase() === shellLabel.toLocaleLowerCase()) ? nextTerminalName(takenNames, 1) : shellLabel;
     return nextTerminalName(takenNames, groupTerminalIds.length + 1);
   };
