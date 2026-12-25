@@ -65,6 +65,9 @@ const MIN_HEIGHT_PX = 160;
 const MIN_SIZE_PERCENT = 14;
 const KEYBOARD_RESIZE_STEP = 4;
 const DRAG_THRESHOLD_PX = 3;
+const SAME_POSITION_PERCENT = 3;
+const CASCADE_STEP_PERCENT = 4;
+const CASCADE_MAX_STEPS = 24;
 
 function storageKey(workspaceId: string) {
   return `${STORAGE_PREFIX}${workspaceId}`;
@@ -101,24 +104,43 @@ function createDefaultPositions(sessionIds: string[]): Record<string, FloatingTe
   }));
 }
 
-function readSnapshot(workspaceId: string, sessionIds: string[]): FloatingLayoutSnapshot {
+/**
+ * Gives every terminal without a position a default slot no other terminal sits on. A slot depends on the terminal count,
+ * so a terminal placed under an earlier count can already sit on the slot of a newer one. When all slots are taken, it steps diagonally.
+ */
+function fillMissingPositions(sessionIds: string[], known: Record<string, FloatingTerminalRect>): Record<string, FloatingTerminalRect> {
   const defaults = createDefaultPositions(sessionIds);
+  const positions = { ...known };
+  const isFree = (slot: FloatingTerminalRect) => !Object.values(positions).some((rect) => Math.abs(rect.x - slot.x) < SAME_POSITION_PERCENT && Math.abs(rect.y - slot.y) < SAME_POSITION_PERCENT);
+  for (const sessionId of sessionIds) {
+    if (positions[sessionId]) continue;
+    const own = defaults[sessionId];
+    const cascade = Array.from({ length: CASCADE_MAX_STEPS }, (_, index) => {
+      const offset = (index + 1) * CASCADE_STEP_PERCENT;
+      return { ...own, x: (own.x + offset) % (100 - own.width), y: (own.y + offset) % (100 - own.height) };
+    });
+    positions[sessionId] = [own, ...Object.values(defaults), ...cascade].find(isFree) ?? own;
+  }
+  return positions;
+}
+
+function readSnapshot(workspaceId: string, sessionIds: string[]): FloatingLayoutSnapshot {
   try {
     const stored = localStorage.getItem(storageKey(workspaceId));
     if (stored) {
       const value = JSON.parse(stored) as Partial<FloatingLayoutSnapshot>;
       if (value.workspaceId === workspaceId) {
-        const positions: Record<string, FloatingTerminalRect> = { ...defaults };
+        const positions: Record<string, FloatingTerminalRect> = {};
         for (const sessionId of sessionIds) {
           if (isRect(value.positions?.[sessionId])) positions[sessionId] = normalizeStoredRect(value.positions[sessionId]);
         }
-        return { workspaceId, mode: value.mode === "floating" ? "floating" : "tiled", positions };
+        return { workspaceId, mode: value.mode === "floating" ? "floating" : "tiled", positions: fillMissingPositions(sessionIds, positions) };
       }
     }
   } catch {
     // Ignore invalid persisted data and initialize a safe default layout.
   }
-  return { workspaceId, mode: "tiled", positions: defaults };
+  return { workspaceId, mode: "tiled", positions: fillMissingPositions(sessionIds, {}) };
 }
 
 function edgeAtPoint(clientX: number, clientY: number, bounds: DOMRect): TerminalDockEdge | null {
@@ -189,9 +211,7 @@ export function useFloatingTerminalLayout(
     setSnapshot((current) => {
       if (current.workspaceId !== workspaceId) return readSnapshot(workspaceId, sessionIds);
       const positions = Object.fromEntries(Object.entries(current.positions).filter(([sessionId]) => validIds.has(sessionId)));
-      const defaults = createDefaultPositions(sessionIds);
-      for (const sessionId of sessionIds) positions[sessionId] ??= defaults[sessionId];
-      return { ...current, positions };
+      return { ...current, positions: fillMissingPositions(sessionIds, positions) };
     });
   }, [sessionIdsKey, workspaceId]);
 
