@@ -2,6 +2,36 @@
   "repository": "https://github.com/yerminal-dev/yerminal",
   "releases": [
     {
+      "version": "1.1.3",
+      "date": null,
+      "issues": [
+        { "number": 97, "title": "Editor dirty indicator remains set after undoing to saved content" },
+        { "number": 203, "title": "Linux: background processes survive when their terminal is closed" },
+        { "number": 204, "title": "Linux: terminal RAM is multiplied by the number of threads" },
+        { "number": 205, "title": "Linux: terminal CPU shows 0% for a single busy thread" },
+        { "number": 206, "title": "Bridge: design_open and design_highlight report success where Design is unavailable" },
+        { "number": 207, "title": "Linux: editor tab close button is covered by the scrollbar when tabs overflow" },
+        { "number": 208, "title": "Linux: terminals always start Bash and ignore $SHELL" },
+        { "number": 210, "title": "Linux: Ctrl+Shift+Tab does not go to the previous terminal" },
+        { "number": 211, "title": "Agent tree shortens paths with a backslash on Linux" },
+        { "number": 212, "title": "Linux: About shows \"Webview: Unknown\"" },
+        { "number": 213, "title": "Linux: valid file names such as a:b.txt are rejected" },
+        { "number": 214, "title": "Editor: open file is not refreshed when it changes on disk" },
+        { "number": 215, "title": "Split layout: each new terminal pane grows exponentially" },
+        { "number": 216, "title": "Editor: deleted open file still shows \"All changes saved\"" },
+        { "number": 217, "title": "Focus mode: a newly opened terminal is not shown" },
+        { "number": 218, "title": "Focus mode: output of a terminal opened while hidden is wrapped too narrowly" },
+        { "number": 219, "title": "Free layout: terminal positions are lost after a restart" },
+        { "number": 220, "title": "Free layout: two terminals can open at the same position" },
+        { "number": 221, "title": "\"Settings changed externally\" dialog opens behind Agents help" },
+        { "number": 222, "title": "Git Changes: diff status bar is stale after stage or commit" },
+        { "number": 223, "title": "Git: push and publish errors hide the actual reason" },
+        { "number": 224, "title": "Terminal RAM total keeps its old value after the last terminal closes" },
+        { "number": 225, "title": "New terminal dialog: Enter does not open from the \"Run command\" field" },
+        { "number": 226, "title": "Keyboard shortcuts still act behind an open confirmation dialog" }
+      ]
+    },
+    {
       "version": "0.8.9",
       "date": "2026-12-24",
       "issues": [
