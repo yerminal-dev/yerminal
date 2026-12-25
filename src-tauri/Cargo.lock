@@ -5590,6 +5590,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "git2",
+ "gtk",
  "libc",
  "notify",
  "png",
