@@ -64,7 +64,9 @@ export function MonacoCodeEditor(props: MonacoCodeEditorProps) {
       const savedViewState = getEditorTabViewState(current.id);
       if (savedViewState) instance.restoreViewState(savedViewState);
       // Per keystroke this only updates the store; React hears about it through the store's dirty listeners on flips.
-      const changes = instance.onDidChangeModelContent(() => {
+      // The model's own event is used on purpose: during undo and redo the widget's event fires before Monaco restores the
+      // version id, so the dirty state would be read from a temporary id and the unsaved mark would stay on.
+      const changes = model.onDidChangeContent(() => {
         if (!latest.current.readOnly) noteEditorTabEdit(current.id);
       });
       const cursorChanges = instance.onDidChangeCursorPosition((event) => reportEditorCursor(current.id, { line: event.position.lineNumber, column: event.position.column }));
