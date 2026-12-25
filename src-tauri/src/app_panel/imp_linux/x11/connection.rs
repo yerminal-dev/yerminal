@@ -1,9 +1,10 @@
 use super::*;
+use std::cell::RefCell;
 use std::io::{Error, ErrorKind, IoSlice, Result as IoResult};
 use std::os::fd::AsRawFd;
 use x11rb::connection::RequestConnection;
 use x11rb::errors::{ConnectError, ConnectionError, ReplyError, ReplyOrIdError};
-use x11rb::protocol::{composite, shape, ErrorKind as XError};
+use x11rb::protocol::{composite, res, shape, ErrorKind as XError};
 use x11rb::reexports::x11rb_protocol::parse_display::parse_display;
 use x11rb::reexports::x11rb_protocol::xauth::get_auth;
 use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
@@ -121,6 +122,10 @@ pub struct Link {
     pub root: Window,
     pub atoms: Atoms,
     pub limit: Limit,
+    /// The server tells which process a client is (X-Resource 1.2).
+    pub knows_pids: bool,
+    /// The Flatpak app of each listed window, with the process it was read from.
+    pub sandboxes: RefCell<HashMap<Window, (u32, Option<String>)>>,
 }
 
 impl Link {
@@ -135,6 +140,7 @@ impl Link {
         }
         // The server wants to know which version a client speaks before it uses the extension.
         composite::query_version(&conn, 0, 4)?.reply()?;
+        let knows_pids = knows_pids(&conn)?;
         let atoms = Atoms::new(&conn)?.reply()?;
         let root = conn.setup().roots[screen].root;
         Ok(Link {
@@ -142,6 +148,8 @@ impl Link {
             root,
             atoms,
             limit: limit.clone(),
+            knows_pids,
+            sandboxes: RefCell::default(),
         })
     }
 
@@ -162,6 +170,17 @@ impl Link {
             std::thread::sleep(Duration::from_millis(8));
         }
     }
+}
+
+fn knows_pids(conn: &RustConnection<TimedStream>) -> Result<bool, HostError> {
+    if conn
+        .extension_information(res::X11_EXTENSION_NAME)?
+        .is_none()
+    {
+        return Ok(false);
+    }
+    let version = res::query_version(conn, 1, 2)?.reply()?;
+    Ok((version.server_major, version.server_minor) >= (1, 2))
 }
 
 fn connect(

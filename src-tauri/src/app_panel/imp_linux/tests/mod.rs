@@ -8,6 +8,7 @@ mod giveback_tests;
 mod host_tests;
 mod own_app_tests;
 mod pass_tests;
+mod sandbox_tests;
 mod session_tests;
 mod x11_rules_tests;
 mod x11_server_tests;

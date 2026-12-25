@@ -361,11 +361,18 @@ fn a_window_is_hosted_and_given_back() {
     assert_eq!(before.title, "app");
     assert_eq!(before.pid, std::process::id());
     assert!(before.normal && !before.minimized && !before.moving);
-    // A program that does not say who it is stays unknown.
+    // The server knows the process, whatever the program says about itself.
     let name = atom(&d.conn, "_NET_WM_PID");
     d.conn.delete_property(d.other, name).unwrap();
+    let wrong = [1];
+    d.conn
+        .change_property32(PropMode::REPLACE, d.app, name, AtomEnum::CARDINAL, &wrong)
+        .unwrap();
     d.conn.sync().unwrap();
-    assert_eq!(d.info(d.other).pid, 0);
+    for id in [d.other, d.app] {
+        assert_eq!(d.info(id).pid, std::process::id());
+        assert_eq!(d.info(id).sandbox_id, None);
+    }
 
     let saved = d.attach();
     assert_eq!(saved, before.frame);

@@ -1,4 +1,6 @@
 use super::*;
+use x11rb::errors::ReplyError;
+use x11rb::protocol::res::{self, ClientIdMask, ClientIdSpec, QueryClientIdsReply};
 use x11rb::protocol::xproto::{self, Atom, AtomEnum, KeyButMask, MapState, PropMode};
 
 /// Longest property this backend reads, in 4-byte units (a list of windows, a title).
@@ -91,6 +93,40 @@ impl Link {
             .collect()
     }
 
+    /// Which process the window belongs to; None when this server cannot tell.
+    fn ask_client(
+        &self,
+        window: Window,
+    ) -> Result<Option<Cookie<'_, QueryClientIdsReply>>, HostError> {
+        if !self.knows_pids {
+            return Ok(None);
+        }
+        let spec = ClientIdSpec {
+            client: window,
+            mask: ClientIdMask::LOCAL_CLIENT_PID,
+        };
+        Ok(Some(res::query_client_ids(&self.conn, &[spec])?))
+    }
+
+    /// The Flatpak app behind a window, read once per window and process.
+    pub fn sandbox_of(&self, window: Window, pid: u32) -> Option<String> {
+        if pid == 0 {
+            return None;
+        }
+        let mut known = self.sandboxes.borrow_mut();
+        if let Some((_, app)) = known.get(&window).filter(|(of, _)| *of == pid) {
+            return app.clone();
+        }
+        let app = sandbox::flatpak_app(&sandbox::root_of(pid));
+        known.insert(window, (pid, app.clone()));
+        app
+    }
+
+    pub fn forget_sandboxes_except(&self, windows: &[Window]) {
+        let mut known = self.sandboxes.borrow_mut();
+        known.retain(|window, _| windows.contains(window));
+    }
+
     fn look_at(&self, window: Window) -> Result<Asked<'_>, HostError> {
         let a = &self.atoms;
         Ok(Asked {
@@ -105,6 +141,7 @@ impl Link {
             states: self.ask(window, a._NET_WM_STATE)?,
             types: self.ask(window, a._NET_WM_WINDOW_TYPE)?,
             owner: self.ask(window, AtomEnum::WM_TRANSIENT_FOR.into())?,
+            client: self.ask_client(window)?,
             pid: self.ask(window, a._NET_WM_PID)?,
             name: self.ask(window, a._NET_WM_NAME)?,
             old_name: self.ask(window, AtomEnum::WM_NAME.into())?,
@@ -115,6 +152,15 @@ impl Link {
 
 fn numbers(reply: &GetPropertyReply) -> Option<Vec<u32>> {
     reply.value32().map(Iterator::collect)
+}
+
+/// A client on another machine has no process here.
+fn pid_in(reply: &QueryClientIdsReply) -> Option<u32> {
+    let mut own = reply
+        .ids
+        .iter()
+        .filter(|id| id.spec.mask == ClientIdMask::LOCAL_CLIENT_PID);
+    own.next()?.value.first().copied().filter(|pid| *pid != 0)
 }
 
 /// The requests about one window, sent but not answered yet.
@@ -130,6 +176,8 @@ struct Asked<'a> {
     states: PropertyCookie<'a>,
     types: PropertyCookie<'a>,
     owner: PropertyCookie<'a>,
+    client: Option<Cookie<'a, QueryClientIdsReply>>,
+    /// What the program says about itself, for servers that do not know.
     pid: PropertyCookie<'a>,
     name: PropertyCookie<'a>,
     old_name: PropertyCookie<'a>,
@@ -159,7 +207,12 @@ impl Asked<'_> {
         let states = numbers(&self.states.reply()?).unwrap_or_default();
         let types = numbers(&self.types.reply()?).unwrap_or_default();
         let owner = first(numbers(&self.owner.reply()?));
-        let pid = first(numbers(&self.pid.reply()?)).unwrap_or(0);
+        let known = match self.client.map(Cookie::reply) {
+            None | Some(Err(ReplyError::X11Error(_))) => None,
+            Some(reply) => pid_in(&reply?),
+        };
+        let said = first(numbers(&self.pid.reply()?));
+        let pid = known.or(said).unwrap_or(0);
         let (name, old_name) = (self.name.reply()?.value, self.old_name.reply()?.value);
         let title = if name.is_empty() { old_name } else { name };
         let class = class_name(&self.class.reply()?.value);
@@ -171,6 +224,7 @@ impl Asked<'_> {
             pid,
             class,
             title: String::from_utf8_lossy(&title).into_owned(),
+            // `list` fills it in: only a window that is looked for needs it.
             sandbox_id: None,
             frame: frame_of(client, margins),
             normal: is_normal(

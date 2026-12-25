@@ -15,6 +15,7 @@ mod capture;
 mod change;
 mod connection;
 pub(super) mod rules;
+pub(super) mod sandbox;
 mod windows;
 
 use change::*;
@@ -320,6 +321,7 @@ fn list(link: &Link, hosted: &mut Hosted) -> Result<Vec<WindowInfo>, HostError> 
             .collect::<Vec<_>>(),
     );
     let looks = link.look_all(&ids)?;
+    link.forget_sandboxes_except(&ids);
     let mut windows = Vec::with_capacity(ids.len());
     for (at, (id, look)) in ids.into_iter().zip(looks).enumerate() {
         let Some(mut look) = look else {
@@ -343,6 +345,7 @@ fn list(link: &Link, hosted: &mut Hosted) -> Result<Vec<WindowInfo>, HostError> 
                 Err(e) => return Err(e),
             }
         }
+        look.info.sandbox_id = link.sandbox_of(id, look.info.pid);
         windows.push(look.info);
     }
     Ok(windows)
