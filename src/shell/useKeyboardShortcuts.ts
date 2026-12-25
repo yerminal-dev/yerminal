@@ -45,6 +45,10 @@ export function useKeyboardShortcuts({ terminalOpenPrompt, settingsOpen, quickOp
         exitTerminalFocus();
         return;
       }
+      // A modal dialog owns the keyboard: global shortcuts stay out of its way. Quick Open keeps its own
+      // shortcut only while it is the topmost modal (it toggles itself); non-modal popovers do not set aria-modal.
+      const modals = document.querySelectorAll("[aria-modal=\"true\"]");
+      if (modals.length > 0 && !(isQuickOpenShortcut && modals[modals.length - 1].getAttribute("aria-label") === "Quick Open")) return;
       if (isTextEntry && !isTerminalInput && !isEditorInput) {
         if (isQuickOpenShortcut) consumeShortcut();
         return;
