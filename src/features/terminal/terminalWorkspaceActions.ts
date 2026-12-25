@@ -177,3 +177,12 @@ export function appendTerminalToLayout(layout: TerminalLayoutNode | null, sessio
     children: [layout, terminal],
   };
 }
+
+/**
+ * The focus view after a terminal opens. A group that shows only one terminal (Focus mode) switches to the new one,
+ * unless it opens in the background (an agent, or `focusOnStart: false`). A group that shows everything is left alone.
+ */
+export function focusViewForNewTerminal(views: Record<string, string | null>, key: string, terminalId: string, background: boolean): Record<string, string | null> {
+  if (background || !views[key]) return views;
+  return { ...views, [key]: terminalId };
+}

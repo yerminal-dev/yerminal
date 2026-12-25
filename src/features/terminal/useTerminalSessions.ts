@@ -8,8 +8,8 @@ import { askTerminalConfirm } from "./terminalConfirm";
 import type { AppSettings } from "../settings/SettingsDialog";
 import { applyTerminalGroupChoice, groupTerminalFolder, rememberTerminalFolder, resolveTerminalOpenDefaults, terminalOpenAsk, type TerminalGroupChoice, type TerminalOpenAsk, type TerminalOpenChoice } from "./terminalOpenTarget";
 import { nextTerminalName, planRestore, readTerminalSessions, restoredTerminalId, RESTORE_STAGGER_MS, SNAPSHOT_DEBOUNCE_MS, snapshotWorkspaceSessions, writeTerminalSessions, type PersistedTerminalSession, type PersistedTerminalSessions } from "./terminalSessionStore";
-import { appendTerminalToLayout, removeTerminalFromGroups } from "./terminalWorkspaceActions";
-import { buildTerminalLayout, splitTerminal } from "./terminalLayoutTree";
+import { appendTerminalToLayout, focusViewForNewTerminal, removeTerminalFromGroups } from "./terminalWorkspaceActions";
+import { buildTerminalLayout, splitTerminal, terminalViewKey } from "./terminalLayoutTree";
 import type { TerminalExitOptions } from "./TerminalPane";
 import type { ShellKind, TerminalSession, TerminalWorkspace } from "./terminalTypes";
 import { agentChildrenCloseNote, withAgentsExited } from "../agents/agentTerminals";
@@ -107,7 +107,7 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
       terminalNameInputRef.current?.select();
     }
   }, [editingTerminalId]);
-  const createTerminal = useCallback(async (showInTabs = true, workingDirectory?: string, nameOverride?: string, options: { startCommand?: string; focusOnStart?: boolean } = {}): Promise<TerminalSession | null> => {
+  const createTerminal = useCallback(async (showInTabs = true, workingDirectory?: string, nameOverride?: string, options: { startCommand?: string; focusOnStart?: boolean; groupId?: string } = {}): Promise<TerminalSession | null> => {
     dismissToast();
     if (!isTauri()) {
       showToast("Install Rust/Cargo and launch the desktop app with npm run tauri dev.");
@@ -134,6 +134,11 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
         activeTerminalId: id,
         layout: showInTabs && group.terminalIds.length > 0 ? (workingDirectory ? appendTerminalToLayout(group.layout ?? buildTerminalLayout(group.terminalIds), id) : buildTerminalLayout([...group.terminalIds, id])) : group.layout,
       })));
+      // In Focus mode the group shows one terminal; a terminal the user opens takes that view, a background one does not.
+      if (activeTerminalWorkspace) {
+        const key = terminalViewKey(activeTerminalWorkspace.id, options.groupId ?? activeTerminalWorkspace.activeGroupId);
+        setTerminalViews((current) => focusViewForNewTerminal(current, key, id, options.focusOnStart === false));
+      }
       return terminal;
     } catch (reason) {
       showToast(String(reason));
@@ -192,14 +197,16 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
     const groupChoice: TerminalGroupChoice | null = fixedGroupId ? { kind: "existing", id: fixedGroupId } : choice.group;
     if (workspace) lastTerminalGroupRef.current = workspace.activeGroupId;
     let targetTerminalIds = workspace?.groups.find((group) => group.id === workspace.activeGroupId)?.terminalIds ?? [];
+    let targetGroupId = workspace?.activeGroupId;
     if (workspace && groupChoice) {
       const next = applyTerminalGroupChoice({ groups: workspace.groups, activeGroupId: workspace.activeGroupId }, groupChoice);
       lastTerminalGroupRef.current = next.activeGroupId;
+      targetGroupId = next.activeGroupId;
       targetTerminalIds = next.groups.find((group) => group.id === next.activeGroupId)?.terminalIds ?? [];
       updateTerminalWorkspace(workspace.id, (current) => syncTerminalGroups(current, next.groups, next.activeGroupId));
     }
     // The typed name wins; otherwise the automatic name is worked out for the group the terminal actually lands in.
-    const created = await createTerminal(showInTabs, choice.folder ?? undefined, choice.name ?? automaticTerminalName(targetTerminalIds), { startCommand: choice.command, focusOnStart: choice.focus });
+    const created = await createTerminal(showInTabs, choice.folder ?? undefined, choice.name ?? automaticTerminalName(targetTerminalIds), { startCommand: choice.command, focusOnStart: choice.focus, groupId: targetGroupId });
     if (created && choice.folder) rememberTerminalFolder(choice.folder);
     return created;
   }, [activeTerminalWorkspace, chooseTerminalTarget, createTerminal, updateTerminalWorkspace]);
@@ -369,7 +376,7 @@ export function useTerminalSessions({ terminals, setTerminals, terminalsRef, ter
     const folder = groupTerminalFolder(group.terminalIds, terminalsRef.current, workspace.rootPath || workspace.folderPaths[0]);
     const next = applyTerminalGroupChoice({ groups: workspace.groups, activeGroupId: workspace.activeGroupId }, { kind: "existing", id: groupId });
     updateTerminalWorkspace(workspace.id, (current) => syncTerminalGroups(current, next.groups, next.activeGroupId));
-    const created = await createTerminal(false, folder ?? undefined, automaticTerminalName(group.terminalIds));
+    const created = await createTerminal(false, folder ?? undefined, automaticTerminalName(group.terminalIds), { groupId });
     if (!created) return;
     updateTerminalWorkspace(workspace.id, (current) => updateActiveTerminalGroup(current, (active) => ({ ...active, layout: buildTerminalLayout(active.terminalIds) })));
   }, [activeTerminalWorkspace, createTerminal, terminalsRef, updateTerminalWorkspace]);
