@@ -345,9 +345,13 @@ fn the_running_shell_decides_between_active_sign_out_and_error() {
     let failed = LoadedExtension::Failed("boom".to_owned());
     for (version, extension, expected) in [
         (None, None, SetupState::SignOutRequired),
-        (Some(1), Some(LoadedExtension::Running), SetupState::Active),
         (
-            Some(2),
+            Some(HOST_VERSION),
+            Some(LoadedExtension::Running),
+            SetupState::Active,
+        ),
+        (
+            Some(HOST_VERSION + 1),
             Some(LoadedExtension::Running),
             SetupState::SignOutRequired,
         ),

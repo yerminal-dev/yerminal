@@ -19,7 +19,7 @@ fn windows_are_hosted_in_gnome_shell() {
             let desktop = GnomeDesktop::start();
             desktop.play_yerminal(TEST, "yerminal");
         }
-        Ok("site") => show_window("site"),
+        Ok(title @ ("site" | "stubborn")) => show_window(title),
         Ok("stranger") => stranger(),
         Ok("killed") => killed(),
         Ok(_) => yerminal(),
@@ -49,6 +49,10 @@ pub fn show_window(title: &str) {
         window.set_decorated(false);
         window.set_default_size(900, 600);
     }
+    if title == "stubborn" {
+        // More than it is asked to be.
+        window.set_size_request(700, 640);
+    }
     window.connect_destroy(|_| gtk::main_quit());
     window.show_all();
     gtk::main();
@@ -57,7 +61,7 @@ pub fn show_window(title: &str) {
 /// A program that is not called yerminal sees the version and nothing else.
 fn stranger() {
     let host = GnomeHost::new();
-    assert_eq!(extension_version(), Some(1));
+    assert_eq!(extension_version(), Some(2));
     for refused in [host.list().map(|_| ()), host.active().map(|_| ())] {
         assert!(
             matches!(&refused, Err(HostError::Failed(why)) if why.contains("only yerminal")),
@@ -262,6 +266,33 @@ fn yerminal() {
     s.host.close(site).unwrap();
     wait_event(&received, HostEvent::Gone(site));
     assert_eq!(s.host.visible(site, true), Err(HostError::Gone));
+    a_window_that_keeps_its_size_stays_on_the_main_window(&s);
+}
+
+/// It never takes the size it is asked for, and goes where the main window goes all the same.
+fn a_window_that_keeps_its_size_stays_on_the_main_window(s: &Scene) {
+    let _program = replay_here(TEST, "stubborn", Some("stubborn"));
+    let stubborn = by_title(&s.host, "stubborn");
+    std::thread::sleep(Duration::from_millis(500));
+    s.host.attach(stubborn, s.main).unwrap();
+    s.host.place(stubborn, &PLACED).unwrap();
+    let offset = || {
+        let (own, main) = (s.inside.look(stubborn).frame, s.inside.look(s.main).frame);
+        (own.0 - main.0, own.1 - main.1)
+    };
+    until("placed", || {
+        (offset() == (WINDOW.x, WINDOW.y)).then_some(())
+    });
+    let size = s.inside.look(stubborn).frame;
+    assert!(size.2 >= 700 && size.3 >= 640, "{size:?}");
+    for step in 1..=20 {
+        let (x, y) = (40 + step * 10, 60 + step * 5);
+        s.inside
+            .on(s.main, &format!("w.move_frame(true, {x}, {y}); 0"));
+        assert_eq!(offset(), (WINDOW.x, WINDOW.y), "step {step}");
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(offset(), (WINDOW.x, WINDOW.y), "at rest");
 }
 
 fn hide_and_show(s: &Scene) {

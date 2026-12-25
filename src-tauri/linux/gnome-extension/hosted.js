@@ -11,6 +11,8 @@ Gio._promisify(Shell.Screenshot, 'composite_to_stream');
 const REPORT_EVERY = 40;
 // A program answers the last size of a drag a moment after the drag ended.
 const DRAG_SETTLE = 80;
+// By then a program took the size it was asked for, or keeps its own.
+const SIZE_SETTLE = 200;
 
 // A dialog that is not modal counts as normal on Wayland.
 const DIALOGS = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG];
@@ -80,6 +82,7 @@ export class Hosted {
         this._minimizing = false;
         this._painting = false;
         this._timer = 0;
+        this._arrival = 0;
         this._connect();
     }
 
@@ -113,6 +116,7 @@ export class Hosted {
         if (this._timer)
             GLib.source_remove(this._timer);
         this._timer = 0;
+        this._stopArrival();
     }
 
     // Reports at most every REPORT_EVERY, and always once more after the last change.
@@ -130,6 +134,7 @@ export class Hosted {
         if (this._timer)
             GLib.source_remove(this._timer);
         this._timer = 0;
+        this._stopArrival();
         this.moving = true;
         this._dropped = !begins;
         this.report(begins ? REPORT_EVERY : DRAG_SETTLE);
@@ -143,7 +148,7 @@ export class Hosted {
 
     _resized() {
         this._cut();
-        if (this.moving || (this.rect && `${numbers(this.win.get_frame_rect())}` !== `${this._target()}`))
+        if (this.moving || (this.rect && !this._arrived()))
             this.report();
     }
 
@@ -158,7 +163,8 @@ export class Hosted {
         }
         this._sameLayer();
         this._sameWorkspace();
-        this.follow();
+        // The place and the size change in one step when only the box did.
+        this.follow(false);
         this._cut();
         this.stack();
     }
@@ -174,10 +180,39 @@ export class Hosted {
         this._cut();
     }
 
-    follow() {
+    // A Wayland program is moved together with its new size, once it took that. One that keeps a size
+    // of its own would never move: `ahead` moves it at once, whatever its size.
+    follow(ahead = true) {
         // The user's own drag of the window wins.
-        if (this.rect && !this.moving)
-            this.win.move_resize_frame(true, ...this._target());
+        if (!this.rect || this.moving)
+            return;
+        const target = this._target();
+        if (ahead)
+            this.win.move_frame(true, target[0], target[1]);
+        this.win.move_resize_frame(true, ...target);
+        this._stopArrival();
+        if (!this._arrived())
+            this._arrival = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SIZE_SETTLE, () => this._arrive());
+    }
+
+    _arrived() {
+        const [x, y] = this._target(), frame = this.win.get_frame_rect();
+        return frame.x === x && frame.y === y && frame.width === this.rect[2] && frame.height === this.rect[3];
+    }
+
+    _arrive() {
+        this._arrival = 0;
+        if (this.rect && !this.moving) {
+            const [x, y] = this._target();
+            this.win.move_frame(true, x, y);
+        }
+        return GLib.SOURCE_REMOVE;
+    }
+
+    _stopArrival() {
+        if (this._arrival)
+            GLib.source_remove(this._arrival);
+        this._arrival = 0;
     }
 
     // Lets only `clip` show and take clicks. `border` keeps the shadow and the resize border on the
