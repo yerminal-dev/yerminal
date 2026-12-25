@@ -12,6 +12,8 @@ mod pass_tests;
 mod sandbox_tests;
 mod session_tests;
 mod x11_rules_tests;
+mod x11_server_desktop;
+mod x11_server_launch_tests;
 mod x11_server_tests;
 
 const MAIN: WindowId = 1;
