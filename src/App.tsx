@@ -204,7 +204,7 @@ function App() {
   const layout = activeTerminalWorkspace?.layout ?? null;
   const activeEditorWorkspace = editorWorkspaces[activeTerminalWorkspace?.id ?? ""] ?? createEmptyEditorWorkspaceState();
   const { editorLayoutMode, createEditorGroup, registerEditorLayoutControl, changeEditorLayoutMode, activateEditorGroup, moveEditorTab, closeEditorGroup, selectEditorTab } = useEditorGroups({ activeTerminalWorkspace, setEditorWorkspaces, setActiveMainView });
-  const { openEditorFile, openCommitFileInEditor, saveEditorFile, closeEditorTab, editorWorkspacesRef } = useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setEditorWorkspaces, editorOperationIdsRef, settings, repoPath, setActiveMainView, setActiveTool });
+  const { openEditorFile, openCommitFileInEditor, saveEditorFile, reloadEditorFile, closeEditorTab, editorWorkspacesRef } = useEditorFiles({ activeTerminalWorkspace, editorWorkspaces, setEditorWorkspaces, editorOperationIdsRef, settings, repoPath, setActiveMainView, setActiveTool, showToast });
 
   const activeToolGroup = TOOL_GROUPS.find((group) => group.toolIds.includes(activeTool)) ?? TOOL_GROUPS[0];
   lastToolByGroupRef.current[activeToolGroup.id] = activeTool;
@@ -355,6 +355,8 @@ function App() {
             onActivateGroup={activateEditorGroup}
             onClose={closeEditorTab}
             onSave={(tabId) => void saveEditorFile(tabId)}
+            onReload={(tabId) => void reloadEditorFile(tabId)}
+            onOverwrite={(tabId) => void saveEditorFile(tabId, undefined, { overwrite: true })}
             onOpenSource={(tab) => void openEditorFile({ id: tab.id, root: tab.root, path: tab.path, name: tab.name, view: "text" })}
             onMoveTab={moveEditorTab}
             onCloseGroup={closeEditorGroup}
