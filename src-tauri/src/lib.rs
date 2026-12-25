@@ -38,6 +38,7 @@ pub fn run() {
         .manage(Arc::new(Mutex::new(agent_usage::AgentUsageCache::default())))
         .manage(Arc::new(agents::registry::AgentRegistry::new()))
         .invoke_handler(tauri::generate_handler![
+            webview_version,
             check_terminal_directory,
             create_terminal,
             default_shell,
