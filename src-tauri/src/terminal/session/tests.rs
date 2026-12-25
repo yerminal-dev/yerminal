@@ -478,3 +478,6 @@ fn session_env_leaves_the_bridge_out_when_the_platform_has_no_endpoint() {
     assert!(env.iter().all(|(key, _)| key != BRIDGE_ENV));
     assert!(env.iter().any(|(key, _)| key == SESSION_ID_ENV));
 }
+
+#[cfg(target_os = "linux")]
+mod linux;

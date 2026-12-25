@@ -42,7 +42,7 @@ pub(super) struct TerminalSession {
 
 impl TerminalSession {
     /// Kills every process started from this terminal, not only the shell.
-    /// Non-blocking, so it may run before the manager lock is released.
+    /// May block briefly (see `ProcessJob::terminate`), so not under the manager lock.
     pub(super) fn terminate_tree(&self) {
         if let Some(job) = &self.job {
             job.terminate();
@@ -312,6 +312,11 @@ impl SessionManager {
         for (key, value) in options.env {
             command.env(key, value);
         }
+        // After the caller's variables: nothing may replace the tag its processes are found by.
+        #[cfg(target_os = "linux")]
+        let tag = super::job::TerminalTag::new();
+        #[cfg(target_os = "linux")]
+        command.env(tag.env().0, tag.env().1);
         let reader = pair
             .master
             .try_clone_reader()
@@ -329,6 +334,9 @@ impl SessionManager {
         let process_id = child.process_id();
         // Every process the shell starts from now on joins this job; a missing
         // job only loses the tree kill, so it never fails the start.
+        #[cfg(target_os = "linux")]
+        let job = ProcessJob::for_session(process_id, tag);
+        #[cfg(not(target_os = "linux"))]
         let job = ProcessJob::for_session(process_id);
         let process_start_time = process_id.and_then(read_process_start_time);
         drop(pair.slave);
