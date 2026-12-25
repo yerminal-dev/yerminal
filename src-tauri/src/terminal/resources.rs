@@ -253,12 +253,12 @@ impl TerminalResourceMonitor {
 fn cpu_times(system: &System, pids: &[Pid]) -> HashMap<Pid, cpu_linux::CpuTime> {
     pids.iter()
         .filter_map(|pid| {
-            let process = system.process(pid.clone())?;
+            let process = system.process(*pid)?;
             let time = cpu_linux::CpuTime {
                 start_time: process.start_time(),
                 used_ms: process.accumulated_cpu_time(),
             };
-            Some((pid.clone(), time))
+            Some((*pid, time))
         })
         .collect()
 }
