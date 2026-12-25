@@ -1,6 +1,6 @@
-/** Replaces the user and password part of any `scheme://user:token@host` URL so credentials never reach the UI. */
+/** Replaces the user and password part of any `scheme://user:token@host` URL so credentials never reach the UI. A password may hold a raw `@`, so the last one before the path ends the part. */
 export function maskUrlCredentials(text: string): string {
-  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi, "$1***@");
+  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s]+@/gi, "$1***@");
 }
 
 const REASON_LINE = /^(fatal:|error:|remote:|!\s|to\s.*\bfailed\b)|\b(rejected|denied|authentication failed|could not|failed)\b/i;
