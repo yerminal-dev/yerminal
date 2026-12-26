@@ -41,8 +41,9 @@ pub fn enable_with(
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use std::process::Command;
-    use std::time::Duration;
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
 
     use atspi::proxy::bus::StatusProxyBlocking;
     use zbus::blocking::connection::Builder;
@@ -52,6 +53,7 @@ mod linux {
     use crate::app_panel::clean_launch_env;
 
     const TIMEOUT: Duration = Duration::from_millis(500);
+    const GSETTINGS_TIMEOUT: Duration = Duration::from_secs(2);
     const SCHEMA: &str = "org.gnome.desktop.interface";
     const KEY: &str = "toolkit-accessibility";
 
@@ -79,18 +81,53 @@ mod linux {
             .map_err(|e| format!("Could not enable org.a11y.Status: {e}"))
     }
 
+    /// Runs `cmd` with a hard wall-clock timeout, killing and reaping the child on expiry.
+    pub(super) fn run_command_bounded(
+        cmd: &mut Command,
+        timeout: Duration,
+    ) -> Result<String, String> {
+        let mut child = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Could not run command: {e}"))?;
+        let deadline = Instant::now() + timeout;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() >= deadline => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("gsettings timed out".to_owned());
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("Waiting for gsettings failed: {e}"));
+                }
+            }
+        };
+        let mut stdout = String::new();
+        let mut stderr = String::new();
+        if let Some(mut out) = child.stdout.take() {
+            let _ = out.read_to_string(&mut stdout);
+        }
+        if let Some(mut err) = child.stderr.take() {
+            let _ = err.read_to_string(&mut stderr);
+        }
+        if !status.success() {
+            return Err(format!("gsettings failed: {}", stderr.trim()));
+        }
+        Ok(stdout.trim().to_owned())
+    }
+
     fn run_gsettings(args: &[&str]) -> Result<String, String> {
         let mut cmd = Command::new("gsettings");
         cmd.args(args);
         clean_launch_env(&mut cmd);
-        let output = cmd
-            .output()
-            .map_err(|e| format!("Could not run gsettings: {e}"))?;
-        if !output.status.success() {
-            let err = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("gsettings failed: {}", err.trim()));
-        }
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        run_command_bounded(&mut cmd, GSETTINGS_TIMEOUT)
     }
 
     fn gsettings_is_enabled() -> Option<bool> {
@@ -169,5 +206,26 @@ mod tests {
             || Err("gsettings failed".into()),
         );
         assert_eq!(err.unwrap_err(), "dbus failed");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bounded_command_kills_hanging_child_on_timeout() {
+        use std::process::Command;
+        use std::time::{Duration, Instant};
+
+        let started = Instant::now();
+        let mut cmd = Command::new("sleep");
+        cmd.arg("30");
+        let err = linux::run_command_bounded(&mut cmd, Duration::from_millis(60)).unwrap_err();
+        assert!(err.contains("timed out"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        let mut ok_cmd = Command::new("printf");
+        ok_cmd.arg("true\n");
+        assert_eq!(
+            linux::run_command_bounded(&mut ok_cmd, Duration::from_secs(1)).unwrap(),
+            "true"
+        );
     }
 }

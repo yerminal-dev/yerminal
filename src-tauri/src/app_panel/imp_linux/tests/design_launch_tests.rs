@@ -55,7 +55,7 @@ fn start_for_design_finds_descendant_and_pgrp_windows_ignoring_others() {
             let mut desk = host_for_spawn.desk();
             desk.windows.push(foreign);
             desk.windows.push(ours);
-            Ok(4200)
+            Ok((4200, Some(100)))
         },
         &|pid| match pid {
             4202 => Some(4201),
@@ -63,18 +63,19 @@ fn start_for_design_finds_descendant_and_pgrp_windows_ignoring_others() {
             _ => None,
         },
         &|_| None,
-        &|_| Some(100),
         &|_, _| panic!("stop must not run on success"),
     );
     assert_eq!(
         res,
         Ok(Started {
             pid: 4200,
-            hwnd: 202
+            hwnd: 202,
+            start_time: Some(100),
         })
     );
 
-    // Orphaned child whose parent exited (ppid = 1) is still matched via process group.
+    // Orphaned child whose parent exited (ppid = 1) is still matched via process group,
+    // and the wrapper's spawn-time `born` value is carried through `Started`.
     let host_for_pgrp = Arc::clone(&host);
     let res = start_for_design_on(
         host.as_ref(),
@@ -84,18 +85,18 @@ fn start_for_design_finds_descendant_and_pgrp_windows_ignoring_others() {
             let mut orphan = window(203, rect(0, 0, 400, 300));
             orphan.pid = 5101;
             host_for_pgrp.desk().windows.push(orphan);
-            Ok(5100)
+            Ok((5100, Some(200)))
         },
         &|_| Some(1),
         &|pid| (pid == 5101).then_some(5100),
-        &|_| Some(200),
         &|_, _| panic!("stop must not run on success"),
     );
     assert_eq!(
         res,
         Ok(Started {
             pid: 5100,
-            hwnd: 203
+            hwnd: 203,
+            start_time: Some(200),
         })
     );
 }
@@ -110,7 +111,6 @@ fn start_for_design_reports_spawn_and_timeout_errors_and_stops_tree() {
         &|_, _| Err("not found".into()),
         &|_| None,
         &|_| None,
-        &|_| None,
         &|_, _| panic!("nothing started"),
     );
     assert_eq!(err, Err(LaunchError::Spawn("not found".into())));
@@ -120,10 +120,9 @@ fn start_for_design_reports_spawn_and_timeout_errors_and_stops_tree() {
         host.as_ref(),
         &spec("silent-app"),
         Duration::from_millis(30),
-        &|_, _| Ok(7777),
+        &|_, _| Ok((7777, Some(9876))),
         &|_| None,
         &|_| None,
-        &|_| Some(9876),
         &|pid, born| *stopped.lock().unwrap() = Some((pid, born)),
     );
     assert!(matches!(err, Err(LaunchError::NoWindow(_))), "{err:?}");
@@ -171,9 +170,8 @@ fn start_for_design_refuses_unavailable_host_before_spawning() {
         Duration::from_millis(50),
         &|_, _| {
             spawned.store(true, Ordering::SeqCst);
-            Ok(1)
+            Ok((1, Some(1)))
         },
-        &|_| None,
         &|_| None,
         &|_| None,
         &|_, _| {},

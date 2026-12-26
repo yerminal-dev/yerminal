@@ -55,6 +55,9 @@ pub enum LaunchError {
 pub struct Started {
     pub pid: u32,
     pub hwnd: isize,
+    /// Start time of `pid` captured at spawn (Linux); `None` refuses to signal the pid.
+    #[cfg(target_os = "linux")]
+    pub start_time: Option<u64>,
 }
 
 /// Checks `command`, `args` and `cwd` from a client. No shell runs the command, so its text is
@@ -118,6 +121,9 @@ fn table() -> std::sync::MutexGuard<'static, Vec<Launched>> {
 /// Remembers a started program and returns its hosting id.
 pub fn remember(started: Started) -> String {
     let id = host_id(started.pid);
+    #[cfg(target_os = "linux")]
+    let start_time = started.start_time;
+    #[cfg(not(target_os = "linux"))]
     let start_time = process_start(started.pid);
     let mut all = table();
     all.retain(|l| l.id != id);
@@ -188,9 +194,10 @@ pub struct ProcInfo {
 }
 
 /// Processes belonging to `root_pid` (children before parents) that may be stopped safely.
-/// Checks `expected_start` against `root_pid` to refuse reused PIDs, also catches orphaned
-/// descendants that still share our process group (`pgrp == root_pid`), and never includes
-/// `own_pid` or processes from `own_pgrp`.
+/// Requires a known `expected_start` (`None` refuses to signal anything), checks it against
+/// `root_pid` to refuse reused PIDs, also catches orphaned descendants proven to share our
+/// process group (`pgrp == root_pid` and `start_time >= born`), and never touches `own_pid` or
+/// any process in `own_pgrp`.
 pub fn pids_to_stop(
     root_pid: u32,
     expected_start: Option<u64>,
@@ -198,37 +205,49 @@ pub fn pids_to_stop(
     own_pgrp: Option<u32>,
     procs: &[ProcInfo],
 ) -> Vec<u32> {
-    if root_pid == 0 || root_pid == own_pid || own_pgrp == Some(root_pid) {
+    if root_pid <= 1 || root_pid == own_pid || own_pgrp == Some(root_pid) {
         return Vec::new();
     }
+    let Some(born) = expected_start else {
+        return Vec::new();
+    };
     let root = procs.iter().find(|p| p.pid == root_pid);
     if let Some(root) = root {
-        if expected_start.is_some_and(|t| t != root.start_time) {
+        if root.start_time != born || (own_pgrp.is_some() && root.pgrp == own_pgrp) {
             return Vec::new();
         }
     }
-    let Some(born) = root.map(|r| r.start_time).or(expected_start) else {
-        return Vec::new();
+    let allowed = |p: &ProcInfo| {
+        p.pid != own_pid
+            && p.start_time >= born
+            && (own_pgrp.is_none() || p.pgrp != own_pgrp)
     };
     let parents: Vec<(u32, u32)> = procs
         .iter()
-        .filter(|p| p.start_time >= born)
+        .filter(|p| allowed(p))
         .filter_map(|p| p.ppid.map(|ppid| (p.pid, ppid)))
         .collect();
-    let live = |id: u32| procs.iter().any(|p| p.pid == id);
-    let mut out: Vec<u32> = tree_of(root_pid, &parents)
-        .into_iter()
-        .filter(|&id| id != own_pid && live(id))
-        .collect();
+    let mut seeds = Vec::new();
+    if root.is_some() {
+        seeds.push(root_pid);
+    }
     for p in procs {
-        if p.pid != own_pid
-            && p.pid != root_pid
-            && p.start_time >= born
-            && p.pgrp == Some(root_pid)
-            && !out.contains(&p.pid)
-        {
-            out.insert(0, p.pid);
+        if allowed(p) && p.pid != root_pid && p.pgrp == Some(root_pid) {
+            seeds.push(p.pid);
         }
+    }
+    let mut out = Vec::new();
+    for seed in seeds {
+        for id in tree_of(seed, &parents) {
+            if procs.iter().any(|p| p.pid == id && allowed(p)) && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    // Keep root last (children stopped before parent) when present.
+    if let Some(pos) = out.iter().position(|&id| id == root_pid) {
+        out.remove(pos);
+        out.push(root_pid);
     }
     out
 }
