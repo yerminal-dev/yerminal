@@ -46,6 +46,16 @@ pub struct CodexRate {
     pub plan_type: Option<String>,
 }
 
+/// On-demand limit reading fetched from an official CLI, kept in memory so it competes with
+/// session-file and status-line readings by `observed_at_ms`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RefreshedLimits {
+    pub observed_at_ms: i64,
+    pub primary: Option<CodexRateWindow>,
+    pub secondary: Option<CodexRateWindow>,
+    pub plan_type: Option<String>,
+}
+
 impl CodexRate {
     /// True for the default Codex account quota (either unlabeled or `limit_id == "codex"`).
     pub(super) fn is_default_limit(&self) -> bool {

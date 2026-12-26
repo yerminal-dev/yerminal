@@ -1,7 +1,7 @@
 //! Per-file usage state and the cache that keeps it between snapshots.
 
 use super::parse::{parse_claude_line, parse_codex_line};
-use super::types::{ClaudeEntry, CodexEvent, CodexTotals, Source, TokenTotals};
+use super::types::{ClaudeEntry, CodexEvent, CodexTotals, RefreshedLimits, Source, TokenTotals};
 use chrono::{NaiveDate, TimeZone};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
@@ -86,6 +86,8 @@ impl TrackedFile {
 pub struct AgentUsageCache {
     pub files: HashMap<PathBuf, TrackedFile>,
     pub rate_tails: HashMap<PathBuf, (u64, Option<CodexEvent>)>,
+    pub refreshed_codex: Option<RefreshedLimits>,
+    pub refreshed_agy: Option<RefreshedLimits>,
     pub opens: u64,
 }
 

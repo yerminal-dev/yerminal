@@ -12,6 +12,7 @@ import {
 } from "./agentUsageFormat";
 import { claudeLimitsNote, useClaudeStatusLineReport } from "./claudeStatusLine";
 import { agyLimitsNote, useAgyStatusLineReport } from "./agyStatusLine";
+import { isRefreshableAgent, refreshAgentLimits, useAgentRefreshState } from "./refreshAgentLimits";
 import { useAgentUsagePoll, type UsageState } from "./useAgentUsagePoll";
 import "./agent-usage.css";
 
@@ -30,19 +31,36 @@ export function AgentUsagePanel({ enabled, usage }: { enabled: boolean; usage?: 
   if (snapshot.status === "disabled") return <section className="agent-usage" aria-label="Agent usage"><p className="agent-usage-note">{"Agent usage is off. Turn it on in Settings > Terminal."}</p></section>;
 
   return <section className="agent-usage" aria-label="Agent usage" aria-live="polite">
-    {snapshot.agents.map((agent) => <AgentRow key={agent.id} agent={agent} />)}
+    {snapshot.agents.map((agent) => <AgentRow key={agent.id} agent={agent} enabled={enabled} />)}
   </section>;
 }
 
-function AgentRow({ agent }: { agent: AgentUsage }) {
+function AgentRow({ agent, enabled }: { agent: AgentUsage; enabled: boolean }) {
   const hasData = agent.supported && agent.available;
   const note = unavailableNote(agent, claudeLimitsNote(useClaudeStatusLineReport()), agyLimitsNote(useAgyStatusLineReport()));
   const showTokens = agent.id !== "agy" || agent.today.total > 0 || agent.week.total > 0;
+  const refresh = useAgentRefreshState(agent.id);
+  const refreshId = isRefreshableAgent(agent.id) ? agent.id : null;
   return <div className="agent-usage-row" role="region" aria-label={`${agent.name} usage`}>
     <div className="agent-usage-head">
       <span className="agent-usage-name">{agent.name}</span>
       {agent.planType && <span className="agent-usage-plan">{agent.planType}</span>}
+      {refreshId && <button
+        type="button"
+        className={`agent-usage-refresh${refresh.loading ? " is-loading" : ""}`}
+        disabled={refresh.loading}
+        aria-busy={refresh.loading}
+        aria-label={`Refresh ${agent.name} limits`}
+        title={`Load current ${agent.name} limits from CLI`}
+        onClick={() => void refreshAgentLimits(refreshId, enabled)}
+      >
+        <svg className="agent-usage-refresh-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65M13.5 2.5v2.75H10.75" />
+        </svg>
+        <span>{refresh.loading ? "Refreshing…" : "Refresh"}</span>
+      </button>}
     </div>
+    {refresh.error && <div className="agent-usage-error" role="alert">{refresh.error}</div>}
     {!hasData ? <div className="agent-usage-empty">{note}</div> : <>
       {agent.limitsSupported
         ? agent.limits ? <LimitBars limits={agent.limits} /> : <div className="agent-usage-empty">{note}</div>
