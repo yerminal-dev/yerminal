@@ -462,7 +462,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       const terminal = terminalRef.current as unknown as { blur?: () => void } | null;
       if (terminal && typeof terminal.blur === "function") terminal.blur();
     };
-    if (!interactive || (detail !== undefined && detail !== "near")) blurTerminal();
+    if (!interactive || (detail !== undefined && (detail !== "near" || !active))) blurTerminal();
     if (!visible || !terminalRef.current || !fitRef.current) return;
     if (detail !== undefined && detail !== "near") return;
     const detailOnlyChange = previous !== null && previous.detail !== undefined

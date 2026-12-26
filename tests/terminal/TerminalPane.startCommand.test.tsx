@@ -2,7 +2,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const xterm = vi.hoisted(() => ({
-  instance: null as null | { focus: () => void },
+  instance: null as null | { focus: () => void; blur: () => void },
 }));
 
 vi.mock("@xterm/xterm", () => ({
@@ -16,6 +16,7 @@ vi.mock("@xterm/xterm", () => ({
     writeln() {}
     write() {}
     focus() {}
+    blur() {}
     onData() {}
     dispose() {}
     attachCustomKeyEventHandler() {}
@@ -68,5 +69,12 @@ describe("TerminalPane start command and focus", () => {
     xterm.instance!.focus = focus;
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     expect(focus).not.toHaveBeenCalled();
+  });
+  it("blurs an active terminal that becomes inactive while staying at near detail", async () => {
+    const view = render(<div className="app-shell"><TerminalPane sessionId="s9" shell="powershell" workingDirectory={null} active visible detail="near" onFocus={() => {}} onExit={() => {}} /></div>);
+    const blur = vi.fn();
+    xterm.instance!.blur = blur;
+    view.rerender(<div className="app-shell"><TerminalPane sessionId="s9" shell="powershell" workingDirectory={null} active={false} visible detail="near" onFocus={() => {}} onExit={() => {}} /></div>);
+    await waitFor(() => expect(blur).toHaveBeenCalled());
   });
 });
