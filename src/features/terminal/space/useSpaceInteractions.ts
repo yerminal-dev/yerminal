@@ -84,6 +84,7 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
     if (event.button !== 0) return;
     panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY };
     camera.cancelFlight();
+    camera.commitCamera();
     event.preventDefault();
     safeSetPointerCapture(event.currentTarget, event.pointerId);
     setPanning(true);
@@ -128,6 +129,7 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
       moved: false,
     };
     camera.cancelFlight();
+    camera.commitCamera();
     selectTerminal(sessionId);
     setDraggingSessionId(sessionId);
   }, [camera, getViewportBox, mode, rectsRef, selectTerminal]);

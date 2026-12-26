@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePageVisible } from "../../../shell/usePageVisible";
 import { useTerminalAttentionIds } from "../terminalAttentionStore";
-import { centerOnPoint, clampWindowRect, fitRectInViewport, rectIntersectsViewport, zoomAtScreen } from "./spaceCamera";
+import { cameraForRectAtFullZoom, centerOnPoint, clampWindowRect, fitRectInViewport, rectIntersectsViewport, zoomAtScreen } from "./spaceCamera";
 import type { TerminalSpaceController, UseTerminalSpaceArgs } from "./spaceController";
 import { fitPadding } from "./spaceInteraction";
 import { buildSpaceLinks, waitingTerminals } from "./spaceLinks";
 import { computeSpaceLayout } from "./spaceLayouts";
-import { FLIGHT_MS, initSpaceSnapshot, SAVE_DEBOUNCE_MS, useReducedMotion, ZOOM_STEP_MS, type SpaceSnapshot } from "./spaceRuntime";
-import { defaultSpaceDoc, writeSpaceDoc, type SpaceManualByLayout, type SpaceWindow } from "./spaceStorage";
+import { FLIGHT_MS, initSpaceSnapshot, sameCamera, SAVE_DEBOUNCE_MS, useReducedMotion, ZOOM_STEP_MS, type SpaceSnapshot } from "./spaceRuntime";
+import { writeSpaceDoc, type SpaceManualByLayout, type SpaceWindow } from "./spaceStorage";
 import type { SpaceCamera, SpaceDetail, SpaceFilter, SpaceLayoutKind, SpacePoint, SpaceRect, SpaceSize, TerminalLayoutMode } from "./spaceTypes";
 import { useSpaceCamera } from "./useSpaceCamera";
 import { useSpaceDetailState } from "./useSpaceDetailState";
@@ -42,7 +42,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   const previousLayoutRef = useRef<SpaceLayoutKind | null>(null);
 
   const ready = snapshot.workspaceId === workspaceId;
-  const doc = ready ? snapshot.doc : defaultSpaceDoc();
+  const doc = snapshot.doc;
   const camera = doc.camera;
   const animationOn = !reducedMotion && doc.animation !== false;
   const rectsRef = useRef<Record<string, SpaceRect>>({});
@@ -141,6 +141,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
 
   const setMode = useCallback((mode: TerminalLayoutMode) => {
     spaceCamera.cancelFlight();
+    spaceCamera.commitCamera();
     if (mode === "floating") cameraCheckDoneRef.current = null;
     setSnapshot((current) => current.workspaceId !== workspaceId || current.doc.mode === mode
       ? current
@@ -148,6 +149,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   }, [spaceCamera, workspaceId]);
   const setLayout = useCallback((layout: SpaceLayoutKind) => {
     spaceCamera.cancelFlight();
+    spaceCamera.commitCamera();
     setSnapshot((current) => {
       if (current.workspaceId !== workspaceId || current.doc.layout === layout) return current;
       const oldLayout = current.doc.layout;
@@ -199,7 +201,8 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   useEffect(() => {
     const previous = snapshotRef.current;
     if (previous.workspaceId === workspaceId) return;
-    writeSpaceDoc(previous.workspaceId, previous.doc);
+    const liveCamera = spaceCamera.getCamera();
+    writeSpaceDoc(previous.workspaceId, { ...previous.doc, camera: liveCamera, cameraSet: previous.doc.cameraSet || !sameCamera(previous.doc.camera, liveCamera) });
     seenIdsRef.current = new Set(terminals.map((terminal) => terminal.id));
     spaceCamera.cancelFlight();
     interactions.resetInteractions();
@@ -251,6 +254,13 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
           delete windows[id];
           manualByLayout = { ...manualByLayout, [layout]: { ...manualByLayout[layout] } };
           delete manualByLayout[layout][id];
+          changed = true;
+        }
+      }
+      for (const id of new Set([...Object.keys(manualByLayout.constellations), ...Object.keys(manualByLayout.lanes)])) {
+        if (present.has(id) || windows[id]) continue;
+        if ((seenIdsRef.current.has(id) || !restoring) && (manualByLayout.constellations[id] || manualByLayout.lanes[id])) {
+          removeEverywhere(id);
           changed = true;
         }
       }
@@ -326,7 +336,9 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   }, [snapshot, workspaceId, ready]);
   useEffect(() => () => {
     const current = snapshotRef.current;
-    if (current.workspaceId) writeSpaceDoc(current.workspaceId, current.doc);
+    if (!current.workspaceId) return;
+    const liveCamera = spaceCamera.getCamera();
+    writeSpaceDoc(current.workspaceId, { ...current.doc, camera: liveCamera, cameraSet: current.doc.cameraSet || !sameCamera(current.doc.camera, liveCamera) });
   }, []);
 
   useEffect(() => {
@@ -353,8 +365,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   }, [ready, doc.mode, doc.cameraSet, restoring, viewport, rects, layoutResult.worldBounds, workspaceId, spaceCamera]);
 
   const focusCameraOnRect = useCallback((rect: SpaceRect) => {
-    const center = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-    spaceCamera.animateTo(centerOnPoint(center, viewportStateRef.current, 1), FLIGHT_MS);
+    spaceCamera.animateTo(cameraForRectAtFullZoom(rect, viewportStateRef.current), FLIGHT_MS);
   }, [spaceCamera]);
   const flyToTerminal = useCallback((sessionId: string) => {
     const rect = rectsRef.current[sessionId];
@@ -377,10 +388,12 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   }, [activeGroupId, effectiveFilter, fitAll, layoutResult.groupBounds, layoutResult.groupOf, selectedId, spaceCamera]);
   const zoom100 = useCallback(() => {
     const rect = selectedId ? rectsRef.current[selectedId] : undefined;
+    if (rect) {
+      spaceCamera.animateTo(cameraForRectAtFullZoom(rect, viewportStateRef.current), FLIGHT_MS);
+      return;
+    }
     const live = spaceCamera.getCamera();
-    const point: SpacePoint = rect
-      ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
-      : { x: live.x + viewportStateRef.current.width / (2 * live.z), y: live.y + viewportStateRef.current.height / (2 * live.z) };
+    const point: SpacePoint = { x: live.x + viewportStateRef.current.width / (2 * live.z), y: live.y + viewportStateRef.current.height / (2 * live.z) };
     spaceCamera.animateTo(centerOnPoint(point, viewportStateRef.current, 1), FLIGHT_MS);
   }, [selectedId, spaceCamera]);
   const zoomBy = useCallback((factor: number) => {

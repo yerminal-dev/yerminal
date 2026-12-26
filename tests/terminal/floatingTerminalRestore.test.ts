@@ -182,3 +182,56 @@ describe("useTerminalSpace hook: late restore lifecycle", () => {
     expect(b).toMatchObject({ x: 1000, y: 700 });
   });
 });
+
+describe("useTerminalSpace hook: camera lifecycle and closed slots", () => {
+  it("prunes a closed terminal from every layout map even when only an inactive layout holds it", async () => {
+    localStorage.clear();
+    const doc = {
+      ...savedDoc({ a: rect(10, 10) }),
+      layout: "lanes" as const,
+      windows: { a: rect(10, 10) },
+      manualByLayout: { constellations: { gone: rect(400, 400) }, lanes: { a: rect(10, 10), stale: rect(700, 700) } },
+    };
+    writeSpaceDoc("w-orphan", doc);
+    renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: propsFor("w-orphan", ["a"], false) });
+    await wait();
+    const stored = JSON.parse(localStorage.getItem(spaceStorageKey("w-orphan")) ?? "{}") as { manualByLayout?: { constellations?: Record<string, unknown>; lanes?: Record<string, unknown> } };
+    expect(Object.keys(stored.manualByLayout?.constellations ?? {})).toEqual([]);
+    expect(Object.keys(stored.manualByLayout?.lanes ?? {})).toEqual(["a"]);
+  });
+
+  it("flushes the live camera on workspace switch and unmount before a pending wheel commit", async () => {
+    localStorage.clear();
+    writeSpaceDoc("w-live-a", savedDoc({ a: rect(10, 10) }));
+    writeSpaceDoc("w-live-b", savedDoc({ b: rect(20, 20) }));
+    const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: propsFor("w-live-a", ["a"], false) });
+    act(() => hook.result.current.centerOn({ x: 400, y: 300 }, false));
+    const live = { ...hook.result.current.cameraRef.current };
+    expect(live.z).toBeCloseTo(1);
+    expect(live.x).not.toBeCloseTo(0);
+    hook.rerender(propsFor("w-live-b", ["b"], false, "g2"));
+    const storedOld = JSON.parse(localStorage.getItem(spaceStorageKey("w-live-a")) ?? "{}") as { camera?: { x: number; y: number; z: number }; cameraSet?: boolean };
+    expect(storedOld.camera).toEqual(live);
+    expect(storedOld.cameraSet).toBe(true);
+
+    act(() => hook.result.current.centerOn({ x: 500, y: 450 }, false));
+    const liveB = { ...hook.result.current.cameraRef.current };
+    hook.unmount();
+    const storedB = JSON.parse(localStorage.getItem(spaceStorageKey("w-live-b")) ?? "{}") as { camera?: { x: number; y: number; z: number } };
+    expect(storedB.camera).toEqual(liveB);
+  });
+
+  it("commits the live camera when a window drag interrupts an animated flight", async () => {
+    localStorage.clear();
+    writeSpaceDoc("w-interrupt", { ...savedDoc({ a: rect(10, 10), b: rect(1200, 10) }), animation: true, camera: { x: 0, y: 0, z: 1 }, cameraSet: true });
+    const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: propsFor("w-interrupt", ["a", "b"], false) });
+    const flightCamera = { x: -180, y: -96, z: 0.625 };
+    hook.result.current.cameraRef.current = flightCamera;
+    act(() => hook.result.current.startDrag("a", pointer(200, 200)));
+    act(() => hook.result.current.cancelDrag("a", pointer(200, 200)));
+    expect(hook.result.current.camera).toEqual(flightCamera);
+    await wait(200);
+    const stored = JSON.parse(localStorage.getItem(spaceStorageKey("w-interrupt")) ?? "{}") as { camera?: { x: number; y: number; z: number } };
+    expect(stored.camera).toEqual(flightCamera);
+  });
+});

@@ -148,6 +148,7 @@ export function useSpaceCamera({ mode, camera, onCameraCommit, animationOn, view
   }, [requestFrame]);
 
   const cancelFlight = useCallback(() => {
+    clearCommitTimer();
     flightRef.current = null;
   }, []);
 
@@ -162,12 +163,12 @@ export function useSpaceCamera({ mode, camera, onCameraCommit, animationOn, view
   }, []);
 
   const zoomAtPointer = useCallback((clientX: number, clientY: number, deltaY: number, deltaMode: number, box: SpaceViewportBox) => {
-    flightRef.current = null;
+    cancelFlight();
     const factor = wheelZoomFactor(deltaY, deltaMode, box.height);
     const targetZoom = clampZoom(cameraRef.current.z * factor);
     const screen = { x: clientX - box.left, y: clientY - box.top };
     setLiveCamera(zoomAtScreen(cameraRef.current, screen, targetZoom), { commitLater: 140 });
-  }, [setLiveCamera]);
+  }, [cancelFlight, setLiveCamera]);
 
   useEffect(() => {
     if (sameCamera(camera, cameraRef.current)) return;
