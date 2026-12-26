@@ -345,6 +345,26 @@ describe("remembered terminal view per group", () => {
     expect(screen.queryByText("Focused")).not.toBeInTheDocument();
   });
 
+  it("focuses a terminal from another group on its own group when Focus is clicked in Free mode", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("create_terminal", expect.anything()));
+    await addTerminal(user, 2);
+    const targetId = document.querySelector<HTMLElement>("[data-testid='mock-terminal']")!.dataset.sessionId!;
+    await groupAction(user, "New group");
+    await addTerminal(user, 3);
+    fireEvent.click([...document.querySelectorAll<HTMLButtonElement>(".floating-terminal-mode-toggle button")].find((button) => button.textContent?.trim() === "Free")!);
+    await waitFor(() => expect(document.querySelectorAll(".space-window")).toHaveLength(3));
+    const targetWindow = document.querySelector<HTMLElement>(`.space-window[data-space-terminal-id="${targetId}"]`)!;
+    await user.click(within(targetWindow).getByRole("button", { name: /^Focus / }));
+    await waitFor(() => expect(document.querySelector(".terminal-layout-scrollport.is-space")).toBeNull());
+    expect(selectorName()).toBe("Terminal 1");
+    expect(screen.getByText("Focused")).toBeInTheDocument();
+    const visible = [...document.querySelectorAll<HTMLElement>(".terminal-pane-frame")].filter((pane) => pane.style.display !== "none");
+    expect(visible).toHaveLength(1);
+    expect(within(visible[0]).getByTestId("mock-terminal").dataset.sessionId).toBe(targetId);
+  });
+
   it("remembers a group's focused terminal and restores it when coming back", async () => {
     const user = userEvent.setup();
     render(<App />);
