@@ -9,7 +9,7 @@ import { registerUrlLinks } from "./terminalLinks";
 import { openTerminalOutput, type TerminalOutputAttachment } from "./terminalOutput";
 import { DEFAULT_TERMINAL_SCROLLBACK, normalizeTerminalScrollback } from "./terminalScrollback";
 import { webglRenderers, type TerminalRendererHandle } from "./terminalRenderer";
-import { clearTerminalPreview, PREVIEW_PUBLISH_INTERVAL_MS, publishTerminalLines, terminalTailLines, type PreviewBuffer } from "./space/spacePreviewStore";
+import { clearTerminalPreview, PREVIEW_OFFSCREEN_INTERVAL_MS, previewPublishInterval, publishTerminalLines, terminalTailLines, type PreviewBuffer } from "./space/spacePreviewStore";
 import "@xterm/xterm/css/xterm.css";
 
 type ShellKind = "powershell" | "bash" | "zsh";
@@ -193,10 +193,17 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
         return;
       }
       if (previewTimer !== null) return;
+      const host = hostRef.current;
+      let interval = PREVIEW_OFFSCREEN_INTERVAL_MS;
+      if (host) {
+        const rect = host.getBoundingClientRect();
+        const onScreen = rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.left < window.innerWidth && rect.bottom > 0 && rect.top < window.innerHeight;
+        interval = previewPublishInterval(onScreen);
+      }
       previewTimer = window.setTimeout(() => {
         previewTimer = null;
         publishPreviewNow();
-      }, PREVIEW_PUBLISH_INTERVAL_MS);
+      }, interval);
     };
     previewFlushRef.current = () => schedulePreview(true);
     const writeParsedEvent = (terminal as unknown as { onWriteParsed?: (listener: () => void) => { dispose(): void } }).onWriteParsed;
@@ -348,25 +355,38 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
     let webglRequested = false;
     let legacyRenderer: TerminalRendererHandle | null = null;
     let managedSlot = false;
+    let managedReady = false;
+    let managedFrameId: number | null = null;
+    const releaseLegacy = () => {
+      legacyRenderer?.dispose();
+      legacyRenderer = null;
+      webglRequested = false;
+    };
+    const releaseManaged = () => {
+      if (!managedSlot) return;
+      managedSlot = false;
+      webglRenderers.release(sessionId);
+    };
+    const requestManaged = () => {
+      if (managedSlot || disposed || detailRef.current !== "near") return;
+      managedSlot = true;
+      webglRenderers.request(sessionId, terminal, 0);
+    };
     const syncRenderer = () => {
       if (disposed) return;
-      const releaseLegacy = () => {
-        legacyRenderer?.dispose();
-        legacyRenderer = null;
-        webglRequested = false;
-      };
-      const releaseManaged = () => {
-        if (!managedSlot) return;
-        managedSlot = false;
-        webglRenderers.release(sessionId);
-      };
+      if (managedFrameId !== null) {
+        cancelAnimationFrame(managedFrameId);
+        managedFrameId = null;
+      }
       if (!gpuRenderingWanted) {
         releaseLegacy();
         releaseManaged();
+        managedReady = false;
         return;
       }
       if (detailRef.current === undefined) {
         releaseManaged();
+        managedReady = false;
         if (webglRequested) return;
         webglRequested = true;
         legacyRenderer = webglRenderers.attach(terminal);
@@ -374,10 +394,17 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       }
       releaseLegacy();
       if (detailRef.current === "near") {
-        if (!managedSlot) {
-          managedSlot = true;
-          webglRenderers.request(sessionId, terminal, 0);
+        if (managedSlot) return;
+        if (managedReady) {
+          requestManaged();
+          return;
         }
+        managedFrameId = requestAnimationFrame(() => {
+          managedFrameId = null;
+          if (disposed) return;
+          managedReady = true;
+          requestManaged();
+        });
       } else {
         releaseManaged();
       }
@@ -408,6 +435,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       if (previewTimer !== null) window.clearTimeout(previewTimer);
       writeParsedListener?.dispose();
       writeParsedListener = null;
+      if (managedFrameId !== null) cancelAnimationFrame(managedFrameId);
       previewFlushRef.current = () => {};
       rendererSyncRef.current = () => {};
       clearTerminalPreview(sessionId);
@@ -415,13 +443,13 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       outputAttachment?.dispose();
       hostRef.current?.removeEventListener("focusin", handleFocus);
       hostRef.current?.removeEventListener("contextmenu", handleContextMenu);
-      legacyRenderer?.dispose();
-      legacyRenderer = null;
-      if (managedSlot) {
-        managedSlot = false;
-        webglRenderers.release(sessionId);
-      }
-      terminal.dispose();
+      releaseLegacy();
+      releaseManaged();
+      // xterm's Viewport schedules a syncScrollArea macrotask in its constructor. Disposing before
+      // that timeout runs leaves it reading a disposed RenderService; let the scheduled task finish first.
+      window.setTimeout(() => {
+        try { terminal.dispose(); } catch { /* already detached */ }
+      }, 0);
       terminalRef.current = null;
       fitRef.current = null;
     };

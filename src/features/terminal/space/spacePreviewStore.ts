@@ -1,7 +1,12 @@
 import { useSyncExternalStore } from "react";
 
-export const PREVIEW_LINE_LIMIT = 8;
+export const PREVIEW_LINE_LIMIT = 32;
 export const PREVIEW_PUBLISH_INTERVAL_MS = 250;
+export const PREVIEW_OFFSCREEN_INTERVAL_MS = 1000;
+
+export function previewPublishInterval(onScreen: boolean): number {
+  return onScreen ? PREVIEW_PUBLISH_INTERVAL_MS : PREVIEW_OFFSCREEN_INTERVAL_MS;
+}
 
 export type PreviewLine = { translateToString(trimRight?: boolean): string };
 export type PreviewBuffer = { length: number; getLine(index: number): PreviewLine | undefined };
