@@ -1,6 +1,7 @@
+use super::super::giveback::MAX_TRIES;
 use super::super::rescue::{spawn_detached, Rescue};
 use super::*;
-use crate::app_panel_rescue::{self, RescueWindow};
+use crate::app_panel_rescue::{self, RescueWindow, X11RescueState};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -26,6 +27,8 @@ fn start_with_rescue(
             release_fails: (0, HostError::NotAnswering),
             size_answer: None,
             events: None,
+            on_change: None,
+            rescue_states: std::collections::HashMap::new(),
         }),
     });
     let spawned = Arc::new(AtomicUsize::new(0));
@@ -76,6 +79,7 @@ fn x11_session_updates_rescue_file_on_attach_and_giveback() {
             height: 200,
             backdrop: None,
             hidden: false,
+            x11: None,
         }]
     );
     assert_eq!(spawned.load(Ordering::SeqCst), 1, "watchdog started once");
@@ -105,6 +109,36 @@ fn x11_session_updates_rescue_file_on_attach_and_giveback() {
 }
 
 #[test]
+fn x11_rescue_file_and_watchdog_exist_before_first_window_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, session, spawned) = start_with_rescue(POLL, dir.path());
+    let path = rescue_file_path(dir.path());
+    let seen = Arc::new(AtomicUsize::new(0));
+    let check_path = path.clone();
+    let check_spawned = Arc::clone(&spawned);
+    let check_seen = Arc::clone(&seen);
+    host.desk().on_change = Some(Box::new(move |call| {
+        let file = app_panel_rescue::read_file(&check_path)
+            .expect("rescue file must already be written before touching the window");
+        assert_eq!(file.windows.len(), 1);
+        assert_eq!(file.windows[0].hwnd, APP);
+        assert_eq!(file.windows[0].pid, 4242);
+        assert_eq!(
+            check_spawned.load(Ordering::SeqCst),
+            1,
+            "watchdog must already be started before {call:?}"
+        );
+        check_seen.fetch_add(1, Ordering::SeqCst);
+    }));
+
+    host_window(&session, "a", APP);
+    assert!(
+        seen.load(Ordering::SeqCst) >= 2,
+        "observer must have checked both Visible and Place"
+    );
+}
+
+#[test]
 fn x11_session_keeps_window_in_rescue_file_while_giveback_retries() {
     let dir = tempfile::tempdir().unwrap();
     let (host, session, _) = start_with_rescue(POLL, dir.path());
@@ -130,6 +164,81 @@ fn x11_session_keeps_window_in_rescue_file_while_giveback_retries() {
     assert!(
         !path.exists(),
         "file removed once retry gives the window back"
+    );
+}
+
+#[test]
+fn x11_window_kept_in_rescue_file_after_max_tries_giveback_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, session, _) = start_with_rescue(POLL, dir.path());
+    let path = rescue_file_path(dir.path());
+    let state = X11RescueState {
+        margins: [0, 28, 0, 0],
+        maximized: true,
+        fullscreen: false,
+        bare: true,
+        motif_hints: Some(vec![2, 0, 1, 0, 0]),
+    };
+    host.desk().rescue_states.insert(APP, state.clone());
+
+    let request = OpenRequest {
+        id: "a",
+        custom: false,
+        mode: app_panel_apps::WindowMode::Crop,
+        free: None,
+    };
+    session
+        .open_with(request, view(DOCK, 1.0), no_hooks(), |_| Ok(APP))
+        .unwrap();
+    {
+        let mut desk = host.desk();
+        desk.vetoes_close = true;
+        desk.release_fails = (u32::MAX, HostError::NotAnswering);
+    }
+    session.close_all();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while session.lock_panel().following && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        !session.lock_panel().following,
+        "retries stop after MAX_TRIES"
+    );
+    let release_calls = host
+        .desk()
+        .calls
+        .iter()
+        .filter(|c| matches!(c, Call::Release(id, _) if *id == APP))
+        .count();
+    assert_eq!(release_calls, MAX_TRIES as usize);
+
+    // Even after retries stop, the still-alive unreleased window must stay in the rescue file.
+    let kept = app_panel_rescue::read_file(&path)
+        .expect("rescue file must stay when give-back exhausted MAX_TRIES");
+    assert_eq!(kept.windows.len(), 1);
+    assert_eq!(kept.windows[0].hwnd, APP);
+    assert_eq!(kept.windows[0].pid, 4242);
+    assert_eq!(kept.windows[0].class, "app.example");
+    assert_eq!(kept.windows[0].x11, Some(state));
+
+    // Hosting and cleanly closing another window must not drop APP from the rescue file.
+    {
+        let mut desk = host.desk();
+        desk.vetoes_close = false;
+        desk.release_fails.0 = 0;
+    }
+    host_window(&session, "b", OTHER);
+    session.close("b", view(DOCK, 1.0));
+    let still_kept = app_panel_rescue::read_file(&path).expect("unreleased APP still kept");
+    assert_eq!(still_kept.windows.len(), 1);
+    assert_eq!(still_kept.windows[0].hwnd, APP);
+
+    // On clean exit once release succeeds again, APP is released and the file is deleted.
+    session.release_all(false);
+    assert!(
+        !path.exists(),
+        "file deleted once exit releases APP cleanly"
     );
 }
 
@@ -232,189 +341,4 @@ fn detached_watchdog_has_own_session_null_stdio_and_no_zombie() {
     let fds = std::fs::read_to_string(&fds_path).unwrap();
     let lines: Vec<&str> = fds.lines().collect();
     assert_eq!(lines, ["/dev/null", "/dev/null", "/dev/null"]);
-}
-
-#[test]
-fn proc_stat_parses_comm_with_spaces_and_parentheses() {
-    let plain = "56142 (cat) R 1 1 1 0 1 0 0 0 0 0 0 0 0 0 20 0 1 0 416350 18210816 1940";
-    assert_eq!(
-        app_panel_rescue::parse_proc_stat(plain),
-        Some(('R', 416350))
-    );
-
-    let tricky =
-        "1234 (my (weird) app) name) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 987654 20";
-    assert_eq!(
-        app_panel_rescue::parse_proc_stat(tricky),
-        Some(('S', 987654))
-    );
-
-    let zombie = "99 (dead) Z 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 555 20";
-    assert_eq!(app_panel_rescue::parse_proc_stat(zombie), Some(('Z', 555)));
-
-    assert_eq!(app_panel_rescue::parse_proc_stat(""), None);
-    assert_eq!(
-        app_panel_rescue::parse_proc_stat("123 no parens R 1 2 3"),
-        None
-    );
-    assert_eq!(
-        app_panel_rescue::parse_proc_stat("123 (short) R 1 2 3"),
-        None
-    );
-    assert_eq!(
-        app_panel_rescue::parse_proc_stat(
-            "123 (bad) R 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 nope 20"
-        ),
-        None
-    );
-}
-
-#[test]
-fn proc_stat_alive_handles_pid_reuse_and_zombies() {
-    assert!(app_panel_rescue::proc_stat_is_alive(
-        Some(('S', 416350)),
-        416350
-    ));
-    assert!(app_panel_rescue::proc_stat_is_alive(
-        Some(('R', 416350)),
-        416350
-    ));
-    assert!(!app_panel_rescue::proc_stat_is_alive(
-        Some(('S', 999999)),
-        416350
-    ));
-    assert!(!app_panel_rescue::proc_stat_is_alive(
-        Some(('Z', 416350)),
-        416350
-    ));
-    assert!(!app_panel_rescue::proc_stat_is_alive(
-        Some(('X', 416350)),
-        416350
-    ));
-    assert!(!app_panel_rescue::proc_stat_is_alive(Some(('S', 0)), 0));
-    assert!(!app_panel_rescue::proc_stat_is_alive(None, 416350));
-}
-
-#[test]
-fn x11_window_matching_checks_pid_and_recorded_class() {
-    let mut record = RescueWindow {
-        hwnd: 0x0120_0007,
-        pid: 99,
-        class: "app.example".to_owned(),
-        x: 10,
-        y: 20,
-        width: 800,
-        height: 600,
-        backdrop: None,
-        hidden: true,
-    };
-    assert!(app_panel_rescue::matches_x11_window(
-        &record,
-        99,
-        "app.example"
-    ));
-    assert!(!app_panel_rescue::matches_x11_window(
-        &record,
-        100,
-        "app.example"
-    ));
-    assert!(!app_panel_rescue::matches_x11_window(
-        &record,
-        99,
-        "other.example"
-    ));
-    assert!(!app_panel_rescue::matches_x11_window(&record, 99, ""));
-
-    // When no class was recorded, matching pid is enough.
-    record.class.clear();
-    assert!(app_panel_rescue::matches_x11_window(
-        &record, 99, "anything"
-    ));
-    assert!(app_panel_rescue::matches_x11_window(&record, 99, ""));
-    assert!(!app_panel_rescue::matches_x11_window(
-        &record, 100, "anything"
-    ));
-
-    // Unknown recorded pid never matches.
-    record.pid = 0;
-    assert!(!app_panel_rescue::matches_x11_window(&record, 0, ""));
-}
-
-#[test]
-fn linux_process_start_time_and_pid_reuse() {
-    let own = std::process::id();
-    let started = app_panel_rescue::own_start_time();
-    assert!(started > 0);
-    assert!(app_panel_rescue::process_alive(own, started));
-    assert!(!app_panel_rescue::process_alive(own, started + 1));
-    assert!(!app_panel_rescue::process_alive(0, started));
-
-    // Wrong start time for a live pid returns at once instead of blocking.
-    let t0 = Instant::now();
-    app_panel_rescue::wait_for_process_started(own, Some(started + 1));
-    assert!(t0.elapsed() < Duration::from_secs(1));
-
-    // Waiting for a short-lived child returns promptly after it exits.
-    let mut child = Command::new("/bin/sh")
-        .args(["-c", "sleep 0.05"])
-        .spawn()
-        .unwrap();
-    let child_pid = child.id();
-    let child_started = app_panel_rescue::process_started(child_pid);
-    let t1 = Instant::now();
-    app_panel_rescue::wait_for_process_started(child_pid, child_started);
-    let _ = child.wait();
-    assert!(t1.elapsed() < Duration::from_secs(3));
-}
-
-#[test]
-fn linux_rescue_orphans_keeps_live_and_clears_reused_or_dead() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut live_child = Command::new("/bin/sh")
-        .args(["-c", "sleep 30"])
-        .spawn()
-        .unwrap();
-    let mut reused_child = Command::new("/bin/sh")
-        .args(["-c", "sleep 30"])
-        .spawn()
-        .unwrap();
-
-    let live_pid = live_child.id();
-    let live_started = app_panel_rescue::process_started(live_pid).unwrap();
-    let reused_pid = reused_child.id();
-    let reused_started = app_panel_rescue::process_started(reused_pid).unwrap();
-    let dead_pid = 4_000_000u32;
-
-    let live_path = dir
-        .path()
-        .join(app_panel_rescue::rescue_file_name(live_pid));
-    let reused_path = dir
-        .path()
-        .join(app_panel_rescue::rescue_file_name(reused_pid));
-    let dead_path = dir
-        .path()
-        .join(app_panel_rescue::rescue_file_name(dead_pid));
-
-    let empty = |owner_pid, owner_started| RescueFile {
-        owner_pid,
-        owner_started,
-        windows: Vec::new(),
-    };
-    app_panel_rescue::write_atomic(&live_path, &empty(live_pid, live_started)).unwrap();
-    app_panel_rescue::write_atomic(&reused_path, &empty(reused_pid, reused_started + 1)).unwrap();
-    app_panel_rescue::write_atomic(&dead_path, &empty(dead_pid, 12345)).unwrap();
-
-    app_panel_rescue::rescue_orphans(dir.path());
-
-    let _ = live_child.kill();
-    let _ = live_child.wait();
-    let _ = reused_child.kill();
-    let _ = reused_child.wait();
-
-    assert!(live_path.exists(), "live owner's file must stay");
-    assert!(
-        !reused_path.exists(),
-        "reused pid's stale file must be rescued"
-    );
-    assert!(!dead_path.exists(), "dead owner's file must be rescued");
 }

@@ -176,6 +176,8 @@ impl Session {
             plan.place = None;
         }
 
+        // Write the rescue file and start the watchdog before touching any window on screen.
+        self.sync_rescue(i, d, &windows);
         self.carry_out(i, d, &plan, &wanted, &space, &Look { outer, band });
         let on_box = d.applied.visible && !wanted.fullscreen && !wanted.app_minimized;
         if on_box && profile.follow == Follow::Poll {

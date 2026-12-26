@@ -486,4 +486,8 @@ impl LinuxHost for X11Host {
             ZAction::AppAboveMain { .. } => link.stack(id, main, true),
         })
     }
+
+    fn rescue_state(&self, window: WindowId) -> Option<crate::app_panel_rescue::X11RescueState> {
+        self.attached_rescue_state(window)
+    }
 }
