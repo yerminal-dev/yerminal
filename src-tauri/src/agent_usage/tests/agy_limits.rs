@@ -347,7 +347,7 @@ fn only_agy_capture_flags_with_valid_folder_are_accepted() {
     assert_eq!(parse_capture_args(&args(&["yerminal"])), None);
     assert_eq!(parse_capture_args(&args(&["yerminal", "x", CAPTURE_FLAG])), None);
 
-    let win_dir = r"C:\Users\O'Brien & Co (1)\100% Üğ\agent-usage";
+    let win_dir = r"C:\Users\O'Brien & Co (1)\100% éñ\agent-usage";
     let encoded = encode_capture_dir(win_dir).unwrap();
     assert!(encoded.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')));
     assert_eq!(

@@ -238,15 +238,15 @@ fn agy_settings_path_and_quoting_cover_linux_and_windows() {
         ),
         (
             r"C:\Program Files (x86)\O'Brien & Co\yerminal.exe",
-            r"C:\Users\O'Brien & Co (1)\100% Data\Üğ",
+            r"C:\Users\O'Brien & Co (1)\100% Data\éñ",
             r"cd /d C:\Program Files ^(x86^)\O'Brien ^& Co && .\yerminal.exe --agy-usage-capture-b64 ",
-            r"C:\Users\O'Brien & Co (1)\100% Data\Üğ",
+            r"C:\Users\O'Brien & Co (1)\100% Data\éñ",
         ),
         (
-            r"\\?\C:\Users\Üğ Şı\yerminal.exe",
-            r"\\?\C:\Users\Üğ Şı\AppData\agent-usage",
-            r"cd /d C:\Users\Üğ Şı && .\yerminal.exe --agy-usage-capture-b64 ",
-            r"C:\Users\Üğ Şı\AppData\agent-usage",
+            r"\\?\C:\Users\José 日本\yerminal.exe",
+            r"\\?\C:\Users\José 日本\AppData\agent-usage",
+            r"cd /d C:\Users\José 日本 && .\yerminal.exe --agy-usage-capture-b64 ",
+            r"C:\Users\José 日本\AppData\agent-usage",
         ),
         (
             r"C:\Users\O'Brien\yerminal.exe",
