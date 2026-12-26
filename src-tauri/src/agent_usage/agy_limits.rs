@@ -79,20 +79,33 @@ impl AgyLimitsFile {
         })
     }
 
-    fn selected_limits(&self) -> Option<AgyLimits> {
+    fn selected_limits(&self, now_ms: i64) -> Option<AgyLimits> {
+        let now_secs = now_ms.div_euclid(1000);
         let best = self
             .families
             .iter()
             .filter(|(_, limits)| limits.five_hour.is_some() || limits.seven_day.is_some())
             .max_by(|(fam_a, a), (fam_b, b)| {
-                a.written_at
-                    .cmp(&b.written_at)
+                has_live_window(**a, now_ms)
+                    .cmp(&has_live_window(**b, now_ms))
+                    .then_with(|| (a.written_at <= now_secs).cmp(&(b.written_at <= now_secs)))
+                    .then_with(|| a.written_at.cmp(&b.written_at))
                     .then_with(|| (fam_a.as_str() == "gemini").cmp(&(fam_b.as_str() == "gemini")))
                     .then_with(|| fam_b.cmp(fam_a))
             })
             .map(|(_, limits)| *limits);
         best.or_else(|| self.legacy_limits())
     }
+}
+
+fn has_live_window(limits: AgyLimits, now_ms: i64) -> bool {
+    let observed_at_ms = limits.written_at.saturating_mul(1000);
+    let is_live = |window: Option<AgyWindow>, window_minutes| {
+        window.is_some_and(|AgyWindow { used_percentage: used_percent, resets_at }| {
+            !remaining_window_at(CodexRateWindow { used_percent, window_minutes, resets_at }, observed_at_ms, now_ms).ended
+        })
+    };
+    is_live(limits.five_hour, FIVE_HOUR_MINUTES) || is_live(limits.seven_day, WEEK_MINUTES)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -363,7 +376,7 @@ pub fn run_capture(dir: &Path) {
 
 /// The stored limits as the report shows them; a finished window has no percentage.
 pub(super) fn stored_limits(path: &Path, now_ms: i64) -> Option<LimitSnapshot> {
-    let limits = read_limits_file(path)?.selected_limits()?;
+    let limits = read_limits_file(path)?.selected_limits(now_ms)?;
     let observed_at_ms = limits.written_at.saturating_mul(1000);
     let report = |window: Option<AgyWindow>, window_minutes| -> Option<LimitWindow> {
         let AgyWindow { used_percentage: used_percent, resets_at } = window?;

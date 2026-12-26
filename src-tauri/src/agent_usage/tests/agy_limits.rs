@@ -293,6 +293,52 @@ fn concurrent_model_families_do_not_clobber_or_mix_and_pick_most_recent_family()
 }
 
 #[test]
+fn ended_or_future_stamped_family_does_not_hide_a_family_with_live_limits() {
+    let dir = folder();
+    let path = dir.path().join(LIMITS_FILE);
+
+    // Claude was updated more recently (NOW + 10) but its only window ends at NOW + 1_000,
+    // while Gemini (NOW) still has a live weekly window until NOW + 86_400.
+    let gemini = input(
+        &[bucket("gemini-5h", 0.9, NOW + 500), bucket("gemini-weekly", 0.85, NOW + 86_400)],
+        Some("gemini-4-neon"),
+    );
+    let claude = input(&[bucket("claude-5h", 0.4, NOW + 1_000)], Some("claude-sonnet"));
+    capture(dir.path(), gemini.as_bytes(), NOW).unwrap();
+    capture(dir.path(), claude.as_bytes(), NOW + 10).unwrap();
+
+    // While both are live, the more recently written family (claude) wins.
+    let both_live = stored_limits(&path, (NOW + 20) * 1000).unwrap();
+    assert_eq!(both_live.primary.unwrap().remaining_percent, Some(40.0));
+    assert!(both_live.secondary.is_none());
+
+    // After claude's only window ends at NOW + 1_000, gemini still has a live weekly window and wins.
+    let claude_ended = stored_limits(&path, (NOW + 1_500) * 1000).unwrap();
+    assert!(claude_ended.primary.unwrap().ended);
+    assert_eq!(claude_ended.secondary.unwrap().remaining_percent, Some(85.0));
+
+    // A family stamped in the future (e.g. system clock moved back) must not beat a live non-future family.
+    let future_file = serde_json::json!({
+        "families": {
+            "claude": {
+                "five_hour": { "used_percentage": 75.0, "resets_at": NOW + 86_400 },
+                "seven_day": null,
+                "written_at": NOW + 7_200,
+            },
+            "gemini": {
+                "five_hour": { "used_percentage": 20.0, "resets_at": NOW + 3_600 },
+                "seven_day": null,
+                "written_at": NOW - 30,
+            }
+        }
+    });
+    fs::write(&path, serde_json::to_vec(&future_file).unwrap()).unwrap();
+    let chosen = stored_limits(&path, NOW * 1000).unwrap();
+    assert_eq!(chosen.primary.unwrap().remaining_percent, Some(80.0));
+    assert_eq!(chosen.observed_at_ms, (NOW - 30) * 1000);
+}
+
+#[test]
 fn legacy_single_slot_file_is_read_and_null_reset_window_expires_after_window_length() {
     let dir = folder();
     let path = dir.path().join(LIMITS_FILE);
