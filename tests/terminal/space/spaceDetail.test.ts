@@ -45,7 +45,8 @@ describe("space detail LOD", () => {
     expect(farTierFor(300, 120)).toBe(6);
     expect(farTierFor(160, 75)).toBe(5);
     expect(farTierFor(100, 62)).toBe(2);
-    expect(farTierFor(100, 40)).toBe(1);
+    expect(farTierFor(77, 48)).toBe(2);
+    expect(farTierFor(100, 36)).toBe(1);
     expect(farTierFor(10, 10)).toBe(0);
     expect(farLineCount(7)).toBe(8);
     expect(farLineCount(5)).toBe(3);
