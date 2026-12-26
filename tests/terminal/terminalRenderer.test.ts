@@ -112,3 +112,59 @@ describe("terminal WebGL renderer pool", () => {
     expect(webgl.addons).toHaveLength(8);
   });
 });
+
+describe("terminal WebGL renderer pool: managed Space slots", () => {
+  beforeEach(() => {
+    webgl.addons.length = 0;
+    webgl.constructError = undefined;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("only gives slots to requested keys, releases them and promotes waiting keys", () => {
+    const pool = createWebglRendererPool({ limit: 1, supported });
+    const first = fakeTerminal();
+    const second = fakeTerminal();
+    pool.request("first", first);
+    pool.request("second", second);
+    expect(pool.activeCount).toBe(1);
+    expect(first.loadAddon).toHaveBeenCalledTimes(1);
+    expect(second.loadAddon).not.toHaveBeenCalled();
+    pool.release("first");
+    expect(pool.activeCount).toBe(1);
+    expect(second.loadAddon).toHaveBeenCalledTimes(1);
+    expect(pool.managedKeys).toEqual(["second"]);
+    pool.release("second");
+    expect(pool.activeCount).toBe(0);
+  });
+
+  it("gives a better priority key a slot before an equal-priority wait without thrashing", () => {
+    const pool = createWebglRendererPool({ limit: 1, supported });
+    const ordinary = fakeTerminal();
+    const urgent = fakeTerminal();
+    pool.request("ordinary", ordinary, 5);
+    pool.request("urgent", urgent, 0);
+    expect(pool.activeCount).toBe(1);
+    expect(webgl.addons[0].dispose).toHaveBeenCalledTimes(1);
+    expect(urgent.loadAddon).toHaveBeenCalledTimes(1);
+    pool.request("urgent", urgent, 0);
+    expect(pool.activeCount).toBe(1);
+  });
+
+  it("does not retry a managed addon that lost its context until the key is released", () => {
+    const pool = createWebglRendererPool({ limit: 1, supported });
+    const terminal = fakeTerminal();
+    pool.request("lost", terminal);
+    webgl.addons[0].loseContext();
+    expect(pool.activeCount).toBe(0);
+    pool.request("lost", terminal);
+    expect(webgl.addons).toHaveLength(1);
+    expect(pool.activeCount).toBe(0);
+    pool.release("lost");
+    pool.request("lost", terminal);
+    expect(webgl.addons).toHaveLength(2);
+    expect(pool.activeCount).toBe(1);
+  });
+});

@@ -9,10 +9,25 @@ import { registerUrlLinks } from "./terminalLinks";
 import { openTerminalOutput, type TerminalOutputAttachment } from "./terminalOutput";
 import { DEFAULT_TERMINAL_SCROLLBACK, normalizeTerminalScrollback } from "./terminalScrollback";
 import { webglRenderers, type TerminalRendererHandle } from "./terminalRenderer";
+import { clearTerminalPreview, PREVIEW_PUBLISH_INTERVAL_MS, publishTerminalLines, terminalTailLines, type PreviewBuffer } from "./space/spacePreviewStore";
 import "@xterm/xterm/css/xterm.css";
 
 type ShellKind = "powershell" | "bash" | "zsh";
-type TerminalPaneProps = { sessionId: string; shell: ShellKind; profileId?: string; workingDirectory: string | null; active: boolean; visible: boolean; onLinkHint?: (message: string) => void; onFocus: (sessionId: string) => void; onExit: (sessionId: string, options?: TerminalExitOptions) => void; startCommand?: string; focusOnStart?: boolean };
+type TerminalPaneProps = {
+  sessionId: string;
+  shell: ShellKind;
+  profileId?: string;
+  workingDirectory: string | null;
+  active: boolean;
+  visible: boolean;
+  detail?: "near" | "mid" | "far";
+  interactive?: boolean;
+  onLinkHint?: (message: string) => void;
+  onFocus: (sessionId: string) => void;
+  onExit: (sessionId: string, options?: TerminalExitOptions) => void;
+  startCommand?: string;
+  focusOnStart?: boolean;
+};
 // Run commands already written in this app run. A pane that mounts again for the same session must not run them twice.
 const startCommandSent = new Set<string>();
 /** startFailed: the shell could not start at all (not a process that ran and ended). */
@@ -31,7 +46,7 @@ let lastVisibleSize: { cols: number; rows: number } | null = null;
 
 export type TerminalExitOptions = { startFailed?: boolean };
 
-export function TerminalPane({ sessionId, shell, profileId, workingDirectory, active, visible, onLinkHint, onFocus, onExit, startCommand, focusOnStart }: TerminalPaneProps) {
+export function TerminalPane({ sessionId, shell, profileId, workingDirectory, active, visible, detail, interactive = true, onLinkHint, onFocus, onExit, startCommand, focusOnStart }: TerminalPaneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -40,12 +55,19 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
   // "Focus after opening" off: the first focus this pane would take on open is skipped; later activations focus as usual.
   const suppressFocusRef = useRef(focusOnStart === false);
   const visibleRef = useRef(visible);
+  const detailRef = useRef(detail);
+  const interactiveRef = useRef(interactive);
+  const previousEffectRef = useRef<{ visible: boolean; active: boolean; detail: typeof detail; interactive: boolean } | null>(null);
+  const rendererSyncRef = useRef<() => void>(() => {});
+  const previewFlushRef = useRef<() => void>(() => {});
   const onLinkHintRef = useRef(onLinkHint);
   const onFocusRef = useRef(onFocus);
   const onExitRef = useRef(onExit);
   const linkHintShownRef = useRef(false);
   activeRef.current = active;
   visibleRef.current = visible;
+  detailRef.current = detail;
+  interactiveRef.current = interactive;
   onLinkHintRef.current = onLinkHint;
   onFocusRef.current = onFocus;
   onExitRef.current = onExit;
@@ -154,6 +176,33 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
 
     let disposed = false;
     let outputAttachment: TerminalOutputAttachment | undefined;
+    let previewTimer: number | null = null;
+    let writeParsedListener: { dispose(): void } | null = null;
+    const publishPreviewNow = () => {
+      const buffer = (terminal as unknown as { buffer?: { active?: PreviewBuffer } }).buffer?.active;
+      publishTerminalLines(sessionId, terminalTailLines(buffer));
+    };
+    const schedulePreview = (immediate = false) => {
+      if (disposed) return;
+      if (immediate) {
+        if (previewTimer !== null) {
+          window.clearTimeout(previewTimer);
+          previewTimer = null;
+        }
+        publishPreviewNow();
+        return;
+      }
+      if (previewTimer !== null) return;
+      previewTimer = window.setTimeout(() => {
+        previewTimer = null;
+        publishPreviewNow();
+      }, PREVIEW_PUBLISH_INTERVAL_MS);
+    };
+    previewFlushRef.current = () => schedulePreview(true);
+    const writeParsedEvent = (terminal as unknown as { onWriteParsed?: (listener: () => void) => { dispose(): void } }).onWriteParsed;
+    if (typeof writeParsedEvent === "function") {
+      writeParsedListener = writeParsedEvent.call(terminal, () => schedulePreview());
+    }
     let ptyReady = false;
     let resizeInFlight = false;
     let inFlightPtySizeKey: string | null = null;
@@ -273,6 +322,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
         console.warn(`Could not attach terminal output for ${sessionId}:`, error);
       }
       if (disposed) return;
+      schedulePreview(true);
       if (startCommand && !startCommandSent.has(sessionId)) {
         startCommandSent.add(sessionId);
         try {
@@ -294,21 +344,45 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       terminal.writeln(`\r\n[terminal initialization error: ${String(error)}]`);
     });
 
-    // WebGL is requested once per enabled period. A failed or lost addon is not retried until the setting is toggled again.
+    // Tiled panes use the legacy direct attach (first eight); Space panes use managed slots so only near windows hold WebGL.
     let webglRequested = false;
-    let renderer: TerminalRendererHandle | null = null;
+    let legacyRenderer: TerminalRendererHandle | null = null;
+    let managedSlot = false;
     const syncRenderer = () => {
       if (disposed) return;
-      if (!gpuRenderingWanted) {
-        renderer?.dispose();
-        renderer = null;
+      const releaseLegacy = () => {
+        legacyRenderer?.dispose();
+        legacyRenderer = null;
         webglRequested = false;
+      };
+      const releaseManaged = () => {
+        if (!managedSlot) return;
+        managedSlot = false;
+        webglRenderers.release(sessionId);
+      };
+      if (!gpuRenderingWanted) {
+        releaseLegacy();
+        releaseManaged();
         return;
       }
-      if (webglRequested) return;
-      webglRequested = true;
-      renderer = webglRenderers.attach(terminal);
+      if (detailRef.current === undefined) {
+        releaseManaged();
+        if (webglRequested) return;
+        webglRequested = true;
+        legacyRenderer = webglRenderers.attach(terminal);
+        return;
+      }
+      releaseLegacy();
+      if (detailRef.current === "near") {
+        if (!managedSlot) {
+          managedSlot = true;
+          webglRenderers.request(sessionId, terminal, 0);
+        }
+      } else {
+        releaseManaged();
+      }
     };
+    rendererSyncRef.current = syncRenderer;
     syncRenderer();
 
     const resizeObserver = new ResizeObserver(() => {
@@ -331,12 +405,22 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       appearanceObserver.disconnect();
       linkProvider.dispose();
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      if (previewTimer !== null) window.clearTimeout(previewTimer);
+      writeParsedListener?.dispose();
+      writeParsedListener = null;
+      previewFlushRef.current = () => {};
+      rendererSyncRef.current = () => {};
+      clearTerminalPreview(sessionId);
       if (resizeSyncRef.current === fitAndSchedulePtyResize) resizeSyncRef.current = () => {};
       outputAttachment?.dispose();
       hostRef.current?.removeEventListener("focusin", handleFocus);
       hostRef.current?.removeEventListener("contextmenu", handleContextMenu);
-      renderer?.dispose();
-      renderer = null;
+      legacyRenderer?.dispose();
+      legacyRenderer = null;
+      if (managedSlot) {
+        managedSlot = false;
+        webglRenderers.release(sessionId);
+      }
       terminal.dispose();
       terminalRef.current = null;
       fitRef.current = null;
@@ -344,16 +428,32 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
   }, [sessionId, shell, profileId, workingDirectory]);
 
   useEffect(() => {
+    const previous = previousEffectRef.current;
+    previousEffectRef.current = { visible, active, detail, interactive };
+    const blurTerminal = () => {
+      const terminal = terminalRef.current as unknown as { blur?: () => void } | null;
+      if (terminal && typeof terminal.blur === "function") terminal.blur();
+    };
+    if (!interactive || (detail !== undefined && detail !== "near")) blurTerminal();
     if (!visible || !terminalRef.current || !fitRef.current) return;
-    requestAnimationFrame(() => {
-      resizeSyncRef.current(true);
+    if (detail !== undefined && detail !== "near") return;
+    const detailOnlyChange = previous !== null && previous.detail !== undefined && previous.detail !== detail
+      && previous.visible === visible && previous.active === active;
+    const frameId = requestAnimationFrame(() => {
+      if (!detailOnlyChange) resizeSyncRef.current(true);
       const terminal = terminalRef.current;
-      if (terminal && isTauri() && activeRef.current) {
+      if (terminal && isTauri() && activeRef.current && interactiveRef.current && (detailRef.current === undefined || detailRef.current === "near")) {
         if (suppressFocusRef.current) suppressFocusRef.current = false;
         else terminal.focus();
       }
     });
-  }, [active, visible, sessionId]);
+    return () => cancelAnimationFrame(frameId);
+  }, [active, visible, sessionId, detail, interactive]);
+
+  useEffect(() => {
+    rendererSyncRef.current();
+    previewFlushRef.current();
+  }, [detail]);
 
   return (
     <div className="terminal-instance" aria-label={`Terminal ${sessionId}`} hidden={!visible}>
