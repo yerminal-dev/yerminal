@@ -194,6 +194,12 @@ pub trait LinuxHost: Send + Sync {
     fn rescue_state(&self, _window: WindowId) -> Option<crate::app_panel_rescue::X11RescueState> {
         None
     }
+
+    /// True when applying `placement` will remove this window's WM decorations, so the rescue
+    /// file records `bare = true` before the decorations are stripped.
+    fn will_strip_decorations(&self, _window: WindowId, _placement: &Placement) -> bool {
+        false
+    }
 }
 
 /// Converts a rectangle in device pixels to the host's units. Edges are rounded, not sizes, so

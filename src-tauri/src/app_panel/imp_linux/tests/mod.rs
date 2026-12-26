@@ -81,6 +81,8 @@ struct Desk {
     on_change: Option<Box<dyn Fn(&Call) + Send>>,
     /// Extra X11 rescue state reported by `rescue_state`.
     rescue_states: std::collections::HashMap<WindowId, crate::app_panel_rescue::X11RescueState>,
+    /// Windows for which `will_strip_decorations` returns true on `Placement::At`.
+    strip_decorations: Vec<WindowId>,
 }
 
 /// A desktop in memory: windows really move, minimize and close, and every call is recorded.
@@ -220,6 +222,10 @@ impl LinuxHost for FakeHost {
     fn rescue_state(&self, id: WindowId) -> Option<crate::app_panel_rescue::X11RescueState> {
         self.desk().rescue_states.get(&id).cloned()
     }
+
+    fn will_strip_decorations(&self, id: WindowId, placement: &Placement) -> bool {
+        matches!(placement, Placement::At { .. }) && self.desk().strip_decorations.contains(&id)
+    }
 }
 
 const POLL: HostProfile = HostProfile {
@@ -253,6 +259,7 @@ fn start(profile: HostProfile) -> (Arc<FakeHost>, Arc<Session>) {
             events: None,
             on_change: None,
             rescue_states: std::collections::HashMap::new(),
+            strip_decorations: Vec::new(),
         }),
     });
     let session = session_on(host.clone());

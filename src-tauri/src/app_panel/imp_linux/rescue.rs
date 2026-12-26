@@ -19,7 +19,7 @@ pub(super) struct Rescue {
     known: Mutex<HashMap<WindowId, KnownWindow>>,
     /// Windows whose give-back exhausted `MAX_TRIES` without confirming release or `Gone`: retries
     /// stop, but their rescue records stay until re-hosted, cleanly released on exit, or rescued.
-    unreleased: Mutex<Vec<(WindowId, PhysicalRect)>>,
+    pub(super) unreleased: Mutex<Vec<(WindowId, PhysicalRect)>>,
     /// Set when an exit release timed out or failed: keep the rescue file for the watchdog.
     abandoned: AtomicBool,
     /// Spawns the watchdog process; tests replace it so they do not start the test binary.
@@ -127,8 +127,15 @@ impl Session {
     }
 
     /// Writes the rescue file when its contents changed, starts the watchdog once, and deletes
-    /// the file when no hosted, leaving or unreleased windows remain. Called under `DRIVER`.
-    pub(super) fn sync_rescue(&self, i: &Inputs, d: &mut Driver, windows: &[WindowInfo]) {
+    /// the file when no hosted, leaving or unreleased windows remain. `stripping` names a window
+    /// whose WM decorations are about to be removed on this pass. Called under `DRIVER`.
+    pub(super) fn sync_rescue(
+        &self,
+        i: &Inputs,
+        d: &mut Driver,
+        windows: &[WindowInfo],
+        stripping: Option<WindowId>,
+    ) {
         if !self.needs_rescue() {
             return;
         }
@@ -188,7 +195,12 @@ impl Session {
             .entries
             .iter()
             .map(|e| {
-                let info = known.get(&e.hwnd).cloned().unwrap_or_default();
+                let mut info = known.get(&e.hwnd).cloned().unwrap_or_default();
+                if stripping == Some(e.hwnd) {
+                    if let Some(x11) = info.x11.as_mut() {
+                        x11.bare = true;
+                    }
+                }
                 RescueWindow {
                     hwnd: e.hwnd,
                     pid: info.pid,

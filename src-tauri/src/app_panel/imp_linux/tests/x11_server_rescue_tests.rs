@@ -199,7 +199,8 @@ fn a_rescued_x11_window_restores_decorations_and_maximized_state() {
     assert_eq!(watchdog.rescue(record), Ok(true));
     d.until("maximized restored", || d.info(d.app).maximized);
 
-    // 2. WM-decorated window whose title bar was removed: crash rescue restores _MOTIF_WM_HINTS.
+    // 2. WM-decorated window: Session writes bare=true BEFORE place strips _MOTIF_WM_HINTS,
+    // so crashing between place and the second sync still restores the title bar.
     let frame_win = d.conn.generate_id().unwrap();
     d.conn
         .create_window(
@@ -232,37 +233,108 @@ fn a_rescued_x11_window_restores_decorations_and_maximized_state() {
     d.conn.delete_property(d.other, hints_atom).unwrap();
     d.conn.sync().unwrap();
 
-    let other = d.other as WindowId;
-    let saved = d.host.attach(other, d.main as WindowId).unwrap();
-    // Clip cuts away the 30 px WM title bar so X11Host switches decorations off (`bare = true`).
-    let placement = Placement::At {
-        window: rect(450, 50, 420, 530),
-        clip: rect(0, 30, 420, 500),
-    };
-    d.host.place(other, &placement).unwrap();
-    assert_eq!(motif_hints(&d, d.other), Some(vec![2, 0, 0, 0, 0]));
-    let x11_state = d.host.rescue_state(other).expect("attached x11 state");
-    assert!(x11_state.bare);
-    assert_eq!(x11_state.margins, [0, 30, 0, 0]);
-    assert_eq!(x11_state.motif_hints, None);
+    // Wrapper that snapshots the rescue file right before `place` strips decorations, then lets
+    // `X11Host::place` strip `_MOTIF_WM_HINTS` on the real X server.
+    struct PrePlaceProbe {
+        inner: Arc<X11Host>,
+        rescue_path: PathBuf,
+        pre_place_record: Mutex<Option<RescueWindow>>,
+    }
+    impl LinuxHost for PrePlaceProbe {
+        fn profile(&self) -> HostProfile {
+            self.inner.profile()
+        }
+        fn list(&self) -> Result<Vec<WindowInfo>, HostError> {
+            self.inner.list()
+        }
+        fn attach(&self, w: WindowId, m: WindowId) -> Result<PhysicalRect, HostError> {
+            self.inner.attach(w, m)
+        }
+        fn place(&self, w: WindowId, p: &Placement) -> Result<PhysicalRect, HostError> {
+            if let Some(file) = app_panel_rescue::read_file(&self.rescue_path) {
+                if let Some(rec) = file.windows.into_iter().find(|r| r.hwnd == w) {
+                    *self.pre_place_record.lock().unwrap() = Some(rec);
+                }
+            }
+            self.inner.place(w, p)
+        }
+        fn visible(&self, w: WindowId, v: bool) -> Result<(), HostError> {
+            self.inner.visible(w, v)
+        }
+        fn capture(&self, w: WindowId) -> Result<Frame, HostError> {
+            self.inner.capture(w)
+        }
+        fn close(&self, w: WindowId) -> Result<(), HostError> {
+            self.inner.close(w)
+        }
+        fn release(&self, w: WindowId, s: PhysicalRect) -> Result<(), HostError> {
+            self.inner.release(w, s)
+        }
+        fn active(&self) -> Result<Option<WindowId>, HostError> {
+            self.inner.active()
+        }
+        fn rescue_state(&self, w: WindowId) -> Option<crate::app_panel_rescue::X11RescueState> {
+            self.inner.rescue_state(w)
+        }
+        fn will_strip_decorations(&self, w: WindowId, p: &Placement) -> bool {
+            self.inner.will_strip_decorations(w, p)
+        }
+    }
 
-    let decorated_record = RescueWindow {
-        hwnd: other,
-        pid: std::process::id(),
-        class: "other.example".to_owned(),
-        x: saved.x,
-        y: saved.y,
-        width: saved.width,
-        height: saved.height,
-        backdrop: None,
-        hidden: false,
-        x11: Some(x11_state),
+    let other = d.other as WindowId;
+    let dir2 = tempfile::tempdir().unwrap();
+    let path2 = dir2
+        .path()
+        .join(app_panel_rescue::rescue_file_name(std::process::id()));
+    let probe = Arc::new(PrePlaceProbe {
+        inner: d.host.clone(),
+        rescue_path: path2,
+        pre_place_record: Mutex::new(None),
+    });
+    let mut session2 = Session::new(
+        probe.clone(),
+        Box::leak(Box::new(Mutex::new(Panel::new()))),
+        Box::leak(Box::new(Mutex::new(Driver::new()))),
+    );
+    session2.rescue = Rescue::with_spawner(|_| true);
+    session2.remember_rescue_dir(dir2.path().to_path_buf());
+    let session2 = Arc::new(session2);
+    session2.lock_panel().following = true;
+
+    let other_req = OpenRequest {
+        id: "other",
+        custom: false,
+        mode: app_panel_apps::WindowMode::Crop,
+        free: None,
     };
-    assert_eq!(watchdog.rescue(&decorated_record), Ok(true));
+    session2
+        .open_with(
+            other_req,
+            view(rect(450, 80, 420, 500), 1.0),
+            no_hooks(),
+            |_| Ok(other),
+        )
+        .unwrap();
+
+    // Real X11Host stripped decorations, AND the rescue file written BEFORE place already had bare=true.
+    assert_eq!(motif_hints(&d, d.other), Some(vec![2, 0, 0, 0, 0]));
+    let pre_place = probe
+        .pre_place_record
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("rescue record written before place");
+    let pre_x11 = pre_place.x11.as_ref().expect("x11 rescue state");
+    assert!(pre_x11.bare, "bare=true must be recorded before stripping");
+    assert_eq!(pre_x11.margins, [0, 30, 0, 0]);
+    assert_eq!(pre_x11.motif_hints, None);
+
+    // Rescuing from that pre-second-write record restores the title bar on Xvfb.
+    assert_eq!(watchdog.rescue(&pre_place), Ok(true));
     assert_eq!(
         motif_hints(&d, d.other),
         Some(vec![2, 0, 1, 0, 0]),
-        "decorations must be switched back on after crash rescue"
+        "decorations must be switched back on after crash between place and second sync"
     );
     let _ = d.conn.destroy_window(frame_win);
 }

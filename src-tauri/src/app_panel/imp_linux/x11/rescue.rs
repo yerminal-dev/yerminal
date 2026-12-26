@@ -1,6 +1,61 @@
-//! Crash rescue for hosted X11 windows (called from the watchdog and at startup).
+//! Window restore and crash rescue for hosted X11 windows.
 use super::*;
 use crate::app_panel_rescue::{matches_x11_window, RescueWindow, X11RescueState};
+
+impl Before {
+    /// Removes everything that was put on the window; its place and state are left as they are.
+    pub(super) fn strip(&self, link: &Link, id: Window, bare: bool) -> Result<(), HostError> {
+        link.set_shapes(id, &self.shapes)?;
+        if bare {
+            let hints = redecorated(self.hints.as_deref());
+            link.set_numbers(id, link.atoms._MOTIF_WM_HINTS, &hints)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn give_back(
+        &self,
+        link: &Link,
+        id: Window,
+        saved: PhysicalRect,
+        bare: bool,
+    ) -> Result<(), HostError> {
+        self.strip(link, id, bare)?;
+        let a = &link.atoms;
+        let full = (a._NET_WM_STATE_FULLSCREEN, 0);
+        let sides = (
+            a._NET_WM_STATE_MAXIMIZED_HORZ,
+            a._NET_WM_STATE_MAXIMIZED_VERT,
+        );
+        let mut look = link.look(id)?;
+        if bare && look.mapped {
+            // The frame is drawn a moment later, and moves the window once more.
+            link.wait(STATE_WAIT, || {
+                look = link.look(id)?;
+                Ok(look.net.top > 0)
+            })?;
+        }
+        if look.info.fullscreen && !self.fullscreen {
+            link.set_states(id, false, full)?;
+        }
+        if look.info.maximized && !self.maximized {
+            link.set_states(id, false, sides)?;
+        }
+        // The title bar comes back with the hints, so the old margins count again.
+        let client = client_of(saved, self.margins);
+        link.move_client(id, client, &look)?;
+        if look.info.minimized || !look.mapped {
+            link.unminimize(id)?;
+        }
+        if self.maximized && !look.info.maximized {
+            link.set_states(id, true, sides)?;
+        }
+        if self.fullscreen && !look.info.fullscreen {
+            link.set_states(id, true, full)?;
+        }
+        Ok(())
+    }
+}
 
 impl X11Host {
     /// Snapshot of the pre-hosting state for an attached window, without touching the X server.
@@ -16,6 +71,25 @@ impl X11Host {
             bare: attached.bare,
             motif_hints: attached.before.hints.clone(),
         })
+    }
+
+    /// True when `placement` will strip this window's WM title bar (or it was already stripped).
+    pub(super) fn will_strip(&self, window: WindowId, placement: &Placement) -> bool {
+        let Placement::At {
+            window: target,
+            clip,
+        } = *placement
+        else {
+            return false;
+        };
+        let Ok(id) = x_id(window) else {
+            return false;
+        };
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(attached) = state.attached.get(&id) else {
+            return false;
+        };
+        attached.bare || cuts_title(target, clip, attached.last_net)
     }
 
     /// Gives a rescued window back when it still exists and still belongs to the recorded process

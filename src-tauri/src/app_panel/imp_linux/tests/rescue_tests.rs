@@ -29,6 +29,7 @@ fn start_with_rescue(
             events: None,
             on_change: None,
             rescue_states: std::collections::HashMap::new(),
+            strip_decorations: Vec::new(),
         }),
     });
     let spawned = Arc::new(AtomicUsize::new(0));
@@ -240,6 +241,133 @@ fn x11_window_kept_in_rescue_file_after_max_tries_giveback_failure() {
         !path.exists(),
         "file deleted once exit releases APP cleanly"
     );
+}
+
+#[test]
+fn x11_giveback_stores_unreleased_before_removing_from_leaving() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, session, _) = start_with_rescue(POLL, dir.path());
+    let path = rescue_file_path(dir.path());
+    host_window(&session, "a", APP);
+    {
+        let mut desk = host.desk();
+        desk.vetoes_close = true;
+        desk.release_fails = (u32::MAX, HostError::NotAnswering);
+    }
+    // Try 1 happens in `close`, then MAX_TRIES - 2 more retries bring `tries` to MAX_TRIES - 1.
+    session.close("a", view(DOCK, 1.0));
+    for _ in 0..(MAX_TRIES - 2) {
+        session.give_back(APP);
+    }
+    assert_eq!(session.lock_leaving().len(), 1);
+    host.calls();
+
+    // Hold `unreleased` so the MAX_TRIES-th give_back blocks right before inserting into it.
+    let hold_unreleased = session.rescue.unreleased.lock().unwrap();
+    let worker_session = Arc::clone(&session);
+    let worker = std::thread::spawn(move || worker_session.give_back(APP));
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !host
+        .desk()
+        .calls
+        .iter()
+        .any(|c| matches!(c, Call::Release(id, _) if *id == APP))
+    {
+        assert!(Instant::now() < deadline, "never attempted final release");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Give the worker a moment to reach `remember_unreleased` and block on `unreleased`.
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(
+        session.lock_leaving().iter().any(|l| l.window == APP),
+        "leaving must still hold APP until it has been stored in unreleased"
+    );
+
+    drop(hold_unreleased);
+    worker.join().unwrap();
+
+    assert!(session.lock_leaving().is_empty());
+    assert!(session
+        .rescue
+        .unreleased
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(id, _)| *id == APP));
+    session.apply_now();
+    let kept = app_panel_rescue::read_file(&path).expect("APP still in rescue file");
+    assert_eq!(kept.windows.len(), 1);
+    assert_eq!(kept.windows[0].hwnd, APP);
+}
+
+#[test]
+fn x11_rescue_file_records_bare_before_stripping_and_not_for_csd() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, session, _) = start_with_rescue(POLL, dir.path());
+    let path = rescue_file_path(dir.path());
+    let wm_state = X11RescueState {
+        margins: [0, 30, 0, 0],
+        maximized: false,
+        fullscreen: false,
+        bare: false,
+        motif_hints: None,
+    };
+    let csd_state = X11RescueState {
+        margins: [0, 0, 0, 0],
+        maximized: false,
+        fullscreen: false,
+        bare: false,
+        motif_hints: Some(vec![2, 0, 0, 0, 0]),
+    };
+    {
+        let mut desk = host.desk();
+        desk.rescue_states.insert(APP, wm_state);
+        desk.rescue_states.insert(OTHER, csd_state);
+        desk.strip_decorations.push(APP);
+        desk.place_fails = true;
+    }
+
+    let saw_app_place = Arc::new(AtomicUsize::new(0));
+    let saw_csd_place = Arc::new(AtomicUsize::new(0));
+    let check_path = path.clone();
+    let app_hits = Arc::clone(&saw_app_place);
+    let csd_hits = Arc::clone(&saw_csd_place);
+    host.desk().on_change = Some(Box::new(move |call| match *call {
+        Call::Place(APP, Placement::At { .. }) => {
+            let file = app_panel_rescue::read_file(&check_path).expect("rescue file on disk");
+            let rec = file.windows.iter().find(|w| w.hwnd == APP).unwrap();
+            assert!(
+                rec.x11.as_ref().expect("x11 state").bare,
+                "intent bare=true must be written before place strips the title bar"
+            );
+            app_hits.fetch_add(1, Ordering::SeqCst);
+        }
+        Call::Place(OTHER, Placement::At { .. }) => {
+            let file = app_panel_rescue::read_file(&check_path).expect("rescue file on disk");
+            let rec = file.windows.iter().find(|w| w.hwnd == OTHER).unwrap();
+            assert!(
+                !rec.x11.as_ref().expect("x11 state").bare,
+                "CSD window must stay bare=false"
+            );
+            csd_hits.fetch_add(1, Ordering::SeqCst);
+        }
+        _ => {}
+    }));
+
+    // When place fails before stripping, the post-pass sync reverts bare back to false.
+    host_window(&session, "a", APP);
+    assert_eq!(saw_app_place.load(Ordering::SeqCst), 1);
+    let after_fail = app_panel_rescue::read_file(&path).unwrap();
+    assert!(!after_fail.windows[0].x11.as_ref().unwrap().bare);
+
+    // CSD window never sets bare=true before or after placement.
+    host.desk().place_fails = false;
+    host_window(&session, "b", OTHER);
+    assert_eq!(saw_csd_place.load(Ordering::SeqCst), 1);
+    let after_csd = app_panel_rescue::read_file(&path).unwrap();
+    let other_rec = after_csd.windows.iter().find(|w| w.hwnd == OTHER).unwrap();
+    assert!(!other_rec.x11.as_ref().unwrap().bare);
 }
 
 #[test]
