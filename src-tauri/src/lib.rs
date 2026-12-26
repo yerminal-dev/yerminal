@@ -52,7 +52,9 @@ pub fn run() {
             configure_terminal_attention,
             show_terminal_attention_toast,
             agent_usage_snapshot,
+            refresh_agent_usage_limits,
             configure_claude_status_line,
+            configure_agy_status_line,
             app_panel::app_panel_open,
             app_panel_apps::app_panel_apps_list,
             app_panel_apps::app_panel_app_pick,
@@ -166,6 +168,7 @@ pub fn run() {
                 // The main window is being destroyed: give hosted app windows back to the desktop (they stay open).
                 app_panel::release_all();
                 design::launch::stop_all();
+                agent_usage::stop_all_refreshes();
                 close_all_sessions(window.app_handle());
                 // A waiting approval must not keep the app alive without its main window (closing it cancels).
                 if let Some(approval) = window.app_handle().get_webview_window(bridge::approval::APPROVAL_WINDOW) {
@@ -180,6 +183,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 app_panel::release_all();
                 design::launch::stop_all();
+                agent_usage::stop_all_refreshes();
                 close_all_sessions(app);
             }
         });

@@ -20,8 +20,8 @@ use tauri::{AppHandle, Manager};
 
 pub(super) const RECORD_FILE: &str = "claude-status-line.json";
 const FOLDER: &str = "agent-usage";
-/// Claude may write its settings at the same moment; the edit then starts over.
-const ATTEMPTS: usize = 3;
+/// Claude or Antigravity may write its settings at the same moment; the edit then starts over.
+pub(super) const ATTEMPTS: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,26 +47,35 @@ pub struct StatusLineReport {
 
 /// The entry yerminal wrote last, and where.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Record {
-    settings_file: PathBuf,
-    command: String,
+pub(super) struct Record {
+    pub(super) settings_file: PathBuf,
+    pub(super) command: String,
     /// False while an entry still waits to be removed.
-    on: bool,
+    pub(super) on: bool,
+}
+
+pub(super) fn read_record_file(dir: &Path, file: &str) -> Option<Record> {
+    serde_json::from_slice(&std::fs::read(dir.join(file)).ok()?).ok()
 }
 
 fn read_record(dir: &Path) -> Option<Record> {
-    serde_json::from_slice(&std::fs::read(dir.join(RECORD_FILE)).ok()?).ok()
+    read_record_file(dir, RECORD_FILE)
 }
 
-/// Stores the record, or deletes it for `None`.
-fn store_record(dir: &Path, record: Option<&Record>) -> Result<(), String> {
-    let path = dir.join(RECORD_FILE);
+/// Stores the record in `file`, or deletes it for `None`.
+pub(super) fn store_record_file(dir: &Path, file: &str, record: Option<&Record>) -> Result<(), String> {
+    let path = dir.join(file);
     let result = match record {
         Some(record) => std::fs::create_dir_all(dir)
             .and_then(|()| write_atomic(&path, &serde_json::to_vec(record).map_err(std::io::Error::other)?)),
         None => std::fs::remove_file(&path).or_else(|error| if error.kind() == ErrorKind::NotFound { Ok(()) } else { Err(error) }),
     };
     result.map_err(|error| format!("yerminal could not update its data folder: {error}"))
+}
+
+/// Stores the record, or deletes it for `None`.
+fn store_record(dir: &Path, record: Option<&Record>) -> Result<(), String> {
+    store_record_file(dir, RECORD_FILE, record)
 }
 
 /// Whether captured limits may be stored.
@@ -111,7 +120,7 @@ pub(super) fn capture_command(exe: &str, dir: &str, windows: bool) -> Option<Str
 }
 
 /// The settings text; `None` when there is no file yet.
-fn read_settings(path: &Path) -> Result<Option<String>, String> {
+pub(super) fn read_settings(path: &Path) -> Result<Option<String>, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         // A link to a missing file is not a missing file.
@@ -120,13 +129,13 @@ fn read_settings(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
-fn status_line(path: &Path, text: &str) -> Result<Option<Value>, String> {
+pub(super) fn status_line(path: &Path, text: &str) -> Result<Option<Value>, String> {
     let settings = parse(text).ok_or_else(|| format!("{} is not valid JSON, so yerminal did not change it.", path.display()))?;
     Ok(settings.get("statusLine").cloned())
 }
 
 /// Replaces the settings file as a whole. `false` when it no longer holds `seen`.
-fn replace_settings(path: &Path, seen: Option<&str>, text: &str) -> Result<bool, String> {
+pub(super) fn replace_settings(path: &Path, seen: Option<&str>, text: &str) -> Result<bool, String> {
     let write = || -> std::io::Result<bool> {
         // A linked settings file stays a link; the file it points to is replaced.
         let target = if seen.is_some() { std::fs::canonicalize(path)? } else { path.to_owned() };
@@ -165,7 +174,7 @@ fn write_like(path: &Path, model: Option<&PathBuf>, text: &str) -> std::io::Resu
     file.sync_all()
 }
 
-fn busy(path: &Path) -> String {
+pub(super) fn busy(path: &Path) -> String {
     format!("{} keeps changing, so yerminal left it alone.", path.display())
 }
 

@@ -63,6 +63,77 @@
   line-height: 14px;
 }
 
+.agent-usage-refresh {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--theme-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-xs);
+  line-height: 14px;
+  cursor: pointer;
+}
+
+.agent-usage-refresh:hover:not([aria-disabled="true"]) {
+  background: var(--theme-hover);
+  border-color: var(--theme-accent);
+  color: var(--theme-text);
+}
+
+.agent-usage-refresh:focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: -2px;
+}
+
+.agent-usage-refresh[aria-disabled="true"] {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.agent-usage-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.agent-usage-refresh-icon {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.agent-usage-refresh.is-loading .agent-usage-refresh-icon {
+  animation: agent-usage-refresh-spin 0.9s linear infinite;
+}
+
+@keyframes agent-usage-refresh-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-usage-refresh.is-loading .agent-usage-refresh-icon {
+    animation: none;
+  }
+}
+
 .agent-usage-limits {
   display: grid;
   gap: 4px;

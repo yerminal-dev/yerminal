@@ -40,8 +40,10 @@ pub(crate) async fn agent_usage_snapshot(
         .home_dir()
         .map_err(|_| "Home folder is unavailable".to_owned())?;
     let data_folder = crate::agent_usage::data_folder(&app);
+    let codex_home = std::env::var_os("CODEX_HOME");
     tauri::async_runtime::spawn_blocking(move || {
-        let roots = crate::agent_usage::UsageRoots::from_home(&home).with_data_folder(data_folder);
+        let roots = crate::agent_usage::UsageRoots::from_home_with_codex_home(&home, codex_home.as_deref())
+            .with_data_folder(data_folder);
         crate::agent_usage::snapshot_with(&cache, enabled, &roots, chrono::Local::now())
     })
     .await
@@ -53,6 +55,55 @@ pub(crate) async fn agent_usage_snapshot(
 #[tauri::command(async)]
 pub(crate) fn configure_claude_status_line(app: tauri::AppHandle, enabled: bool) -> crate::agent_usage::StatusLineReport {
     crate::agent_usage::configure(&app, enabled)
+}
+
+/// Adds yerminal's status line to the user's Antigravity CLI settings, or takes it out again.
+/// `enabled` is true only while "Agent usage" is on and the user has allowed the change.
+#[tauri::command(async)]
+pub(crate) fn configure_agy_status_line(app: tauri::AppHandle, enabled: bool) -> crate::agent_usage::StatusLineReport {
+    crate::agent_usage::configure_agy(&app, enabled)
+}
+
+/// Fetches current rate limits on demand via the user's installed official CLI (explicit click
+/// only, never polled, never starts a model turn). On failure previous cached limits are kept.
+#[tauri::command]
+pub(crate) async fn refresh_agent_usage_limits(
+    app: tauri::AppHandle,
+    cache: State<'_, Arc<Mutex<crate::agent_usage::AgentUsageCache>>>,
+    tool: String,
+    enabled: bool,
+) -> Result<crate::agent_usage::AgentUsageSnapshot, String> {
+    if !enabled {
+        return Err(crate::agent_usage::RefreshError::Disabled.to_string());
+    }
+    let parsed_tool = crate::agent_usage::RefreshTool::parse(&tool)
+        .ok_or_else(|| crate::agent_usage::RefreshError::Unsupported.to_string())?;
+    let cache = cache.inner().clone();
+    let home = app
+        .path()
+        .home_dir()
+        .map_err(|_| "Home folder is unavailable".to_owned())?;
+    let data_folder = crate::agent_usage::data_folder(&app);
+    let codex_home = std::env::var_os("CODEX_HOME");
+    tauri::async_runtime::spawn_blocking(move || {
+        let limits = crate::agent_usage::refresh_limits(
+            &app,
+            &tool,
+            crate::agent_usage::REFRESH_TIMEOUT,
+        )
+        .map_err(|err| err.to_string())?;
+        let roots = crate::agent_usage::UsageRoots::from_home_with_codex_home(&home, codex_home.as_deref())
+            .with_data_folder(data_folder);
+        crate::agent_usage::record_refreshed_and_snapshot(
+            &cache,
+            parsed_tool,
+            limits,
+            &roots,
+            chrono::Local::now(),
+        )
+    })
+    .await
+    .map_err(|_| "Agent usage refresh task failed".to_owned())?
 }
 
 /// Attaches `on_output` as the session's output channel and returns the history

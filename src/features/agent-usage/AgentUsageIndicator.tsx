@@ -120,7 +120,7 @@ export function AgentUsageIndicator({ enabled }: { enabled: boolean }) {
     </button>
     {open && place && createPortal(
       <div ref={popoverRef} className="agent-usage-popover" role="dialog" aria-label="Agent usage" style={{ top: place.top, left: place.left }}>
-        <AgentUsagePopover usage={usage} busiestId={busiest?.id ?? null} />
+        <AgentUsagePopover usage={usage} busiestId={busiest?.id ?? null} enabled={enabled} />
       </div>,
       place.host,
     )}

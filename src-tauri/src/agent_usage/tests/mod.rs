@@ -76,8 +76,12 @@ fn event(ts: &str, total: u64) -> CodexEvent {
     }
 }
 
+mod agy_limits;
+mod agy_status_line;
 mod claude_limits;
 mod parse;
+mod refresh;
+mod refresh_lifecycle;
 mod snapshot;
 mod status_line;
 mod sync;
