@@ -1,6 +1,6 @@
 //! Checking the programs `design_open` starts, and walking a process tree.
 
-use crate::design::launch::{host_id, tree_of, validate, LaunchSpec, LAUNCHED_PREFIX, MAX_ARGS};
+use crate::design::launch::{host_id, pids_to_stop, tree_of, validate, LaunchSpec, ProcInfo, LAUNCHED_PREFIX, MAX_ARGS};
 use crate::design::DesignError;
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -58,4 +58,90 @@ fn tree_lists_children_before_parents_and_survives_cycles() {
     let at = |pid| tree.iter().position(|p| *p == pid).unwrap();
     assert!(at(3) < at(2) && at(2) < at(1) && at(4) < at(1));
     assert_eq!(tree.len(), 4);
+}
+
+fn proc_info(pid: u32, ppid: Option<u32>, pgrp: Option<u32>, start_time: u64) -> ProcInfo {
+    ProcInfo { pid, ppid, pgrp, start_time }
+}
+
+#[test]
+fn pids_to_stop_targets_only_our_tree_and_refuses_reused_or_own_pids() {
+    let procs = [
+        proc_info(10, Some(1), Some(10), 100),   // own yerminal
+        proc_info(50, Some(1), Some(50), 150),   // unrelated app
+        proc_info(100, Some(10), Some(100), 200), // launched root
+        proc_info(101, Some(100), Some(100), 201), // direct child
+        proc_info(102, Some(1), Some(100), 202), // orphaned grandchild in same pgrp
+        proc_info(103, Some(100), Some(100), 150), // older than root: ignored
+    ];
+    let stop = pids_to_stop(100, Some(200), 10, Some(10), &procs);
+    assert!(stop.contains(&100) && stop.contains(&101) && stop.contains(&102));
+    assert!(!stop.contains(&10) && !stop.contains(&50) && !stop.contains(&103));
+    assert_eq!(stop.last(), Some(&100));
+
+    // Mismatched start_time (reused PID) stops nothing.
+    assert!(pids_to_stop(100, Some(999), 10, Some(10), &procs).is_empty());
+    // Refuses to target own PID or own process group.
+    assert!(pids_to_stop(10, Some(100), 10, Some(10), &procs).is_empty());
+
+    // Root exited, orphaned child in pgrp 100 is still stopped when start_time is known.
+    let without_root = [
+        proc_info(10, Some(1), Some(10), 100),
+        proc_info(50, Some(1), Some(50), 150),
+        proc_info(102, Some(1), Some(100), 202),
+    ];
+    assert_eq!(pids_to_stop(100, Some(200), 10, Some(10), &without_root), vec![102]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn stop_tree_kills_only_our_started_tree_and_leaves_unrelated_process() {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let mut ours = Command::new("sh")
+        .args(["-c", "sleep 30 & sleep 30"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .expect("spawn tree");
+    let mut bystander = Command::new("sleep")
+        .arg("30")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .expect("spawn bystander");
+
+    // Let the shell spawn its background child.
+    std::thread::sleep(Duration::from_millis(80));
+    let tree_pid = ours.id();
+    let born = crate::design::launch::process_start(tree_pid);
+    crate::design::launch::stop_tree(tree_pid, born);
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let exited = loop {
+        if let Ok(Some(_)) = ours.try_wait() {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let bystander_alive = matches!(bystander.try_wait(), Ok(None));
+
+    // Always clean up the bystander we started.
+    let _ = bystander.kill();
+    let _ = bystander.wait();
+    if !exited {
+        let _ = ours.kill();
+        let _ = ours.wait();
+    }
+    assert!(exited, "our started tree should have stopped");
+    assert!(bystander_alive, "unrelated process must stay alive");
 }

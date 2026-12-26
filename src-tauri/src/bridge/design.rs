@@ -10,7 +10,7 @@
 //!   itself; the agent starts its dev server first). `command`: Yerminal starts the program (no
 //!   shell; `cwd` absolute or relative to the project, default the project) and waits for its
 //!   window: it could not start: `launch_failed`; no window in time: `no_window` (it was stopped);
-//!   not Windows: `unsupported_platform`. Where design mode cannot be shown (`design_available`),
+//!   when design mode is unavailable: `unsupported_platform`. Where design mode cannot be shown (`design_available`),
 //!   `design_open` and `design_highlight` answer `unsupported_platform` instead of success.
 //! - `design_get_round {project, n?}` -> `{round}`; no `n`: the newest open round. Items carry the
 //!   `ref` and `stale` of their element. No such round: `not_found`.
@@ -142,7 +142,7 @@ fn require_design<C: DesignHost>(ctx: &C) -> Result<(), BridgeError> {
     if ctx.design_available() {
         return Ok(());
     }
-    Err(BridgeError::new(codes::UNSUPPORTED_PLATFORM, "Design mode is not available on this platform"))
+    Err(BridgeError::new(codes::UNSUPPORTED_PLATFORM, ctx.design_unavailable_reason()))
 }
 
 async fn design_open<C: DesignHost>(ctx: C, params: Value) -> MethodResult {

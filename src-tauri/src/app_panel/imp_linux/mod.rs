@@ -4,12 +4,11 @@ use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 
 mod browser;
+mod design_launch;
 pub(super) mod detect;
 mod giveback;
 mod gnome;
 mod host;
-// `wait_for_window` is for programs the design area starts, which come later.
-#[allow(dead_code)]
 mod launch;
 pub(super) mod launch_env;
 mod own_app;
@@ -242,7 +241,15 @@ pub fn app_icon(id: &str) -> Option<String> {
 }
 
 pub fn start_for_design(spec: &LaunchSpec) -> Result<Started, LaunchError> {
-    imp_other::start_for_design(spec)
+    design_launch::start_for_design(spec)
+}
+
+pub fn design_availability() -> DesignAvailability {
+    design_launch::availability()
+}
+
+pub fn clean_launch_env(command: &mut std::process::Command) {
+    launch_env::clean(command);
 }
 
 /// The active hosted window on Linux, for reading its element tree in design mode.
@@ -312,5 +319,12 @@ pub fn open_launched(
         mode: app_panel_apps::WindowMode::default(),
         free: app_panel_apps::stored_free_rect(app, id).map(PhysicalRect::from),
     };
-    session.open_with(request, view(app, rect)?, hooks(app, session), |_| Ok(hwnd))
+    session.open_with(request, view(app, rect)?, hooks(app, session), |host| {
+        let windows = host.list().map_err(|e| e.to_string())?;
+        windows
+            .iter()
+            .any(|w| w.id == hwnd)
+            .then_some(hwnd)
+            .ok_or_else(|| "The program the agent started has closed its window".to_owned())
+    })
 }

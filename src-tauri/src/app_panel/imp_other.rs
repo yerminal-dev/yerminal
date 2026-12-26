@@ -6,7 +6,7 @@ use super::imp_linux::unsupported;
 
 #[cfg(not(target_os = "linux"))]
 fn unsupported() -> String {
-    "App panel is available on Windows only".to_owned()
+    "App panel is available on Windows and supported Linux sessions only".to_owned()
 }
 
 pub fn open(
@@ -87,12 +87,11 @@ pub fn app_icon(_id: &str) -> Option<String> {
     None
 }
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn start_for_design(
     _spec: &crate::design::launch::LaunchSpec,
 ) -> Result<crate::design::launch::Started, crate::design::launch::LaunchError> {
-    Err(crate::design::launch::LaunchError::Unsupported(
-        "Starting a program for the design area is available on Windows only".to_owned(),
-    ))
+    Err(crate::design::launch::LaunchError::Unsupported(unsupported()))
 }
 
 pub fn open_launched(

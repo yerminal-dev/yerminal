@@ -3,6 +3,7 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 mod browser_tests;
+mod design_launch_tests;
 mod detect_tests;
 mod giveback_tests;
 mod gnome_shell_desktop;
