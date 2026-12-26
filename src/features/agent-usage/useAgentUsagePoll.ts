@@ -2,7 +2,11 @@ import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { usePageVisible } from "../../shell/usePageVisible";
 import type { AgentUsageSnapshot } from "./agentUsageFormat";
-import { subscribeRefreshedSnapshot } from "./refreshAgentLimits";
+import {
+  clearAllRefreshErrors,
+  reconcileRefreshErrors,
+  subscribeRefreshedSnapshot,
+} from "./refreshAgentLimits";
 
 export const USAGE_REFRESH_MS = 15_000;
 
@@ -21,6 +25,10 @@ export function useAgentUsagePoll(enabled: boolean, active: boolean): UsageState
   const visible = usePageVisible();
 
   useEffect(() => {
+    if (!enabled) clearAllRefreshErrors();
+  }, [enabled]);
+
+  useEffect(() => {
     if (!active || !isTauri() || !visible) return;
     let mounted = true;
     let inFlight = false;
@@ -35,6 +43,7 @@ export function useAgentUsagePoll(enabled: boolean, active: boolean): UsageState
       inFlight = true;
       try {
         const result = await invoke<AgentUsageSnapshot>("agent_usage_snapshot", { enabled });
+        reconcileRefreshErrors(result);
         if (mounted) {
           setSnapshot(result);
           setError(null);

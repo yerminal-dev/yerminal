@@ -1,7 +1,7 @@
 //! Tests for on-demand CLI limit refresh (parsers, CLI discovery, fake CLIs, merging).
 
 use super::*;
-use crate::agent_usage::refresh::cli::{candidate_names, child_path_env, find_in_dirs, nvm_node_bins};
+use crate::agent_usage::refresh::cli::{build_child_path_env, candidate_names, find_in_dirs, nvm_node_bins};
 use crate::agent_usage::refresh::parse::{
     classify_agy_process_error, classify_codex_process_error, classify_codex_rpc_error,
     parse_agy_usage_output, parse_codex_rpc_response,
@@ -207,10 +207,18 @@ fn cli_lookup_handles_windows_shims_nvm_ordering_and_path_prepend() {
     assert_eq!(found.file_name().unwrap(), "codex.cmd");
 
     let exe = npm_dir.join("codex");
-    let updated = child_path_env(&exe, Some(std::ffi::OsStr::new("/usr/bin"))).unwrap();
+    let updated = build_child_path_env(
+        &exe,
+        None,
+        Some(std::ffi::OsStr::new("/usr/bin")),
+        &[],
+        None,
+        false,
+    )
+    .unwrap();
     let parts: Vec<PathBuf> = std::env::split_paths(&updated).collect();
     assert_eq!(parts.first().map(PathBuf::as_path), Some(npm_dir.as_path()));
-    let unchanged = child_path_env(&exe, Some(&updated)).unwrap();
+    let unchanged = build_child_path_env(&exe, None, Some(&updated), &[], None, false).unwrap();
     assert_eq!(unchanged, updated);
 }
 
@@ -288,16 +296,16 @@ fn refreshed_limits_merge_by_observed_time_and_make_empty_agents_available() {
 }
 
 #[cfg(unix)]
-mod unix_fake_cli_tests {
+pub(super) mod unix_fake_cli_tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
     // Serialize per-tool fake-CLI tests so parallel test threads do not trigger each other's
     // per-tool single-flight guard unexpectedly.
-    static CODEX_TEST_LOCK: Mutex<()> = Mutex::new(());
-    static AGY_TEST_LOCK: Mutex<()> = Mutex::new(());
+    pub(in crate::agent_usage::tests) static CODEX_TEST_LOCK: Mutex<()> = Mutex::new(());
+    pub(in crate::agent_usage::tests) static AGY_TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    fn write_script(dir: &Path, name: &str, body: &str) -> PathBuf {
+    pub(in crate::agent_usage::tests) fn write_script(dir: &Path, name: &str, body: &str) -> PathBuf {
         let path = dir.join(name);
         fs::write(&path, body).unwrap();
         let mut perms = fs::metadata(&path).unwrap().permissions();

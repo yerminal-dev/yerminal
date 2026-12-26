@@ -159,10 +159,9 @@ pub fn parse_agy_usage_output(stdout: &[u8], observed_at_ms: i64) -> Result<Refr
         .and_then(Value::as_array)
         .ok_or(RefreshError::NoLimits(RefreshTool::Agy))?;
 
-    let observed_at_secs = observed_at_ms.div_euclid(1000);
     let mut parsed_groups: Vec<ParsedAgyGroup> = Vec::new();
     for group in groups {
-        if let Some(parsed) = parse_agy_group(group, observed_at_secs) {
+        if let Some(parsed) = parse_agy_group(group, observed_at_ms) {
             parsed_groups.push(parsed);
         }
     }
@@ -172,7 +171,10 @@ pub fn parse_agy_usage_output(stdout: &[u8], observed_at_ms: i64) -> Result<Refr
         .max_by(|a, b| {
             group_has_live(a, observed_at_ms)
                 .cmp(&group_has_live(b, observed_at_ms))
-                .then_with(|| group_busiest_used(a).total_cmp(&group_busiest_used(b)))
+                .then_with(|| {
+                    group_busiest_used(a, observed_at_ms)
+                        .total_cmp(&group_busiest_used(b, observed_at_ms))
+                })
                 .then_with(|| a.is_gemini.cmp(&b.is_gemini))
                 .then_with(|| b.name_lower.cmp(&a.name_lower))
         })
@@ -193,7 +195,8 @@ struct ParsedAgyGroup {
     secondary: Option<CodexRateWindow>,
 }
 
-fn parse_agy_group(group: &Value, observed_at_secs: i64) -> Option<ParsedAgyGroup> {
+fn parse_agy_group(group: &Value, observed_at_ms: i64) -> Option<ParsedAgyGroup> {
+    let observed_at_secs = observed_at_ms.div_euclid(1000);
     let buckets = group.get("buckets")?.as_array()?;
     let name_lower = group
         .get("name")
@@ -218,12 +221,17 @@ fn parse_agy_group(group: &Value, observed_at_secs: i64) -> Option<ParsedAgyGrou
     let mut others: Vec<CodexRateWindow> = Vec::new();
     for win in windows {
         match win.window_minutes {
-            FIVE_HOUR_MINUTES => pick_busier(&mut primary, win),
-            WEEK_MINUTES => pick_busier(&mut secondary, win),
+            FIVE_HOUR_MINUTES => pick_busier(&mut primary, win, observed_at_ms),
+            WEEK_MINUTES => pick_busier(&mut secondary, win, observed_at_ms),
             _ => others.push(win),
         }
     }
-    others.sort_by(|a, b| a.window_minutes.cmp(&b.window_minutes));
+    others.sort_by(|a, b| {
+        is_window_live(*b, observed_at_ms)
+            .cmp(&is_window_live(*a, observed_at_ms))
+            .then_with(|| a.window_minutes.cmp(&b.window_minutes))
+            .then_with(|| b.used_percent.total_cmp(&a.used_percent))
+    });
     for win in others {
         if primary.is_none() && win.window_minutes < WEEK_MINUTES {
             primary = Some(win);
@@ -241,11 +249,20 @@ fn parse_agy_group(group: &Value, observed_at_secs: i64) -> Option<ParsedAgyGrou
     })
 }
 
-fn pick_busier(slot: &mut Option<CodexRateWindow>, candidate: CodexRateWindow) {
-    if slot
-        .as_ref()
-        .is_none_or(|cur| candidate.used_percent > cur.used_percent)
-    {
+fn is_window_live(window: CodexRateWindow, observed_at_ms: i64) -> bool {
+    !remaining_window_at(window, observed_at_ms, observed_at_ms).ended
+}
+
+fn pick_busier(slot: &mut Option<CodexRateWindow>, candidate: CodexRateWindow, observed_at_ms: i64) {
+    let better = match slot.as_ref() {
+        None => true,
+        Some(cur) => {
+            let cand_live = is_window_live(candidate, observed_at_ms);
+            let cur_live = is_window_live(*cur, observed_at_ms);
+            cand_live > cur_live || (cand_live == cur_live && candidate.used_percent > cur.used_percent)
+        }
+    };
+    if better {
         *slot = Some(candidate);
     }
 }
@@ -368,18 +385,24 @@ fn parse_compact_duration(lower: &str) -> Option<u64> {
 }
 
 fn group_has_live(group: &ParsedAgyGroup, observed_at_ms: i64) -> bool {
-    let is_live = |w: Option<CodexRateWindow>| {
-        w.is_some_and(|win| !remaining_window_at(win, observed_at_ms, observed_at_ms).ended)
-    };
-    is_live(group.primary) || is_live(group.secondary)
+    group.primary.is_some_and(|w| is_window_live(w, observed_at_ms))
+        || group.secondary.is_some_and(|w| is_window_live(w, observed_at_ms))
 }
 
-fn group_busiest_used(group: &ParsedAgyGroup) -> f64 {
-    group
-        .primary
-        .map(|w| w.used_percent)
+fn group_busiest_used(group: &ParsedAgyGroup, observed_at_ms: i64) -> f64 {
+    let live_max = [group.primary, group.secondary]
         .into_iter()
-        .chain(group.secondary.map(|w| w.used_percent))
+        .flatten()
+        .filter(|w| is_window_live(*w, observed_at_ms))
+        .map(|w| w.used_percent)
+        .fold(-1.0_f64, f64::max);
+    if live_max >= 0.0 {
+        return live_max;
+    }
+    [group.primary, group.secondary]
+        .into_iter()
+        .flatten()
+        .map(|w| w.used_percent)
         .fold(-1.0_f64, f64::max)
 }
 

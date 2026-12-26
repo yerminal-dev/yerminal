@@ -81,6 +81,7 @@ mod agy_status_line;
 mod claude_limits;
 mod parse;
 mod refresh;
+mod refresh_lifecycle;
 mod snapshot;
 mod status_line;
 mod sync;

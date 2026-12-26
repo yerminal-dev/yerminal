@@ -5,14 +5,13 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::mpsc;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use super::process::{
-    base_command, spawn_stderr_reader, ManagedChild, ProcError, ProcessSlot, MAX_STDOUT_BYTES,
-    POLL_SLICE,
+    base_command, spawn_stderr_reader, BoundedThread, ManagedChild, ProcError, JOIN_BOUND,
+    LEADER_EXIT_DRAIN, MAX_STDOUT_BYTES, POLL_SLICE,
 };
 
 const MAX_RPC_LINE_BYTES: usize = 256 * 1024;
@@ -27,7 +26,7 @@ pub enum CodexRpcOutput {
 }
 
 /// Runs `codex app-server`, performs `initialize` -> `initialized` -> `account/rateLimits/read`,
-/// and always terminates and reaps the child tree afterward.
+/// and always terminates and reaps the child tree with bounded thread joins afterward.
 pub fn run_codex_rpc(
     executable: &Path,
     path_env: Option<&OsStr>,
@@ -41,7 +40,7 @@ pub fn run_codex_rpc(
     let stderr_pipe = managed.take_stderr().ok_or(ProcError::Io)?;
 
     let (line_tx, line_rx) = mpsc::sync_channel::<Result<Option<String>, ProcError>>(32);
-    let stdout_thread = thread::spawn(move || {
+    let stdout_thread = BoundedThread::spawn(move || {
         let mut reader = BufReader::new(stdout_pipe);
         let mut total_bytes: usize = 0;
         let mut line_count: usize = 0;
@@ -87,7 +86,7 @@ pub fn run_codex_rpc(
     });
     let outcome = (|| -> Result<CodexRpcOutput, ProcError> {
         write_json_line(&mut stdin, &init_payload)?;
-        match wait_rpc_response(&line_rx, managed.slot(), 1, deadline)? {
+        match wait_rpc_response(&line_rx, &mut managed, 1, deadline)? {
             RpcMessage::Result(_) => {}
             RpcMessage::Error { code, message } => {
                 return Ok(CodexRpcOutput::RpcError { code, message });
@@ -105,24 +104,27 @@ pub fn run_codex_rpc(
             }),
         )?;
 
-        match wait_rpc_response(&line_rx, managed.slot(), 2, deadline)? {
+        match wait_rpc_response(&line_rx, &mut managed, 2, deadline)? {
             RpcMessage::Result(val) => Ok(CodexRpcOutput::Result(val)),
             RpcMessage::Error { code, message } => Ok(CodexRpcOutput::RpcError { code, message }),
             RpcMessage::Eof => Ok(CodexRpcOutput::Exited { stderr: String::new() }),
         }
     })();
 
+    // Drop `line_rx` BEFORE waiting on `stdout_thread` so a full sync_channel can never deadlock
+    // `line_tx.send(...)`, and always kill descendants before reaping.
+    drop(line_rx);
     drop(stdin);
     match &outcome {
         Ok(CodexRpcOutput::Result(_)) | Ok(CodexRpcOutput::RpcError { .. }) => {
             managed.wait_briefly_then_kill(GRACEFUL_EXIT_WAIT);
         }
         _ => {
-            managed.kill_and_reap();
+            let _ = managed.terminate_and_reap();
         }
     }
-    let _ = stdout_thread.join();
-    let stderr = stderr_thread.join().unwrap_or_default();
+    let _ = stdout_thread.finish_within(JOIN_BOUND);
+    let stderr = stderr_thread.finish_within(JOIN_BOUND).unwrap_or_default();
 
     match outcome {
         Ok(CodexRpcOutput::Exited { .. }) => Ok(CodexRpcOutput::Exited { stderr }),
@@ -139,12 +141,13 @@ enum RpcMessage {
 
 fn wait_rpc_response(
     rx: &mpsc::Receiver<Result<Option<String>, ProcError>>,
-    slot: &ProcessSlot,
+    managed: &mut ManagedChild,
     expected_id: i64,
     deadline: Instant,
 ) -> Result<RpcMessage, ProcError> {
+    let mut leader_drain_until: Option<Instant> = None;
     loop {
-        if slot.is_cancelled() {
+        if managed.slot().is_cancelled() {
             return Err(ProcError::Cancelled);
         }
         let now = Instant::now();
@@ -156,7 +159,17 @@ fn wait_rpc_response(
             Ok(Ok(Some(line))) => line,
             Ok(Ok(None)) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(RpcMessage::Eof),
             Ok(Err(err)) => return Err(err),
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if managed.leader_has_exited() {
+                    let now = Instant::now();
+                    let drain_end = *leader_drain_until
+                        .get_or_insert_with(|| (now + LEADER_EXIT_DRAIN).min(deadline));
+                    if now >= drain_end {
+                        return Ok(RpcMessage::Eof);
+                    }
+                }
+                continue;
+            }
         };
         let trimmed = line.trim();
         if trimmed.is_empty() {

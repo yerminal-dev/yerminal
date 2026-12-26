@@ -45,20 +45,25 @@ function AgentRow({ agent, enabled }: { agent: AgentUsage; enabled: boolean }) {
     <div className="agent-usage-head">
       <span className="agent-usage-name">{agent.name}</span>
       {agent.planType && <span className="agent-usage-plan">{agent.planType}</span>}
-      {refreshId && <button
-        type="button"
-        className={`agent-usage-refresh${refresh.loading ? " is-loading" : ""}`}
-        disabled={refresh.loading}
-        aria-busy={refresh.loading}
-        aria-label={`Refresh ${agent.name} limits`}
-        title={`Load current ${agent.name} limits from CLI`}
-        onClick={() => void refreshAgentLimits(refreshId, enabled)}
-      >
-        <svg className="agent-usage-refresh-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-          <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65M13.5 2.5v2.75H10.75" />
-        </svg>
-        <span>{refresh.loading ? "Refreshing…" : "Refresh"}</span>
-      </button>}
+      {refreshId && <>
+        <button
+          type="button"
+          className={`agent-usage-refresh${refresh.loading ? " is-loading" : ""}`}
+          aria-disabled={refresh.loading}
+          aria-busy={refresh.loading}
+          aria-label={`Refresh ${agent.name} limits`}
+          title={`Load current ${agent.name} limits from CLI`}
+          onClick={() => { if (!refresh.loading) void refreshAgentLimits(refreshId, enabled); }}
+        >
+          <svg className="agent-usage-refresh-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65M13.5 2.5v2.75H10.75" />
+          </svg>
+          <span>{refresh.loading ? "Refreshing…" : "Refresh"}</span>
+        </button>
+        <span className="agent-usage-sr-only" role="status" aria-live="polite">
+          {refresh.loading ? `Refreshing ${agent.name} limits…` : ""}
+        </span>
+      </>}
     </div>
     {refresh.error && <div className="agent-usage-error" role="alert">{refresh.error}</div>}
     {!hasData ? <div className="agent-usage-empty">{note}</div> : <>

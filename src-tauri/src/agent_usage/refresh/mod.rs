@@ -47,7 +47,7 @@ impl RefreshTool {
     pub fn profile_id(self) -> &'static str {
         match self {
             Self::Codex => "codex",
-            Self::Agy => "antigravity",
+            Self::Agy => "agy",
         }
     }
 
