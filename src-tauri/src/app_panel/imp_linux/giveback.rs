@@ -73,11 +73,17 @@ impl Session {
         };
         let tries = leaving[at].tries + 1;
         let done = matches!(result, Ok(()) | Err(HostError::Gone));
-        if done || tries >= MAX_TRIES {
-            let removed = leaving.remove(at);
+        if done {
+            leaving.remove(at);
+        } else if tries >= MAX_TRIES {
+            // Record in `unreleased` before removing from `leaving` so a concurrent `sync_rescue`
+            // (which snapshots `leaving` then `unreleased`) can never observe both empty.
+            let saved = leaving[at].saved;
             drop(leaving);
-            if !done {
-                self.remember_unreleased(removed.window, removed.saved);
+            self.remember_unreleased(window, saved);
+            let mut leaving = self.lock_leaving();
+            if let Some(at) = leaving.iter().position(|l| l.window == window) {
+                leaving.remove(at);
             }
         } else {
             leaving[at].tries = tries;
