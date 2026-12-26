@@ -46,6 +46,7 @@ impl Session {
             .unwrap_or_else(|p| p.into_inner());
         let frame = self.host.attach(window, main)?;
         self.lock_leaving().retain(|l| l.window != window);
+        self.forget_unreleased(window);
         Ok(frame)
     }
 
@@ -71,8 +72,19 @@ impl Session {
             return;
         };
         let tries = leaving[at].tries + 1;
-        if matches!(result, Ok(()) | Err(HostError::Gone)) || tries >= MAX_TRIES {
+        let done = matches!(result, Ok(()) | Err(HostError::Gone));
+        if done {
             leaving.remove(at);
+        } else if tries >= MAX_TRIES {
+            // Record in `unreleased` before removing from `leaving` so a concurrent `sync_rescue`
+            // (which snapshots `leaving` then `unreleased`) can never observe both empty.
+            let saved = leaving[at].saved;
+            drop(leaving);
+            self.remember_unreleased(window, saved);
+            let mut leaving = self.lock_leaving();
+            if let Some(at) = leaving.iter().position(|l| l.window == window) {
+                leaving.remove(at);
+            }
         } else {
             leaving[at].tries = tries;
             leaving[at].next = Some(Instant::now() + self.retry_every);

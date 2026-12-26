@@ -17,6 +17,10 @@ pub trait DesignHost: Clone + Send + Sync + 'static {
     fn design_available(&self) -> bool {
         true
     }
+    /// Short reason returned with `unsupported_platform` when `design_available()` is false.
+    fn design_unavailable_reason(&self) -> String {
+        "Design mode is not available on this platform".to_owned()
+    }
     /// Tells the page something happened (`design-open`, `design-round-changed`, `design-highlight`).
     fn emit(&self, event: &str, payload: Value);
     /// Whether the app dock has an app with this id (ready-made or the user's own).
@@ -43,7 +47,13 @@ impl DesignHost for tauri::AppHandle {
     }
 
     fn design_available(&self) -> bool {
-        cfg!(windows)
+        crate::app_panel::design_availability().available
+    }
+
+    fn design_unavailable_reason(&self) -> String {
+        crate::app_panel::design_availability()
+            .reason
+            .unwrap_or_else(|| "Design mode is not available on this platform".to_owned())
     }
 
     fn emit(&self, event: &str, payload: Value) {

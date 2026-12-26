@@ -65,6 +65,35 @@ describe("GNOME extension setup", () => {
     }
     const mac = await start("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
     expect(mac.module.appsOffHint(mac.view())).toBe("Available on Windows and Linux only");
+    expect(mac.module.designReady(mac.view())).toBe(false);
+    expect(mac.module.designOffHint(mac.view())).toBe("Available on Windows and Linux only");
+  });
+
+  it("enables Design on X11 and active GNOME only, with a reason otherwise", async () => {
+    const { module, act, view } = await start();
+    expect(module.designReady(view())).toBe(false);
+    expect(module.designOffHint(view())).toBeNull();
+
+    vi.mocked(invoke).mockResolvedValueOnce(status("notNeeded"));
+    await act(() => module.refreshGnomeSetup());
+    expect(module.designReady(view())).toBe(true);
+    expect(module.designOffHint(view())).toBeNull();
+
+    vi.mocked(invoke).mockResolvedValueOnce(status("active"));
+    await act(() => module.refreshGnomeSetup());
+    expect(module.designReady(view())).toBe(true);
+    expect(module.designOffHint(view())).toBeNull();
+
+    vi.mocked(invoke).mockResolvedValueOnce(status("notInstalled"));
+    await act(() => module.refreshGnomeSetup());
+    expect(module.designReady(view())).toBe(false);
+    expect(module.designOffHint(view())).toContain("GNOME extension");
+
+    const reason = "KDE on Wayland is not supported; GNOME and X11 sessions are";
+    vi.mocked(invoke).mockResolvedValueOnce(status("unsupportedSession", reason));
+    await act(() => module.refreshGnomeSetup());
+    expect(module.designReady(view())).toBe(false);
+    expect(module.designOffHint(view())).toBe(reason);
   });
 
   it("remembers Not now across restarts, and Allow still works afterwards", async () => {

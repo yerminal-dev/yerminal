@@ -88,6 +88,7 @@ impl Session {
             d.applied = Applied::default();
             d.fitted.clear();
             self.unconfirmed.store(0, Ordering::SeqCst);
+            self.sync_rescue(i, d, &[], None);
             return;
         }
         let windows = self.host.list().unwrap_or_default();
@@ -96,6 +97,8 @@ impl Session {
             let mut panel = self.lock_panel();
             requeue_restore(&mut panel.restore, i.restore);
             requeue_restore(&mut panel.replace, i.replace);
+            drop(panel);
+            self.sync_rescue(i, d, &windows, None);
             return;
         };
         let profile = self.host.profile();
@@ -173,13 +176,27 @@ impl Session {
             plan.place = None;
         }
 
-        self.carry_out(i, d, &plan, &wanted, &space, &Look { outer, band });
+        let look = Look { outer, band };
+        let stripping = match (active, plan.place) {
+            (Some(id), Some(dock)) if !plan.clip_only => {
+                let (placement, _) = planned_placement(&plan, dock, &look, &space);
+                self.host
+                    .will_strip_decorations(id, &placement)
+                    .then_some(id)
+            }
+            _ => None,
+        };
+        // Write the rescue file (including intent to strip decorations) and start the watchdog
+        // before touching any window on screen.
+        self.sync_rescue(i, d, &windows, stripping);
+        self.carry_out(i, d, &plan, &wanted, &space, &look);
         let on_box = d.applied.visible && !wanted.fullscreen && !wanted.app_minimized;
         if on_box && profile.follow == Follow::Poll {
             if let Some(app) = active {
                 self.keep_order(&windows, i.main, app);
             }
         }
+        self.sync_rescue(i, d, &windows, None);
     }
 
     /// Makes the host calls of `plan` and records what they left on the screen.
@@ -251,21 +268,7 @@ impl Session {
         look: &Look,
         space: &Space,
     ) -> Option<Placed> {
-        let (window, clip) = match plan.free {
-            Some(outer) => (outer, free_clip(outer, dock)),
-            None => {
-                let aspect = look
-                    .outer
-                    .filter(|_| plan.fit)
-                    .and_then(|o| aspect_of(o.width, o.height - look.band));
-                let content = aspect.map_or(dock, |aspect| fit_within(dock, aspect));
-                hosted_frame(content, Insets::default(), look.band)
-            }
-        };
-        let placement = Placement::At {
-            window: space.to_host(window),
-            clip: space.clip_to_host(window, clip),
-        };
+        let (placement, clip) = planned_placement(plan, dock, look, space);
         // Set before the call: a window that does not answer is looked at again as well.
         self.unconfirmed.store(id, Ordering::SeqCst);
         let answer = self.host.place(id, &placement).ok()?;
@@ -338,4 +341,28 @@ fn band_of(window: &WindowInfo, units: Units, scale: f64) -> i32 {
 
 fn within(since: Option<Instant>, limit: Duration) -> bool {
     since.is_some_and(|at| at.elapsed() < limit)
+}
+
+fn planned_placement(
+    plan: &Plan,
+    dock: PhysicalRect,
+    look: &Look,
+    space: &Space,
+) -> (Placement, PhysicalRect) {
+    let (window, clip) = match plan.free {
+        Some(outer) => (outer, free_clip(outer, dock)),
+        None => {
+            let aspect = look
+                .outer
+                .filter(|_| plan.fit)
+                .and_then(|o| aspect_of(o.width, o.height - look.band));
+            let content = aspect.map_or(dock, |aspect| fit_within(dock, aspect));
+            hosted_frame(content, Insets::default(), look.band)
+        }
+    };
+    let placement = Placement::At {
+        window: space.to_host(window),
+        clip: space.clip_to_host(window, clip),
+    };
+    (placement, clip)
 }

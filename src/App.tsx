@@ -4,7 +4,7 @@ import { GitGraphPanel } from "./features/git/GitGraphPanel";
 import { GitChanges } from "./features/git/GitChanges";
 import { AppPanelDock, type AppDragHandle } from "./features/app-panel/AppPanelDock";
 import { isWindowsPlatform } from "./features/app-panel/platform";
-import { appsOffHint, refreshGnomeSetup, useGnomeSetup } from "./features/app-panel/gnomeSetup";
+import { appsOffHint, designOffHint, designReady, refreshGnomeSetup, useGnomeSetup } from "./features/app-panel/gnomeSetup";
 import { RightActivityRail, type RailApp } from "./shell/RightActivityRail";
 import { DesignPane } from "./features/design/DesignPane";
 import { useDesign } from "./features/design/useDesign";
@@ -97,9 +97,10 @@ function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
   const appsSupported = isWindowsPlatform();
-  /** A Linux session with a backend (X11, GNOME on Wayland) has the Apps panel too; Design stays on Windows. */
+  /** A Linux session with a backend (X11, GNOME on Wayland) has the Apps panel and Design too. */
   const linuxSession = useGnomeSetup();
   const appsAvailable = appsSupported || linuxSession.apps === true;
+  const designAvailable = appsSupported || designReady(linuxSession);
   const design = useDesign();
   const [appPanelOpen, setAppPanelOpen] = useState(() => appsSupported && readDockPrefs().open);
   useEffect(() => { void refreshGnomeSetup(); }, []);
@@ -398,8 +399,8 @@ function App() {
         </Panel>
       </PanelGroup>
       {appsAvailable && <AppPanelDock open={appPanelOpen} onClose={() => setAppPanel(false)} onOpen={() => openAppPanel()} browse={appBrowse} onBrowseChange={setAppBrowse} placement={appPlacement} layout={terminalLayoutMode} stageHost={stageHost} onPlacementChange={changeAppPlacement} onHostedChange={setAppHosted} onAppsChange={handleAppsChange} activateRequest={appActivateRequest} contextMenuRequest={appContextMenuRequest} dragRef={appDragRef} appIcons={appIcons} onAppIconChange={setAppIcon} scope={appScope} />}
-      {appsSupported && design.active && <DesignPane design={design} />}
-      <RightActivityRail unsupported={!appsAvailable} unsupportedHint={appsOffHint(linuxSession)} appsOpen={appPanelOpen && (appBrowse || !appHosted)} onToggleApps={toggleAppBrowse} apps={openApps} activeAppId={appPanelOpen && !appBrowse ? activeAppId : null} appIcons={appIcons} onSelectApp={selectRailApp} onAppContextMenu={openRailAppContextMenu} onAppPointerDown={(id, event) => appDragRef.current?.begin(id, event)} designOpen={design.active} onToggleDesign={appsSupported ? toggleDesign : undefined} />
+      {designAvailable && design.active && <DesignPane design={design} />}
+      <RightActivityRail unsupported={!appsAvailable} unsupportedHint={appsOffHint(linuxSession)} appsOpen={appPanelOpen && (appBrowse || !appHosted)} onToggleApps={toggleAppBrowse} apps={openApps} activeAppId={appPanelOpen && !appBrowse ? activeAppId : null} appIcons={appIcons} onSelectApp={selectRailApp} onAppContextMenu={openRailAppContextMenu} onAppPointerDown={(id, event) => appDragRef.current?.begin(id, event)} designOpen={design.active} designUnsupported={!designAvailable} designUnsupportedHint={designOffHint(linuxSession)} onToggleDesign={toggleDesign} />
       </div>
       {quickOpenOpen && <QuickOpenDialog
         workspaces={terminalWorkspaceState.workspaces}

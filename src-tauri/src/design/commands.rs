@@ -130,3 +130,9 @@ pub fn design_element_box(app: tauri::AppHandle, project: String, el: String) ->
 pub fn design_launched_stop(id: String) -> bool {
     super::launch::stop(&id)
 }
+
+/// Whether design mode can host apps in this desktop session, and why not when unavailable.
+#[tauri::command(async)]
+pub fn design_availability() -> crate::app_panel::DesignAvailability {
+    crate::app_panel::design_availability()
+}

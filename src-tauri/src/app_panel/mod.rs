@@ -40,6 +40,10 @@ use imp_windows as imp;
 mod imp_linux;
 #[cfg(target_os = "linux")]
 use imp_linux as imp;
+#[cfg(target_os = "linux")]
+pub(crate) use imp_linux::{
+    active_window, clean_launch_env, rescue_x11_window, ActiveWindow, Units,
+};
 #[cfg(not(windows))]
 mod imp_other;
 #[cfg(not(any(windows, target_os = "linux")))]

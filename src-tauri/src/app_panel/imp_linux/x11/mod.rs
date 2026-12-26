@@ -14,6 +14,7 @@ use x11rb::wrapper::ConnectionExt as _;
 mod capture;
 mod change;
 mod connection;
+pub(crate) mod rescue;
 pub(super) mod rules;
 pub(super) mod sandbox;
 mod windows;
@@ -60,6 +61,8 @@ struct Before {
 struct Attached {
     main: Window,
     before: Before,
+    /// Latest `_NET_FRAME_EXTENTS` observed on this window (used to predict decoration stripping).
+    last_net: Insets,
     /// What shows of it, relative to its frame.
     clip: Option<PhysicalRect>,
     /// The window manager was asked to leave its title bar away.
@@ -217,6 +220,7 @@ impl Attached {
         });
         link.move_client(id, client, &look)?;
         link.cut(id, part)?;
+        self.last_net = look.net;
         self.seen.asked = Some(frame_of(client, look.margins));
         self.asked_at = Some(Instant::now());
         Ok(window)
@@ -224,6 +228,7 @@ impl Attached {
 
     /// Tells a drag by the user, and repairs what others changed about the window.
     fn follow(&mut self, link: &Link, id: Window, look: &mut Look) -> Result<(), HostError> {
+        self.last_net = look.net;
         let info = &mut look.info;
         self.seen.since_asked = self.asked_at.map(|at| at.elapsed());
         let still = info.minimized || info.maximized || info.fullscreen;
@@ -254,49 +259,11 @@ impl Attached {
 
     /// Removes everything that was put on the window; its place and state are left as they are.
     fn strip(&self, link: &Link, id: Window) -> Result<(), HostError> {
-        link.set_shapes(id, &self.before.shapes)?;
-        if self.bare {
-            let hints = redecorated(self.before.hints.as_deref());
-            link.set_numbers(id, link.atoms._MOTIF_WM_HINTS, &hints)?;
-        }
-        Ok(())
+        self.before.strip(link, id, self.bare)
     }
 
     fn give_back(&self, link: &Link, id: Window, saved: PhysicalRect) -> Result<(), HostError> {
-        self.strip(link, id)?;
-        let a = &link.atoms;
-        let full = (a._NET_WM_STATE_FULLSCREEN, 0);
-        let sides = (
-            a._NET_WM_STATE_MAXIMIZED_HORZ,
-            a._NET_WM_STATE_MAXIMIZED_VERT,
-        );
-        let mut look = link.look(id)?;
-        if self.bare && look.mapped {
-            // The frame is drawn a moment later, and moves the window once more.
-            link.wait(STATE_WAIT, || {
-                look = link.look(id)?;
-                Ok(look.net.top > 0)
-            })?;
-        }
-        if look.info.fullscreen && !self.before.fullscreen {
-            link.set_states(id, false, full)?;
-        }
-        if look.info.maximized && !self.before.maximized {
-            link.set_states(id, false, sides)?;
-        }
-        // The title bar comes back with the hints, so the old margins count again.
-        let client = client_of(saved, self.before.margins);
-        link.move_client(id, client, &look)?;
-        if look.info.minimized || !look.mapped {
-            link.unminimize(id)?;
-        }
-        if self.before.maximized && !look.info.maximized {
-            link.set_states(id, true, sides)?;
-        }
-        if self.before.fullscreen && !look.info.fullscreen {
-            link.set_states(id, true, full)?;
-        }
-        Ok(())
+        self.before.give_back(link, id, saved, self.bare)
     }
 }
 
@@ -368,7 +335,7 @@ impl LinuxHost for X11Host {
         self.call(|link, hosted| {
             let look = link.look(id)?;
             if let Some(attached) = hosted.get_mut(&id) {
-                (attached.main, attached.leaving) = (main, false);
+                (attached.main, attached.leaving, attached.last_net) = (main, false, look.net);
                 return Ok(attached.before.frame);
             }
             let frame = look.info.frame;
@@ -383,6 +350,7 @@ impl LinuxHost for X11Host {
             let attached = Attached {
                 main,
                 before,
+                last_net: look.net,
                 clip: None,
                 bare: false,
                 seen: Seen {
@@ -467,5 +435,13 @@ impl LinuxHost for X11Host {
             ZAction::MainBelowApp => link.stack(main, id, false),
             ZAction::AppAboveMain { .. } => link.stack(id, main, true),
         })
+    }
+
+    fn rescue_state(&self, window: WindowId) -> Option<crate::app_panel_rescue::X11RescueState> {
+        self.attached_rescue_state(window)
+    }
+
+    fn will_strip_decorations(&self, window: WindowId, placement: &Placement) -> bool {
+        self.will_strip(window, placement)
     }
 }

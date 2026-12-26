@@ -55,6 +55,7 @@ pub struct Session {
     pub(super) leaving: Mutex<Vec<Leaving>>,
     /// Held while a window is taken over or given back: a late retry must not hit a new tab.
     pub(super) changing_hands: Mutex<()>,
+    pub(super) rescue: rescue::Rescue,
     pub(super) close_wait: Duration,
     pub(super) retry_every: Duration,
 }
@@ -73,6 +74,7 @@ impl Session {
             open_lock: Mutex::new(()),
             leaving: Mutex::new(Vec::new()),
             changing_hands: Mutex::new(()),
+            rescue: rescue::Rescue::new(),
             close_wait: CLOSE_WAIT,
             retry_every: RETRY_EVERY,
         }
@@ -257,31 +259,15 @@ impl Session {
         self.apply_now();
     }
 
-    /// The visible part of the active hosted window as a raw frame for the page.
+    /// The visible part of the active hosted window as a raw frame for the page (or the whole
+    /// window frame when it is currently hidden).
     pub fn snapshot(&self) -> Result<Vec<u8>, String> {
-        let (window, placed, dock) = {
+        let target = {
             let panel = self.lock_panel();
-            let applied = panel.applied;
-            match (applied.hwnd, applied.placed, applied.rect) {
-                (Some(window), Some(placed), Some(dock))
-                    if applied.visible && !applied.suspended =>
-                {
-                    (window, placed, dock)
-                }
-                _ => return Err("No visible hosted window to capture".to_owned()),
-            }
+            design_launch::snapshot_target(&panel)
+                .ok_or_else(|| "No visible hosted window to capture".to_owned())?
         };
-        let frame = self.host.capture(window).map_err(|e| e.to_string())?;
-        let (w, h, mut pixels) = crop_bgra(&frame.pixels, frame.width, frame.height, placed.clip)
-            .ok_or("Nothing to capture")?;
-        if looks_blank(&pixels) {
-            return Err("Capture was blank".to_owned());
-        }
-        for px in pixels.chunks_exact_mut(4) {
-            px[3] = 255;
-        }
-        let offset = snapshot_offset(placed.outer, placed.clip, dock);
-        Ok(snapshot_bytes(w as u32, h as u32, offset, &pixels))
+        design_launch::capture_target(self.host.as_ref(), target)
     }
 
     pub fn state(&self) -> PanelState {
@@ -313,28 +299,35 @@ impl Session {
             return;
         };
         panel.applied = Applied::default();
+        let rescue_path = self.rescue_path(&panel);
         let entries = panel.registry.drain();
         drop(panel);
         let mut drained: Vec<(WindowId, PhysicalRect)> = entries
             .iter()
             .map(|e| (e.hwnd, restore_geometry(&e.saved)))
             .collect();
-        // Held for bookkeeping only, so never busy for long; the panic hook may hold it itself.
-        if let Ok(mut leaving) = self.leaving.try_lock() {
-            drained.extend(leaving.drain(..).map(|l| (l.window, l.saved)));
-        }
+        // Held for bookkeeping only, so never busy for long; the panic hook may hold them itself.
+        let pending_drained = self.drain_pending_for_exit(&mut drained);
         if let Some(d) = driver.as_mut() {
             d.applied = Applied::default();
+            d.rescue_last = None;
         }
-        if drained.is_empty() {
-            return;
-        }
-        let host = Arc::clone(&self.host);
-        run_bounded(limit, move || {
-            for (window, saved) in drained {
-                let _ = host.release(window, saved);
-            }
-        });
+        let released = if drained.is_empty() {
+            true
+        } else {
+            let host = Arc::clone(&self.host);
+            run_bounded(limit, move || {
+                let mut ok = true;
+                for (window, saved) in drained {
+                    if !matches!(host.release(window, saved), Ok(()) | Err(HostError::Gone)) {
+                        ok = false;
+                    }
+                }
+                ok
+            })
+            .unwrap_or(false)
+        };
+        self.finish_rescue_on_exit(rescue_path, pending_drained && released);
     }
 
     /// Yerminal's own main window: the one known already while it exists, else the ordinary window

@@ -4,20 +4,21 @@ use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 
 mod browser;
+mod design_launch;
 pub(super) mod detect;
 mod giveback;
 mod gnome;
 mod host;
-// `wait_for_window` is for programs the design area starts, which come later.
-#[allow(dead_code)]
 mod launch;
 pub(super) mod launch_env;
 mod own_app;
 mod pass;
+mod rescue;
 mod session;
 mod x11;
 
 use detect::*;
+pub(crate) use host::Units;
 use host::*;
 use session::*;
 
@@ -105,6 +106,12 @@ fn hooks(app: &AppHandle, session: &Arc<Session>) -> Hooks {
     }
 }
 
+fn remember_rescue_dir(session: &Session, app: &AppHandle) {
+    if let Ok(dir) = app.path().app_data_dir() {
+        session.remember_rescue_dir(dir);
+    }
+}
+
 /// Opens a site in the user's own browser or one of the user's own apps. The program is looked up
 /// inside the launch, so an app that is already open is only activated.
 pub fn open(
@@ -116,6 +123,7 @@ pub fn open(
     let Some(session) = session() else {
         return imp_other::open(app, id, launch, rect);
     };
+    remember_rescue_dir(session, app);
     let (custom, mode) = match &launch {
         Launch::Browser(site) => (false, site.mode),
         Launch::Custom(_) => (true, app_panel_apps::WindowMode::default()),
@@ -158,7 +166,10 @@ pub fn open_url(
 
 pub fn activate(app: &AppHandle, id: &str, rect: DockRect) -> Result<PanelState, String> {
     match session() {
-        Some(session) => session.activate(id, view(app, rect)?),
+        Some(session) => {
+            remember_rescue_dir(session, app);
+            session.activate(id, view(app, rect)?)
+        }
         None => imp_other::activate(app, id, rect),
     }
 }
@@ -166,6 +177,7 @@ pub fn activate(app: &AppHandle, id: &str, rect: DockRect) -> Result<PanelState,
 pub fn place(app: &AppHandle, rect: DockRect, seq: u64) -> Result<(), String> {
     match session() {
         Some(session) => {
+            remember_rescue_dir(session, app);
             session.place(view(app, rect)?, seq);
             Ok(())
         }
@@ -175,7 +187,10 @@ pub fn place(app: &AppHandle, rect: DockRect, seq: u64) -> Result<(), String> {
 
 pub fn close(app: &AppHandle, id: &str, rect: DockRect) -> Result<PanelState, String> {
     match session() {
-        Some(session) => Ok(session.close(id, view(app, rect)?)),
+        Some(session) => {
+            remember_rescue_dir(session, app);
+            Ok(session.close(id, view(app, rect)?))
+        }
         None => imp_other::close(app, id, rect),
     }
 }
@@ -203,6 +218,7 @@ pub fn set_mode(
     let Some(session) = session() else {
         return imp_other::set_mode(app, id, free, rect);
     };
+    remember_rescue_dir(session, app);
     let state = session.set_mode(id, free, view(app, rect)?)?;
     // A preference only: the mode is applied even when it cannot be stored.
     let _ =
@@ -219,7 +235,16 @@ pub fn state() -> PanelState {
 }
 
 pub fn rescue_orphans(app: &AppHandle) {
-    imp_other::rescue_orphans(app);
+    if detect(&SessionEnv::read()) != SessionKind::X11 {
+        return imp_other::rescue_orphans(app);
+    }
+    if let Ok(dir) = app.path().app_data_dir() {
+        app_panel_rescue::rescue_orphans(&dir);
+    }
+}
+
+pub(crate) fn rescue_x11_window(record: &crate::app_panel_rescue::RescueWindow) {
+    x11::rescue::rescue_window(record);
 }
 
 /// Asks nobody whether the backend is there: this runs in the panic hook too.
@@ -241,7 +266,79 @@ pub fn app_icon(id: &str) -> Option<String> {
 }
 
 pub fn start_for_design(spec: &LaunchSpec) -> Result<Started, LaunchError> {
-    imp_other::start_for_design(spec)
+    design_launch::start_for_design(spec)
+}
+
+pub fn design_availability() -> DesignAvailability {
+    design_launch::availability()
+}
+
+pub fn clean_launch_env(command: &mut std::process::Command) {
+    launch_env::clean(command);
+}
+
+/// The active hosted window on Linux, for reading its element tree in design mode.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActiveWindow {
+    pub app: String,
+    pub id: WindowId,
+    pub pid: u32,
+    pub title: String,
+    /// Visible frame size in device pixels (width, height).
+    pub size: (i32, i32),
+    /// Server-side title bar height in device pixels (0 when unknown or client-side).
+    pub caption: i32,
+    /// Visible clip box relative to the frame, in device pixels (None: whole frame).
+    pub clip: Option<PhysicalRect>,
+    pub scale: f64,
+    pub units: Units,
+}
+
+/// The active hosted window, combining the panel's last placement with live window metadata.
+pub fn active_window() -> Option<ActiveWindow> {
+    let session = session()?;
+    let (app, id, scale, placed) = {
+        let panel = lock_panel();
+        let app = panel.registry.active_id()?.to_owned();
+        let id = panel.registry.entries().iter().find(|e| e.id == app)?.hwnd;
+        let placed = panel.applied.placed.filter(|_| panel.applied.hwnd == Some(id));
+        (app, id, panel.scale, placed)
+    };
+    let units = session.host.profile().units;
+    let windows = session.host.list().ok()?;
+    let info = windows.into_iter().find(|w| w.id == id)?;
+    let dev = to_device(info.frame, units, scale);
+    let size = if dev.width > 0 && dev.height > 0 {
+        (dev.width, dev.height)
+    } else {
+        let p = placed?;
+        (p.outer.width, p.outer.height)
+    };
+    if size.0 <= 0 || size.1 <= 0 {
+        return None;
+    }
+    let caption = to_device(
+        PhysicalRect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: info.caption.max(0),
+        },
+        units,
+        scale,
+    )
+    .height;
+    Some(ActiveWindow {
+        app,
+        id,
+        pid: info.pid,
+        title: info.title,
+        size,
+        caption,
+        clip: placed.map(|p| p.clip),
+        scale,
+        units,
+    })
 }
 
 /// Hosts the window of a program the design area started, the same way as one of the user's own
@@ -255,11 +352,19 @@ pub fn open_launched(
     let Some(session) = session() else {
         return imp_other::open_launched(app, id, hwnd, rect);
     };
+    remember_rescue_dir(session, app);
     let request = OpenRequest {
         id,
         custom: true,
         mode: app_panel_apps::WindowMode::default(),
         free: app_panel_apps::stored_free_rect(app, id).map(PhysicalRect::from),
     };
-    session.open_with(request, view(app, rect)?, hooks(app, session), |_| Ok(hwnd))
+    session.open_with(request, view(app, rect)?, hooks(app, session), |host| {
+        let windows = host.list().map_err(|e| e.to_string())?;
+        windows
+            .iter()
+            .any(|w| w.id == hwnd)
+            .then_some(hwnd)
+            .ok_or_else(|| "The program the agent started has closed its window".to_owned())
+    })
 }
