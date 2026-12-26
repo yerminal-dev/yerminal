@@ -1,23 +1,38 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { colorWithAlpha, mixColors, parseCssColor, type RgbColor } from "./spaceColors";
 import type { SpaceCamera, SpaceSize } from "./spaceTypes";
 
 type Props = {
-  camera: SpaceCamera;
+  cameraRef: MutableRefObject<SpaceCamera>;
   viewport: SpaceSize;
   animationOn: boolean;
   subscribeFrame: (listener: (now: number, dt: number) => void) => () => void;
 };
 
-type Palette = { background: string; accent: string; text: string; surface: string };
+type Palette = {
+  background: string;
+  accent: RgbColor;
+  text: RgbColor;
+  muted: RgbColor;
+  surface: RgbColor;
+};
+
+const FALLBACK_BACKGROUND = "#120d07";
+const FALLBACK_ACCENT = "#ffc665";
+const FALLBACK_TEXT = "#ece1d4";
+const FALLBACK_MUTED = "#a29ba0";
+const FALLBACK_SURFACE = "#201b13";
 
 function readPalette(root: Element | null): Palette {
   const style = root ? getComputedStyle(root) : null;
   const value = (name: string, fallback: string) => style?.getPropertyValue(name).trim() || fallback;
+  const background = value("--theme-background", FALLBACK_BACKGROUND);
   return {
-    background: value("--theme-background", "#120d07"),
-    accent: value("--theme-accent", "#ffc665"),
-    text: value("--theme-text", "#ece1d4"),
-    surface: value("--theme-surface", "#201b13"),
+    background,
+    accent: parseCssColor(value("--theme-accent", FALLBACK_ACCENT)) ?? parseCssColor(FALLBACK_ACCENT)!,
+    text: parseCssColor(value("--theme-text", FALLBACK_TEXT)) ?? parseCssColor(FALLBACK_TEXT)!,
+    muted: parseCssColor(value("--text-muted", FALLBACK_MUTED)) ?? parseCssColor(FALLBACK_MUTED)!,
+    surface: parseCssColor(value("--theme-surface", FALLBACK_SURFACE)) ?? parseCssColor(FALLBACK_SURFACE)!,
   };
 }
 
@@ -33,7 +48,7 @@ const STARS = Array.from({ length: 72 }, (_, index) => {
   };
 });
 
-export function SpaceBackdrop({ camera, viewport, animationOn, subscribeFrame }: Props) {
+export function SpaceBackdrop({ cameraRef, viewport, animationOn, subscribeFrame }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const shellRef = useRef<Element | null>(null);
   const [themeVersion, setThemeVersion] = useState(0);
@@ -60,20 +75,22 @@ export function SpaceBackdrop({ camera, viewport, animationOn, subscribeFrame }:
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     context.fillStyle = palette.background;
     context.fillRect(0, 0, width, height);
+    const camera = cameraRef.current;
     const drift = animationOn ? time : 0;
     const zoom = Math.max(0.08, camera.z);
     const scale = 1 + (zoom - 1) * 0.22;
     const cloud = context.createRadialGradient(width * 0.22, height * 0.18, 0, width * 0.22, height * 0.18, Math.max(width, height) * 0.55);
-    cloud.addColorStop(0, `${palette.accent}22`);
-    cloud.addColorStop(0.45, `${palette.surface}33`);
-    cloud.addColorStop(1, "transparent");
+    cloud.addColorStop(0, colorWithAlpha(palette.accent, 0.13));
+    cloud.addColorStop(0.45, colorWithAlpha(palette.surface, 0.2));
+    cloud.addColorStop(1, colorWithAlpha(palette.surface, 0));
     context.fillStyle = cloud;
     context.fillRect(0, 0, width, height);
     const cloudTwo = context.createRadialGradient(width * 0.78, height * 0.76, 0, width * 0.78, height * 0.76, Math.max(width, height) * 0.48);
-    cloudTwo.addColorStop(0, `${palette.text}10`);
-    cloudTwo.addColorStop(1, "transparent");
+    cloudTwo.addColorStop(0, colorWithAlpha(palette.text, 0.06));
+    cloudTwo.addColorStop(1, colorWithAlpha(palette.text, 0));
     context.fillStyle = cloudTwo;
     context.fillRect(0, 0, width, height);
+    const cool = mixColors(palette.text, palette.accent, 0.35);
     for (const star of STARS) {
       const parallaxX = camera.x * 0.03 * (0.4 + star.size * 0.4);
       const parallaxY = camera.y * 0.03 * (0.4 + star.size * 0.4);
@@ -83,14 +100,13 @@ export function SpaceBackdrop({ camera, viewport, animationOn, subscribeFrame }:
       if (y < 0) y += height;
       const twinkle = 0.45 + 0.35 * Math.sin(star.phase + drift * 0.8);
       const alpha = Math.min(1, Math.max(0.12, twinkle));
-      context.fillStyle = star.tint === 0 ? palette.accent : star.tint === 1 ? palette.text : "#b9c1d4";
-      context.globalAlpha = alpha * (0.35 + star.size * 0.35);
+      const color = star.tint === 0 ? palette.accent : star.tint === 1 ? palette.text : star.tint === 2 ? palette.muted : cool;
+      context.fillStyle = colorWithAlpha(color, alpha * (0.35 + star.size * 0.35));
       context.beginPath();
       context.arc(x, y, star.size, 0, Math.PI * 2);
       context.fill();
     }
-    context.globalAlpha = 1;
-  }, [animationOn, camera.x, camera.y, camera.z, palette, viewport.height, viewport.width]);
+  }, [animationOn, cameraRef, palette, viewport.height, viewport.width]);
 
   useEffect(() => {
     const shell = canvasRef.current?.closest(".app-shell") ?? document.querySelector(".app-shell");
@@ -106,13 +122,10 @@ export function SpaceBackdrop({ camera, viewport, animationOn, subscribeFrame }:
     draw(timeRef.current);
   }, [draw, themeVersion]);
 
-  useEffect(() => {
-    if (!animationOn) return;
-    return subscribeFrame((now) => {
-      timeRef.current = now / 1000;
-      draw(timeRef.current);
-    });
-  }, [animationOn, subscribeFrame, draw]);
+  useEffect(() => subscribeFrame((now) => {
+    timeRef.current = now / 1000;
+    draw(timeRef.current);
+  }), [subscribeFrame, draw]);
 
   return <canvas ref={canvasRef} className="space-backdrop" aria-hidden="true" />;
 }

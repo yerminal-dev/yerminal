@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { edgeAtPoint, fitPadding, resizeRect } from "../../src/features/terminal/space/spaceInteraction";
+import { useTerminalSpace, type UseTerminalSpaceArgs } from "../../src/features/terminal/space/useTerminalSpace";
+import { spaceStorageKey, writeSpaceDoc, defaultSpaceDoc } from "../../src/features/terminal/space/spaceStorage";
 
 const box = { left: 0, top: 0, width: 1000, height: 800 };
 
@@ -28,5 +32,95 @@ describe("space window interaction geometry", () => {
     expect(fitPadding(100, 100)).toBe(36);
     expect(fitPadding(3840, 2160)).toBe(90);
     expect(fitPadding(1000, 800)).toBe(40);
+  });
+});
+
+
+const session = (id: string) => ({ id, name: id, shell: "bash" as const, shellLabel: "bash", workingDirectory: null, exited: false });
+const defaultArgs = (overrides: Partial<UseTerminalSpaceArgs> = {}): UseTerminalSpaceArgs => ({
+  workspaceId: "w-hook",
+  groups: [{ id: "g1", terminalIds: ["a", "b"] }],
+  terminals: [session("a"), session("b")],
+  activeGroupId: "g1",
+  activeTerminalId: "a",
+  restoring: false,
+  ...overrides,
+});
+
+function pointerEvent(clientX: number, clientY: number, pointerId = 1) {
+  const currentTarget = {
+    setPointerCapture: vi.fn(),
+    hasPointerCapture: () => false,
+    releasePointerCapture: vi.fn(),
+  };
+  return { button: 0, pointerId, clientX, clientY, preventDefault: vi.fn(), stopPropagation: vi.fn(), currentTarget } as unknown as ReactPointerEvent<HTMLElement>;
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  writeSpaceDoc("w-hook", { ...defaultSpaceDoc(), mode: "floating", cameraSet: true, animation: false });
+});
+afterEach(() => { localStorage.clear(); });
+
+describe("useTerminalSpace hook interactions", () => {
+  it("does not dock when the header is clicked near an edge without moving, but docks on a real drag to the edge", () => {
+    const onDock = vi.fn();
+    const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: defaultArgs({ onDockToTiledLayout: onDock }) });
+    act(() => hook.result.current.startDrag("a", pointerEvent(500, 10)));
+    act(() => hook.result.current.endDrag("a", pointerEvent(500, 10)));
+    expect(onDock).not.toHaveBeenCalled();
+    expect(hook.result.current.mode).toBe("floating");
+
+    act(() => hook.result.current.startDrag("a", pointerEvent(500, 300)));
+    act(() => hook.result.current.moveDrag("a", pointerEvent(500, 10)));
+    act(() => hook.result.current.endDrag("a", pointerEvent(500, 10)));
+    expect(onDock).toHaveBeenCalledWith("a", "top");
+    expect(hook.result.current.mode).toBe("tiled");
+  });
+
+  it("nudges only the axis named by the handle, respects the minimum size and ignores tiled mode", () => {
+    const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: defaultArgs() });
+    const initial = hook.result.current.rects.a;
+    let handled = false;
+    act(() => { handled = hook.result.current.nudgeResize("a", "right", "ArrowRight"); });
+    expect(handled).toBe(true);
+    expect(hook.result.current.rects.a.width).toBe(initial.width + 24);
+    expect(hook.result.current.rects.a.height).toBe(initial.height);
+
+    act(() => { hook.result.current.nudgeResize("a", "top", "ArrowDown"); });
+    expect(hook.result.current.rects.a.height).toBe(initial.height - 24);
+    expect(hook.result.current.rects.a.y).toBe(initial.y + 24);
+    expect(hook.result.current.nudgeResize("a", "bottom", "ArrowLeft")).toBe(false);
+    expect(hook.result.current.nudgeResize("a", "left", "ArrowUp")).toBe(false);
+
+    act(() => hook.result.current.setMode("tiled"));
+    expect(hook.result.current.nudgeResize("a", "right", "ArrowRight")).toBe(false);
+  });
+
+  it("keeps manual positions per layout and restores them when switching back", () => {
+    const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: defaultArgs() });
+    act(() => hook.result.current.startDrag("a", pointerEvent(300, 300)));
+    act(() => hook.result.current.moveDrag("a", pointerEvent(390, 345)));
+    act(() => hook.result.current.endDrag("a", pointerEvent(390, 345)));
+    const moved = hook.result.current.rects.a;
+    expect(moved.x).not.toBe(hook.result.current.rects.b.x);
+    act(() => hook.result.current.setLayout("lanes"));
+    expect(hook.result.current.layout).toBe("lanes");
+    const lanesRect = hook.result.current.rects.a;
+    expect({ x: lanesRect.x, y: lanesRect.y }).not.toEqual({ x: moved.x, y: moved.y });
+    act(() => hook.result.current.setLayout("constellations"));
+    expect(hook.result.current.rects.a).toMatchObject({ x: moved.x, y: moved.y, width: moved.width, height: moved.height });
+  });
+
+  it("syncs selection when activeTerminalId changes and clears it when the terminal closes", () => {
+    const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: defaultArgs() });
+    expect(hook.result.current.selectedId).toBe("a");
+    hook.rerender(defaultArgs({ activeTerminalId: "b" }));
+    expect(hook.result.current.selectedId).toBe("b");
+    hook.rerender(defaultArgs({ activeTerminalId: "b", terminals: [session("b")], groups: [{ id: "g1", terminalIds: ["b"] }] }));
+    expect(hook.result.current.selectedId).toBe("b");
+    hook.rerender(defaultArgs({ activeTerminalId: null, terminals: [], groups: [{ id: "g1", terminalIds: [] }] }));
+    expect(hook.result.current.selectedId).toBeNull();
+    void spaceStorageKey;
   });
 });

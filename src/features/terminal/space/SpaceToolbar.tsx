@@ -20,7 +20,7 @@ type Props = {
 };
 
 export function SpaceToolbar(props: Props) {
-  return <div className="space-toolbar" data-space-chrome="true" role="toolbar" aria-label="Space controls" onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
+  return <div className="space-toolbar" data-space-chrome="true" role="toolbar" aria-label="Space controls" title="At 100% the wheel scrolls this terminal; Ctrl+wheel zooms" onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
     <div className="space-toolbar-group" role="group" aria-label="Space layout">
       <button type="button" aria-pressed={props.layout === "constellations"} onClick={() => props.onLayout("constellations")} title="Arrange groups and sub-agents as constellations">Constellations</button>
       <button type="button" aria-pressed={props.layout === "lanes"} onClick={() => props.onLayout("lanes")} title="Arrange each group in a horizontal lane">Lanes</button>

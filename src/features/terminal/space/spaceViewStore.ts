@@ -4,10 +4,9 @@ export type SpaceLook = {
   workspaceId: string;
   selectedId: string | null;
   selectedNearOnScreen: boolean;
-  onScreenNearIds: readonly string[];
 };
 
-const EMPTY: SpaceLook = { workspaceId: "", selectedId: null, selectedNearOnScreen: false, onScreenNearIds: [] };
+const EMPTY: SpaceLook = { workspaceId: "", selectedId: null, selectedNearOnScreen: false };
 let look: SpaceLook = EMPTY;
 let active = false;
 const listeners = new Set<() => void>();
@@ -27,8 +26,7 @@ export function setSpaceLook(next: SpaceLook | null): void {
   }
   active = true;
   if (look.workspaceId === next.workspaceId && look.selectedId === next.selectedId
-    && look.selectedNearOnScreen === next.selectedNearOnScreen
-    && look.onScreenNearIds.join("\u0000") === next.onScreenNearIds.join("\u0000")) return;
+    && look.selectedNearOnScreen === next.selectedNearOnScreen) return;
   look = next;
   notify();
 }

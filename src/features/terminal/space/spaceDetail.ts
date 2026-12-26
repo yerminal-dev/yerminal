@@ -23,8 +23,8 @@ export function farTierFor(screenWidth: number, screenHeight: number): number {
   if (screenWidth >= 392 && screenHeight >= 166) return 7;
   if (screenWidth >= 284 && screenHeight >= 111) return 6;
   if (screenWidth >= 159 && screenHeight >= 74) return 5;
-  if (screenWidth >= 127.5 && screenHeight >= 45) return 4;
-  if (screenWidth >= 99.5 && screenHeight >= 31) return 2;
+  if (screenWidth >= 124 && screenHeight >= 42) return 4;
+  if (screenWidth >= 96 && screenHeight >= 44) return 2;
   if (screenWidth >= 57.5 && screenHeight >= 27) return 1;
   return 0;
 }

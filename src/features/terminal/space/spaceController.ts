@@ -2,11 +2,13 @@ import type { DetailResult } from "./spaceDetail";
 import type { SpaceLink } from "./spaceLinks";
 import type { SpaceGroupInfo } from "./spaceLayouts";
 import type { SpaceCamera, SpaceDetail, SpaceFilter, SpaceLayoutKind, SpacePoint, SpaceRect, SpaceSize, TerminalDockEdge, TerminalLayoutMode } from "./spaceTypes";
+import type { MutableRefObject } from "react";
 import type { TerminalSession } from "../terminalTypes";
 import type { SpaceInteractionControls } from "./useSpaceInteractions";
 
 export type TerminalSpaceController = {
   mode: TerminalLayoutMode;
+  ready: boolean;
   setMode: (mode: TerminalLayoutMode) => void;
   layout: SpaceLayoutKind;
   setLayout: (layout: SpaceLayoutKind) => void;
@@ -16,6 +18,10 @@ export type TerminalSpaceController = {
   reducedMotion: boolean;
   toggleAnimation: () => void;
   camera: SpaceCamera;
+  cameraRef: MutableRefObject<SpaceCamera>;
+  getCamera: () => SpaceCamera;
+  subscribeCamera: (listener: (camera: SpaceCamera) => void) => () => void;
+  viewportVisible: boolean;
   selectedId: string | null;
   selectTerminal: (sessionId: string | null, focusTerminal?: boolean) => void;
   rects: Record<string, SpaceRect>;

@@ -1,9 +1,12 @@
-import { useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, type KeyboardEvent, type MutableRefObject, type PointerEvent } from "react";
+import { safeReleasePointerCapture, safeSetPointerCapture } from "./spaceInteraction";
 import type { SpaceGroupInfo } from "./spaceLayouts";
-import type { SpaceCamera, SpacePoint, SpaceRect, SpaceSize } from "./spaceTypes";
+import { placeMinimapLabels } from "./spaceMinimapMath";
+import type { SpaceCamera, SpaceFilter, SpacePoint, SpaceRect, SpaceSize } from "./spaceTypes";
 
 type Props = {
-  camera: SpaceCamera;
+  cameraRef: MutableRefObject<SpaceCamera>;
+  subscribeCamera: (listener: (camera: SpaceCamera) => void) => () => void;
   viewport: SpaceSize;
   rects: Record<string, SpaceRect>;
   groups: SpaceGroupInfo[];
@@ -11,6 +14,7 @@ type Props = {
   worldBounds: SpaceRect;
   waitingIds: string[];
   selectedId: string | null;
+  filter: SpaceFilter;
   terminalState: (id: string) => string;
   onCenter: (point: SpacePoint, animate: boolean) => void;
 };
@@ -19,8 +23,10 @@ const WIDTH = 168;
 const HEIGHT = 98;
 const PAD = 6;
 
-export function SpaceMinimap({ camera, viewport, rects, groups, groupNames, worldBounds, waitingIds, selectedId, terminalState, onCenter }: Props) {
+export function SpaceMinimap(props: Props) {
+  const { cameraRef, subscribeCamera, viewport, rects, groups, groupNames, worldBounds, waitingIds, selectedId, filter, terminalState, onCenter } = props;
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const viewRef = useRef<SVGRectElement | null>(null);
   const draggingRef = useRef(false);
   const minX = worldBounds.x - 60;
   const minY = worldBounds.y - 60;
@@ -32,6 +38,38 @@ export function SpaceMinimap({ camera, viewport, rects, groups, groupNames, worl
   const mapY = (y: number) => PAD + (y - minY) * scaleY;
   const mapW = (width: number) => Math.max(1.5, width * scaleX);
   const mapH = (height: number) => Math.max(1.5, height * scaleY);
+
+  const labels = useMemo(() => {
+    const markerBoxes = Object.values(rects).map((rect) => ({
+      x: mapX(rect.x) - 0.5, y: mapY(rect.y) - 0.5, width: mapW(rect.width) + 1, height: mapH(rect.height) + 1,
+    }));
+    return groups.map((group) => ({
+      id: group.id,
+      text: groupNames[group.id] ?? group.id,
+      box: { x: mapX(group.bounds.x), y: mapY(group.bounds.y), width: mapW(group.bounds.width), height: mapH(group.bounds.height) },
+    })).map((label) => ({ label, markerBoxes }));
+  }, [rects, groups, groupNames, worldBounds.width, worldBounds.height]);
+  const placements = useMemo(() => {
+    if (labels.length === 0) return {};
+    return placeMinimapLabels(labels.map((item) => item.label), labels[0].markerBoxes, WIDTH, HEIGHT);
+  }, [labels]);
+
+  useEffect(() => {
+    const updateView = () => {
+      const element = viewRef.current;
+      if (!element) return;
+      const camera = cameraRef.current;
+      const viewWorld = { x: camera.x, y: camera.y, width: viewport.width / camera.z, height: viewport.height / camera.z };
+      element.setAttribute("x", mapX(viewWorld.x).toFixed(2));
+      element.setAttribute("y", mapY(viewWorld.y).toFixed(2));
+      element.setAttribute("width", Math.max(2, mapW(viewWorld.width)).toFixed(2));
+      element.setAttribute("height", Math.max(2, mapH(viewWorld.height)).toFixed(2));
+    };
+    updateView();
+    return subscribeCamera(updateView);
+    // Mapping props change only on layout/resize, not on camera moves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraRef, subscribeCamera, viewport.width, viewport.height, minX, minY, spanX, spanY]);
 
   const pointFromEvent = (event: PointerEvent<SVGSVGElement>): SpacePoint | null => {
     const element = svgRef.current;
@@ -51,6 +89,7 @@ export function SpaceMinimap({ camera, viewport, rects, groups, groupNames, worl
     if (!keys.includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
+    const camera = cameraRef.current;
     const center = { x: camera.x + viewport.width / (2 * camera.z), y: camera.y + viewport.height / (2 * camera.z) };
     const stepX = Math.max(40, worldBounds.width * 0.12);
     const stepY = Math.max(40, worldBounds.height * 0.12);
@@ -61,13 +100,8 @@ export function SpaceMinimap({ camera, viewport, rects, groups, groupNames, worl
     onCenter(center, false);
   };
 
-  const viewWorld = {
-    x: camera.x,
-    y: camera.y,
-    width: viewport.width / camera.z,
-    height: viewport.height / camera.z,
-  };
   return <div className="space-minimap" data-space-chrome="true" aria-label="Minimap">
+    <div className="space-minimap-head"><span>Map</span><span>click or drag</span></div>
     <svg
       ref={svgRef}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
@@ -76,29 +110,26 @@ export function SpaceMinimap({ camera, viewport, rects, groups, groupNames, worl
       preserveAspectRatio="none"
       tabIndex={0}
       role="img"
-      aria-label="Minimap: click or drag to move the camera"
+      aria-label="Minimap: groups, terminals coloured by status, and the current view"
       onPointerDown={(event) => {
         event.preventDefault();
         event.stopPropagation();
         draggingRef.current = true;
-        event.currentTarget.setPointerCapture?.(event.pointerId);
+        safeSetPointerCapture(event.currentTarget, event.pointerId);
         moveTo(event, false);
       }}
       onPointerMove={(event) => { if (draggingRef.current) moveTo(event, false); }}
       onPointerUp={(event) => {
         draggingRef.current = false;
-        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture?.(event.pointerId);
+        safeReleasePointerCapture(event.currentTarget, event.pointerId);
       }}
       onPointerCancel={() => { draggingRef.current = false; }}
       onWheel={(event) => { event.preventDefault(); event.stopPropagation(); }}
       onKeyDown={onKeyDown}
     >
-      {groups.map((group) => (
-        <g key={group.id} className="space-minimap-group">
-          <rect x={mapX(group.bounds.x)} y={mapY(group.bounds.y)} width={mapW(group.bounds.width)} height={mapH(group.bounds.height)} rx={3} />
-          <text x={mapX(group.label.x + 16)} y={mapY(group.label.y + 22)}>{groupNames[group.id] ?? group.id}</text>
-        </g>
-      ))}
+      {groups.map((group) => <g key={group.id} className="space-minimap-group" data-dim={filter !== "all" && group.id !== filter ? "true" : undefined}>
+        <rect x={mapX(group.bounds.x)} y={mapY(group.bounds.y)} width={mapW(group.bounds.width)} height={mapH(group.bounds.height)} rx={3} />
+      </g>)}
       {Object.entries(rects).map(([id, rect]) => (
         <rect
           key={id}
@@ -106,20 +137,25 @@ export function SpaceMinimap({ camera, viewport, rects, groups, groupNames, worl
           data-state={terminalState(id)}
           data-waiting={waitingIds.includes(id) ? "true" : undefined}
           data-selected={id === selectedId ? "true" : undefined}
-          x={mapX(rect.x)}
-          y={mapY(rect.y)}
-          width={mapW(rect.width)}
-          height={mapH(rect.height)}
-          rx={1.5}
+          x={mapX(rect.x) - 1}
+          y={mapY(rect.y) - 1}
+          width={Math.min(7, Math.max(3, mapW(rect.width)))}
+          height={Math.min(5, Math.max(2.4, mapH(rect.height)))}
+          rx={0.8}
         />
       ))}
-      <rect
-        className="space-minimap-view"
-        x={mapX(viewWorld.x)}
-        y={mapY(viewWorld.y)}
-        width={Math.max(2, mapW(viewWorld.width))}
-        height={Math.max(2, mapH(viewWorld.height))}
-      />
+      <rect ref={viewRef} className="space-minimap-view" x={0} y={0} width={10} height={10} rx={1.5} />
+      {groups.map((group) => {
+        const placement = placements[group.id];
+        if (!placement) return null;
+        return <text
+          key={group.id}
+          className="space-minimap-label"
+          data-dim={filter !== "all" && group.id !== filter ? "true" : undefined}
+          x={placement.x}
+          y={placement.baseline}
+        >{groupNames[group.id] ?? group.id}</text>;
+      })}
     </svg>
   </div>;
 }

@@ -22,7 +22,7 @@ export function SpaceChrome({ space, groups, terminals, groupNames }: Props) {
     return terminal ? terminalStateKind(terminal) : "shell";
   };
   return <>
-    <SpaceBackdrop camera={space.camera} viewport={space.viewport} animationOn={space.animationOn} subscribeFrame={space.subscribeFrame} />
+    <SpaceBackdrop cameraRef={space.cameraRef} viewport={space.viewport} animationOn={space.animationOn} subscribeFrame={space.subscribeFrame} />
     <SpaceToolbar
       layout={space.layout}
       onLayout={space.setLayout}
@@ -46,7 +46,8 @@ export function SpaceChrome({ space, groups, terminals, groupNames }: Props) {
       onNextWaiting={space.nextWaiting}
     />
     <SpaceMinimap
-      camera={space.camera}
+      cameraRef={space.cameraRef}
+      subscribeCamera={space.subscribeCamera}
       viewport={space.viewport}
       rects={space.rects}
       groups={space.groups}
@@ -54,13 +55,15 @@ export function SpaceChrome({ space, groups, terminals, groupNames }: Props) {
       worldBounds={space.worldBounds}
       waitingIds={space.waitingIds}
       selectedId={space.selectedId}
+      filter={space.filter}
       terminalState={terminalState}
       onCenter={space.centerOn}
     />
     <SpaceEdgeMarkers
       waitingIds={space.waitingIds}
       rects={space.rects}
-      camera={space.camera}
+      cameraRef={space.cameraRef}
+      subscribeCamera={space.subscribeCamera}
       viewport={space.viewport}
       isFiltered={space.isFiltered}
       terminalNames={terminalNames}

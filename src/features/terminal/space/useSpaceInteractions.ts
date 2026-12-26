@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { panCameraByScreen, screenToWorld } from "./spaceCamera";
-import { DRAG_THRESHOLD_PX, edgeAtPoint, KEYBOARD_RESIZE_STEP, resizeRect, type SpaceResizeDirection, type SpaceViewportBox } from "./spaceInteraction";
+import { DRAG_THRESHOLD_PX, edgeAtPoint, KEYBOARD_RESIZE_STEP, resizeRect, safeReleasePointerCapture, safeSetPointerCapture, type SpaceResizeDirection, type SpaceViewportBox } from "./spaceInteraction";
 import type { SpaceRect, TerminalDockEdge, TerminalLayoutMode } from "./spaceTypes";
 import type { SpaceCameraControls } from "./useSpaceCamera";
 
@@ -85,7 +85,7 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
     panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY };
     camera.cancelFlight();
     event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    safeSetPointerCapture(event.currentTarget, event.pointerId);
     setPanning(true);
   }, [camera]);
 
@@ -96,7 +96,7 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
     const dy = event.clientY - pan.lastY;
     pan.lastX = event.clientX;
     pan.lastY = event.clientY;
-    if (dx || dy) camera.applyCamera(panCameraByScreen(camera.cameraRef.current, dx, dy));
+    if (dx || dy) camera.setLiveCamera(panCameraByScreen(camera.getCamera(), dx, dy));
     event.preventDefault();
   }, [camera]);
 
@@ -104,18 +104,19 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
     if (panRef.current?.pointerId !== event.pointerId) return;
     panRef.current = null;
     setPanning(false);
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture?.(event.pointerId);
-  }, []);
+    safeReleasePointerCapture(event.currentTarget, event.pointerId);
+    camera.commitCamera();
+  }, [camera]);
 
   const startDrag = useCallback((sessionId: string, event: ReactPointerEvent<HTMLElement>) => {
     if (mode !== "floating" || event.button !== 0) return;
     const rect = rectsRef.current[sessionId];
     if (!rect) return;
     const box = getViewportBox();
-    const world = screenToWorld(camera.cameraRef.current, { x: event.clientX - box.left, y: event.clientY - box.top });
+    const world = screenToWorld(camera.getCamera(), { x: event.clientX - box.left, y: event.clientY - box.top });
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    safeSetPointerCapture(event.currentTarget, event.pointerId);
     dragRef.current = {
       sessionId,
       pointerId: event.pointerId,
@@ -136,7 +137,7 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
     if (!drag || drag.sessionId !== sessionId || drag.pointerId !== event.pointerId) return;
     if (!drag.moved && Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) >= DRAG_THRESHOLD_PX) drag.moved = true;
     const box = getViewportBox();
-    const world = screenToWorld(camera.cameraRef.current, { x: event.clientX - box.left, y: event.clientY - box.top });
+    const world = screenToWorld(camera.getCamera(), { x: event.clientX - box.left, y: event.clientY - box.top });
     setManualRect(sessionId, { ...drag.startRect, x: world.x - drag.offsetX, y: world.y - drag.offsetY });
     setDockTarget(drag.moved ? edgeAtPoint(event.clientX, event.clientY, box) : null);
     event.preventDefault();
@@ -149,11 +150,11 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
     const edge = drag.moved ? edgeAtPoint(event.clientX, event.clientY, getViewportBox()) : null;
     setDraggingSessionId(null);
     setDockTarget(null);
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture?.(event.pointerId);
+    safeReleasePointerCapture(event.currentTarget, event.pointerId);
     if (edge && onDockToTiledLayout) {
       setMode("tiled");
       onDockToTiledLayout(sessionId, edge);
-    } else if (!drag.moved && Math.abs(camera.cameraRef.current.z - 1) > 1e-6) {
+    } else if (!drag.moved && Math.abs(camera.getCamera().z - 1) > 1e-6) {
       onWindowClick?.(sessionId);
     }
   }, [camera, getViewportBox, onDockToTiledLayout, onWindowClick, setMode]);
@@ -163,7 +164,7 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
     dragRef.current = null;
     setDraggingSessionId(null);
     setDockTarget(null);
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture?.(event.pointerId);
+    safeReleasePointerCapture(event.currentTarget, event.pointerId);
   }, []);
 
   const startResize = useCallback((sessionId: string, direction: SpaceResizeDirection, event: ReactPointerEvent<HTMLElement>) => {
@@ -180,7 +181,7 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
     };
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    safeSetPointerCapture(event.currentTarget, event.pointerId);
     selectTerminal(sessionId);
     setResizingSessionId(sessionId);
   }, [mode, rectsRef, selectTerminal]);
@@ -188,8 +189,9 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
   const moveResize = useCallback((sessionId: string, event: ReactPointerEvent<HTMLElement>) => {
     const resize = resizeRef.current;
     if (!resize || resize.sessionId !== sessionId || resize.pointerId !== event.pointerId) return;
-    const deltaX = (event.clientX - resize.startClientX) / camera.cameraRef.current.z;
-    const deltaY = (event.clientY - resize.startClientY) / camera.cameraRef.current.z;
+    const zoom = camera.getCamera().z;
+    const deltaX = (event.clientX - resize.startClientX) / zoom;
+    const deltaY = (event.clientY - resize.startClientY) / zoom;
     setManualRect(sessionId, resizeRect(resize.startRect, resize.direction, deltaX, deltaY));
     event.preventDefault();
   }, [camera, setManualRect]);
@@ -199,7 +201,7 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
     if (!resize || resize.sessionId !== sessionId || resize.pointerId !== event.pointerId) return;
     resizeRef.current = null;
     setResizingSessionId(null);
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture?.(event.pointerId);
+    safeReleasePointerCapture(event.currentTarget, event.pointerId);
   }, []);
 
   const cancelResize = useCallback((sessionId: string, event: ReactPointerEvent<HTMLElement>) => endResize(sessionId, event), [endResize]);

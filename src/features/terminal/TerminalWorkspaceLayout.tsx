@@ -9,6 +9,7 @@ import type { LayoutNode, TerminalSession } from "./terminalTypes";
 import { getLayoutGeometry, getMinimumTerminalLayoutWidth, terminalMenuItems, type LayoutDividerInfo, type LayoutRect } from "./terminalLayoutTree";
 import { SpaceLinksLayer } from "./space/SpaceOverlay";
 import { SpaceSummary, SpaceStateChip, terminalStateKind } from "./space/SpaceSummary";
+import { midLineCount } from "./space/spaceDetail";
 import { SpaceChrome } from "./space/SpaceChrome";
 import { useTerminalSpace } from "./space/useTerminalSpace";
 import { useSpaceViewportHandlers } from "./space/useSpaceViewportHandlers";
@@ -26,7 +27,7 @@ type TerminalWorkspaceLayoutProps = {
   restoringTerminals?: boolean;
   workspaceId: string;
   onDockToTiledLayout: (sessionId: string, edge: "left" | "right" | "top" | "bottom") => void;
-  onModeState: (mode: "tiled" | "floating", setMode: (mode: "tiled" | "floating") => void) => void;
+  onModeState: (mode: "tiled" | "floating", setMode: (mode: "tiled" | "floating") => void, workspaceId: string) => void;
   activeTerminalId: string | null;
   onLinkHint?: (message: string) => void;
   onFocus: (sessionId: string) => void;
@@ -66,8 +67,32 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
     onFocus,
   });
   const spaceActive = space.mode === "floating" && !focusedTerminalId;
-  useEffect(() => onModeState(space.mode, space.setMode), [space.mode, space.setMode, onModeState]);
+  useEffect(() => {
+    if (space.ready) onModeState(space.mode, space.setMode, workspaceId);
+  }, [space.ready, space.mode, space.setMode, onModeState, workspaceId]);
   const viewportHandlers = useSpaceViewportHandlers(space, spaceActive, workspaceId);
+  useEffect(() => {
+    if (!spaceActive) return;
+    const world = surfaceRef.current;
+    if (!world) return;
+    const apply = (camera: { x: number; y: number; z: number }) => {
+      world.style.transform = `translate(${(-camera.x * camera.z).toFixed(2)}px, ${(-camera.y * camera.z).toFixed(2)}px) scale(${camera.z.toFixed(6)})`;
+      world.style.setProperty("--inv", (1 / camera.z).toFixed(6));
+      world.style.setProperty("--space-z", camera.z.toFixed(6));
+    };
+    apply(space.getCamera());
+    const unsubscribe = space.subscribeCamera(apply);
+    return () => {
+      unsubscribe();
+      world.style.transform = "";
+      world.style.removeProperty("--inv");
+      world.style.removeProperty("--space-z");
+    };
+  }, [spaceActive, space.getCamera, space.subscribeCamera]);
+  const focusTerminalInSpace = useCallback((sessionId: string) => {
+    if (spaceActive) space.selectTerminal(sessionId);
+    else onFocus(sessionId);
+  }, [spaceActive, space.selectTerminal, onFocus]);
 
   const tiledAllTerminals = !focusedTerminalId && space.mode === "tiled" && Boolean(layout);
   const minimumTiledWidth = layout ? getMinimumTerminalLayoutWidth(layout) : 0;
@@ -142,7 +167,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
       x: event.clientX,
       y: event.clientY,
       label: `${terminal.name} actions`,
-      items: terminalMenuItems(groups.filter((group) => group.id !== activeGroupId), {
+      items: terminalMenuItems(groups.filter((group) => group.id !== (spaceActive ? space.groupOf[terminal.id] : activeGroupId)), {
         onRename: () => onBeginRename(terminal),
         onMove: (groupId) => onMoveToGroup(terminal.id, groupId),
         onSplit: () => onSplit(terminal.id),
@@ -152,10 +177,6 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
   };
 
   const groupNames = useMemo(() => Object.fromEntries(groups.map((group) => [group.id, group.name])), [groups]);
-
-  const gridStyle = spaceActive ? {
-    transform: `translate(${(-space.camera.x * space.camera.z).toFixed(2)}px, ${(-space.camera.y * space.camera.z).toFixed(2)}px) scale(${space.camera.z.toFixed(6)})`,
-  } : undefined;
 
   return <div
     className={`terminal-layout-scrollport${tiledAllTerminals ? " is-tiled" : ""}${spaceActive ? " is-space" : ""}`}
@@ -172,7 +193,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
   <PointerMenu target={paneMenu} onClose={closePaneMenu} />
   <div
     className={`terminal-layout-surface ${space.mode === "floating" ? "floating-terminal-canvas" : ""}${spaceActive ? " space-world" : ""}${tiledAllTerminals ? " tiled-scroll-canvas" : ""}`}
-    style={spaceActive ? gridStyle : tiledAllTerminals ? { "--terminal-layout-min-width": `${minimumTiledWidth}px` } as CSSProperties : undefined}
+    style={tiledAllTerminals ? { "--terminal-layout-min-width": `${minimumTiledWidth}px` } as CSSProperties : undefined}
     ref={(element) => { surfaceRef.current = element; }}
     data-mode={space.mode}
     data-pane-dragging={draggingPaneId || space.draggingSessionId ? "true" : undefined}
@@ -185,6 +206,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
       groups={space.groups}
       worldBounds={space.worldBounds}
       layout={space.layout}
+      filter={space.filter}
       isFiltered={space.isFiltered}
       groupNames={groupNames}
       onSelectGroup={(groupId) => { space.setFilter(groupId); space.fitGroup(groupId); }}
@@ -245,12 +267,13 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
         }}
         data-terminal-id={terminal.id}
         data-space-terminal-id={spaceActive ? terminal.id : undefined}
-        data-active={spaceActive ? (terminal.id === space.selectedId || terminal.id === activeTerminalId ? "true" : undefined) : terminal.id === activeTerminalId ? "true" : undefined}
+        data-active={spaceActive ? (terminal.id === space.selectedId ? "true" : undefined) : terminal.id === activeTerminalId ? "true" : undefined}
         data-selected={spaceActive && terminal.id === space.selectedId ? "true" : undefined}
         data-detail={detailLevel}
         data-filtered={filtered ? "true" : undefined}
         data-interactive={spaceActive ? String(Boolean(interactive)) : undefined}
         data-status={statusKind}
+        data-waiting={spaceActive && space.waitingIds.includes(terminal.id) ? "true" : undefined}
         data-dragging={space.draggingSessionId === terminal.id ? "true" : undefined}
         data-resizing={space.resizingSessionId === terminal.id ? "true" : undefined}
         data-drag-over={dropTargetPaneId === terminal.id ? "true" : undefined}
@@ -266,7 +289,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
           aria-label={`Resize ${terminal.name} ${direction}`}
           aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Alt+Shift+ArrowUp Alt+Shift+ArrowDown"
           title="Drag to resize · Alt+Shift+Arrow to adjust while focused"
-          onFocus={() => onFocus(terminal.id)}
+          onFocus={() => focusTerminalInSpace(terminal.id)}
           onKeyDown={(event) => {
             if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
             if (space.nudgeResize(terminal.id, direction, event.key)) {
@@ -288,12 +311,12 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
           onPointerUp={endPaneOrSpace}
           onPointerCancel={cancelPaneOrSpace}
           onMouseDown={(event) => {
-            if (!isFloating || visibleTerminalIds.length <= 1 || event.button !== 1) return;
+            if (!isFloating || (spaceActive ? terminals.length : visibleTerminalIds.length) <= 1 || event.button !== 1) return;
             if (event.target instanceof Element && event.target.closest(".pane-rename, .pane-close, input, textarea, [contenteditable=true], button")) return;
             event.preventDefault();
           }}
           onAuxClick={(event) => {
-            if (!isFloating || visibleTerminalIds.length <= 1 || event.button !== 1) return;
+            if (!isFloating || (spaceActive ? terminals.length : visibleTerminalIds.length) <= 1 || event.button !== 1) return;
             if (event.target instanceof Element && event.target.closest(".pane-rename, .pane-close, input, textarea, [contenteditable=true], button")) return;
             event.preventDefault();
             event.stopPropagation();
@@ -308,7 +331,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
           {spaceActive && <SpaceStateChip terminal={terminal} />}
           <TerminalAttentionBadge sessionId={terminal.id} />
           {focusedTerminalId === terminal.id && <span className="pane-focus-badge" title="Only this terminal is shown. Press Esc to show all.">Focused</span>}
-          {(focusedTerminalId === terminal.id || visibleTerminalIds.length > 1) && <button className="pane-icon-button pane-show-all" type="button" aria-label={focusedTerminalId === terminal.id ? "Show all terminals" : "Focus " + terminal.name} aria-pressed={focusedTerminalId === terminal.id} data-active={focusedTerminalId === terminal.id ? "true" : undefined} title={focusedTerminalId === terminal.id ? "Focus mode on: show all terminals (Esc)" : "Focus mode: show only this terminal"} onClick={() => onToggleFocus(terminal.id)}>{focusedTerminalId === terminal.id ? <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>}</button>}
+          {(focusedTerminalId === terminal.id || (spaceActive ? terminals.length : visibleTerminalIds.length) > 1) && <button className="pane-icon-button pane-show-all" type="button" aria-label={focusedTerminalId === terminal.id ? "Show all terminals" : "Focus " + terminal.name} aria-pressed={focusedTerminalId === terminal.id} data-active={focusedTerminalId === terminal.id ? "true" : undefined} title={focusedTerminalId === terminal.id ? "Focus mode on: show all terminals (Esc)" : "Focus mode: show only this terminal"} onClick={() => onToggleFocus(terminal.id)}>{focusedTerminalId === terminal.id ? <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>}</button>}
           <button className="pane-icon-button pane-close" type="button" aria-label={"Close " + terminal.name} title="Close terminal" onClick={() => onClose(terminal.id)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </header>}
         <div
@@ -335,26 +358,35 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
               detail={detailLevel}
               interactive={interactive}
               onLinkHint={onLinkHint}
-              onFocus={onFocus}
+              onFocus={focusTerminalInSpace}
               onExit={onExit}
             />
           </Suspense>
-          {spaceActive && detailLevel && detailLevel !== "near" && <SpaceSummary
-            sessionId={terminal.id}
-            terminal={terminal}
-            detail={detailLevel}
-            tier={space.detail.farTiers[terminal.id] ?? 0}
-            midLines={space.detail.midLines[terminal.id] ?? 1}
-            onDragPointerDown={(event) => {
-              if (event.button !== 0) return;
-              if (event.target instanceof Element && event.target.closest("button, input")) return;
-              space.startDrag(terminal.id, event);
-            }}
-            onDragPointerMove={(event) => space.moveDrag(terminal.id, event)}
-            onDragPointerUp={(event) => space.endDrag(terminal.id, event)}
-            onDragPointerCancel={(event) => space.cancelDrag(terminal.id, event)}
-          />}
         </div>
+        {spaceActive && detailLevel && detailLevel !== "near" && <SpaceSummary
+          sessionId={terminal.id}
+          terminal={terminal}
+          detail={detailLevel}
+          tier={space.detail.farTiers[terminal.id] ?? 0}
+          midLines={midLineCount((spaceRect?.height ?? 0) * space.camera.z)}
+          waiting={space.waitingIds.includes(terminal.id)}
+          onBodyPointerDown={(event) => {
+            if (event.button !== 0) return;
+            const target = event.target instanceof Element ? event.target : null;
+            if (target?.closest(".space-far-head, .space-mid-head, button, input")) return;
+            event.preventDefault();
+            event.stopPropagation();
+            space.flyToTerminal(terminal.id);
+          }}
+          onDragPointerDown={(event) => {
+            if (event.button !== 0) return;
+            if (event.target instanceof Element && event.target.closest("button, input")) return;
+            space.startDrag(terminal.id, event);
+          }}
+          onDragPointerMove={(event) => space.moveDrag(terminal.id, event)}
+          onDragPointerUp={(event) => space.endDrag(terminal.id, event)}
+          onDragPointerCancel={(event) => space.cancelDrag(terminal.id, event)}
+        />}
         </div>
       </div>;
     })}

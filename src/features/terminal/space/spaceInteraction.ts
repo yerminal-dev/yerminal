@@ -40,3 +40,25 @@ export function resizeRect(start: SpaceRect, direction: SpaceResizeDirection, dx
 export function fitPadding(viewportWidth: number, viewportHeight: number): number {
   return Math.min(90, Math.max(36, Math.min(viewportWidth, viewportHeight) * 0.05));
 }
+
+type CaptureTarget = {
+  setPointerCapture?: (pointerId: number) => void;
+  hasPointerCapture?: (pointerId: number) => boolean;
+  releasePointerCapture?: (pointerId: number) => void;
+};
+
+export function safeSetPointerCapture(target: CaptureTarget, pointerId: number): void {
+  try {
+    target.setPointerCapture?.(pointerId);
+  } catch {
+    // Synthetic or already-ended pointers may not be capturable; interaction still works without capture.
+  }
+}
+
+export function safeReleasePointerCapture(target: CaptureTarget, pointerId: number): void {
+  try {
+    if (target.hasPointerCapture?.(pointerId)) target.releasePointerCapture?.(pointerId);
+  } catch {
+    // The pointer may already be released by the browser.
+  }
+}
