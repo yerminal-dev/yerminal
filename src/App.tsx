@@ -289,7 +289,8 @@ function App() {
     if (workspace.activeGroupId !== group.id) chooseTerminalGroup(group.id);
     const key = terminalViewKey(workspace.id, group.id);
     setTerminalViews((current) => ({ ...current, [key]: terminalId }));
-  }, [activeTerminalWorkspace, changeTerminalLayoutMode, chooseTerminalGroup, focusedTerminalView, selectTerminalView, terminalLayoutMode]);
+    focusTerminal(terminalId);
+  }, [activeTerminalWorkspace, changeTerminalLayoutMode, chooseTerminalGroup, focusTerminal, focusedTerminalView, selectTerminalView, terminalLayoutMode]);
   const focusTerminalForLayout = useCallback((sessionId: string) => {
     if (terminalLayoutMode === "floating" && activeTerminalWorkspace) {
       const group = activeTerminalWorkspace.groups.find((item) => item.terminalIds.includes(sessionId));
