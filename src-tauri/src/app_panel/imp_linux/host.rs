@@ -188,6 +188,12 @@ pub trait LinuxHost: Send + Sync {
     fn subscribe(&self, _events: Sender<HostEvent>) -> Result<(), HostError> {
         Ok(())
     }
+
+    /// Extra X11 state needed to restore decorations, margins and maximized/fullscreen state
+    /// after a crash. Hosts that do not use the rescue file return `None`.
+    fn rescue_state(&self, _window: WindowId) -> Option<crate::app_panel_rescue::X11RescueState> {
+        None
+    }
 }
 
 /// Converts a rectangle in device pixels to the host's units. Edges are rounded, not sizes, so

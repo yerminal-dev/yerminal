@@ -306,14 +306,8 @@ impl Session {
             .iter()
             .map(|e| (e.hwnd, restore_geometry(&e.saved)))
             .collect();
-        // Held for bookkeeping only, so never busy for long; the panic hook may hold it itself.
-        let leaving_drained = match self.leaving.try_lock() {
-            Ok(mut leaving) => {
-                drained.extend(leaving.drain(..).map(|l| (l.window, l.saved)));
-                true
-            }
-            Err(_) => false,
-        };
+        // Held for bookkeeping only, so never busy for long; the panic hook may hold them itself.
+        let pending_drained = self.drain_pending_for_exit(&mut drained);
         if let Some(d) = driver.as_mut() {
             d.applied = Applied::default();
             d.rescue_last = None;
@@ -333,7 +327,7 @@ impl Session {
             })
             .unwrap_or(false)
         };
-        self.finish_rescue_on_exit(rescue_path, leaving_drained && released);
+        self.finish_rescue_on_exit(rescue_path, pending_drained && released);
     }
 
     /// Yerminal's own main window: the one known already while it exists, else the ordinary window

@@ -1,15 +1,25 @@
 //! Crash rescue file and watchdog management for Linux sessions (X11 only).
 use super::*;
-use crate::app_panel_rescue::RescueWindow;
+use crate::app_panel_rescue::{RescueWindow, X11RescueState};
 use std::collections::HashMap;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[derive(Clone, Default)]
+struct KnownWindow {
+    pid: u32,
+    class: String,
+    x11: Option<X11RescueState>,
+}
+
 /// Per-session rescue bookkeeping. Unused on GNOME Wayland, where the Shell extension already
 /// gives windows back when yerminal's bus connection drops.
 pub(super) struct Rescue {
-    /// Last seen `(pid, class)` per hosted or leaving window.
-    identities: Mutex<HashMap<WindowId, (u32, String)>>,
+    /// Last seen `(pid, class, x11)` per hosted, leaving or unreleased window.
+    known: Mutex<HashMap<WindowId, KnownWindow>>,
+    /// Windows whose give-back exhausted `MAX_TRIES` without confirming release or `Gone`: retries
+    /// stop, but their rescue records stay until re-hosted, cleanly released on exit, or rescued.
+    unreleased: Mutex<Vec<(WindowId, PhysicalRect)>>,
     /// Set when an exit release timed out or failed: keep the rescue file for the watchdog.
     abandoned: AtomicBool,
     /// Spawns the watchdog process; tests replace it so they do not start the test binary.
@@ -19,7 +29,8 @@ pub(super) struct Rescue {
 impl Rescue {
     pub(super) fn new() -> Rescue {
         Rescue {
-            identities: Mutex::new(HashMap::new()),
+            known: Mutex::new(HashMap::new()),
+            unreleased: Mutex::new(Vec::new()),
             abandoned: AtomicBool::new(false),
             spawn: Box::new(spawn_watchdog),
         }
@@ -28,7 +39,8 @@ impl Rescue {
     #[cfg(test)]
     pub(super) fn with_spawner(spawn: impl Fn(&Path) -> bool + Send + Sync + 'static) -> Rescue {
         Rescue {
-            identities: Mutex::new(HashMap::new()),
+            known: Mutex::new(HashMap::new()),
+            unreleased: Mutex::new(Vec::new()),
             abandoned: AtomicBool::new(false),
             spawn: Box::new(spawn),
         }
@@ -63,8 +75,59 @@ impl Session {
             .map(|dir| dir.join(app_panel_rescue::rescue_file_name(std::process::id())))
     }
 
+    /// Keeps a window in the rescue file after `give_back` gave up retrying on it.
+    pub(super) fn remember_unreleased(&self, window: WindowId, saved: PhysicalRect) {
+        if !self.needs_rescue() {
+            return;
+        }
+        let mut unreleased = self
+            .rescue
+            .unreleased
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if !unreleased.iter().any(|(id, _)| *id == window) {
+            unreleased.push((window, saved));
+        }
+    }
+
+    /// Drops a window from `unreleased` when it is taken over again.
+    pub(super) fn forget_unreleased(&self, window: WindowId) {
+        self.rescue
+            .unreleased
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|(id, _)| *id != window);
+    }
+
+    /// Drains `leaving` and `unreleased` without blocking (for `release_all`). Returns false if
+    /// either lock could not be taken (panic hook), so the rescue file is kept.
+    pub(super) fn drain_pending_for_exit(
+        &self,
+        drained: &mut Vec<(WindowId, PhysicalRect)>,
+    ) -> bool {
+        let leaving_ok = match self.leaving.try_lock() {
+            Ok(mut leaving) => {
+                drained.extend(leaving.drain(..).map(|l| (l.window, l.saved)));
+                true
+            }
+            Err(_) => false,
+        };
+        let unreleased_ok = match self.rescue.unreleased.try_lock() {
+            Ok(mut unreleased) => {
+                for (window, saved) in unreleased.drain(..) {
+                    if !drained.iter().any(|(id, _)| *id == window) {
+                        drained.push((window, saved));
+                    }
+                }
+                true
+            }
+            Err(_) => false,
+        };
+        leaving_ok && unreleased_ok
+    }
+
     /// Writes the rescue file when its contents changed, starts the watchdog once, and deletes
-    /// the file when no hosted or leaving windows remain. Called under `DRIVER` (never `PANEL`).
+    /// the file when no hosted, leaving or unreleased windows remain. Called under `DRIVER`.
     pub(super) fn sync_rescue(&self, i: &Inputs, d: &mut Driver, windows: &[WindowInfo]) {
         if !self.needs_rescue() {
             return;
@@ -78,9 +141,15 @@ impl Session {
             .iter()
             .map(|l| (l.window, l.saved))
             .collect();
-        if i.entries.is_empty() && leaving.is_empty() {
+        let unreleased: Vec<(WindowId, PhysicalRect)> = self
+            .rescue
+            .unreleased
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        if i.entries.is_empty() && leaving.is_empty() && unreleased.is_empty() {
             self.rescue
-                .identities
+                .known
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .clear();
@@ -89,56 +158,70 @@ impl Session {
             }
             return;
         }
-        let mut ids = self
-            .rescue
-            .identities
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let tracked = |id: WindowId| {
+            i.entries.iter().any(|e| e.hwnd == id)
+                || leaving.iter().any(|(w, _)| *w == id)
+                || unreleased.iter().any(|(w, _)| *w == id)
+        };
+        let mut known = self.rescue.known.lock().unwrap_or_else(|p| p.into_inner());
         for w in windows {
-            if i.entries.iter().any(|e| e.hwnd == w.id) || leaving.iter().any(|(id, _)| *id == w.id)
-            {
-                ids.insert(w.id, (w.pid, w.class.clone()));
+            if tracked(w.id) {
+                let entry = known.entry(w.id).or_default();
+                entry.pid = w.pid;
+                entry.class = w.class.clone();
             }
         }
-        ids.retain(|id, _| {
-            i.entries.iter().any(|e| e.hwnd == *id) || leaving.iter().any(|(w, _)| w == id)
-        });
+        let all_ids: Vec<WindowId> = i
+            .entries
+            .iter()
+            .map(|e| e.hwnd)
+            .chain(leaving.iter().map(|(w, _)| *w))
+            .chain(unreleased.iter().map(|(w, _)| *w))
+            .collect();
+        for id in all_ids {
+            if let Some(x11) = self.host.rescue_state(id) {
+                known.entry(id).or_default().x11 = Some(x11);
+            }
+        }
+        known.retain(|id, _| tracked(*id));
         let mut records: Vec<RescueWindow> = i
             .entries
             .iter()
             .map(|e| {
-                let (pid, class) = ids.get(&e.hwnd).cloned().unwrap_or_default();
+                let info = known.get(&e.hwnd).cloned().unwrap_or_default();
                 RescueWindow {
                     hwnd: e.hwnd,
-                    pid,
-                    class,
+                    pid: info.pid,
+                    class: info.class,
                     x: e.saved.x,
                     y: e.saved.y,
                     width: e.saved.width,
                     height: e.saved.height,
                     backdrop: None,
                     hidden: !(d.applied.visible && d.applied.hwnd == Some(e.hwnd)),
+                    x11: info.x11,
                 }
             })
             .collect();
-        for (hwnd, saved) in leaving {
+        for (hwnd, saved) in leaving.into_iter().chain(unreleased) {
             if records.iter().any(|w| w.hwnd == hwnd) {
                 continue;
             }
-            let (pid, class) = ids.get(&hwnd).cloned().unwrap_or_default();
+            let info = known.get(&hwnd).cloned().unwrap_or_default();
             records.push(RescueWindow {
                 hwnd,
-                pid,
-                class,
+                pid: info.pid,
+                class: info.class,
                 x: saved.x,
                 y: saved.y,
                 width: saved.width,
                 height: saved.height,
                 backdrop: None,
                 hidden: true,
+                x11: info.x11,
             });
         }
-        drop(ids);
+        drop(known);
         let file = RescueFile {
             owner_pid: std::process::id(),
             owner_started: app_panel_rescue::own_start_time(),

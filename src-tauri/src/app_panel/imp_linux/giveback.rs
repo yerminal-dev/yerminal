@@ -46,6 +46,7 @@ impl Session {
             .unwrap_or_else(|p| p.into_inner());
         let frame = self.host.attach(window, main)?;
         self.lock_leaving().retain(|l| l.window != window);
+        self.forget_unreleased(window);
         Ok(frame)
     }
 
@@ -71,8 +72,13 @@ impl Session {
             return;
         };
         let tries = leaving[at].tries + 1;
-        if matches!(result, Ok(()) | Err(HostError::Gone)) || tries >= MAX_TRIES {
-            leaving.remove(at);
+        let done = matches!(result, Ok(()) | Err(HostError::Gone));
+        if done || tries >= MAX_TRIES {
+            let removed = leaving.remove(at);
+            drop(leaving);
+            if !done {
+                self.remember_unreleased(removed.window, removed.saved);
+            }
         } else {
             leaving[at].tries = tries;
             leaving[at].next = Some(Instant::now() + self.retry_every);

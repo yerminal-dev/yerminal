@@ -14,6 +14,7 @@ mod host_tests;
 mod launch_env_tests;
 mod own_app_tests;
 mod pass_tests;
+mod rescue_format_tests;
 mod rescue_tests;
 mod sandbox_tests;
 mod session_tests;
@@ -77,6 +78,10 @@ struct Desk {
     /// What a window makes of the rectangle it is asked for.
     size_answer: Option<fn(PhysicalRect) -> PhysicalRect>,
     events: Option<Sender<HostEvent>>,
+    /// Optional observer invoked right before `place` or `visible` mutates a window.
+    on_change: Option<Box<dyn Fn(&Call) + Send>>,
+    /// Extra X11 rescue state reported by `rescue_state`.
+    rescue_states: std::collections::HashMap<WindowId, crate::app_panel_rescue::X11RescueState>,
 }
 
 /// A desktop in memory: windows really move, minimize and close, and every call is recorded.
@@ -132,7 +137,11 @@ impl LinuxHost for FakeHost {
 
     fn place(&self, id: WindowId, placement: &Placement) -> Result<PhysicalRect, HostError> {
         let mut desk = self.desk();
-        desk.calls.push(Call::Place(id, *placement));
+        let call = Call::Place(id, *placement);
+        if let Some(check) = &desk.on_change {
+            check(&call);
+        }
+        desk.calls.push(call);
         if desk.place_fails {
             return Err(HostError::NotAnswering);
         }
@@ -158,7 +167,11 @@ impl LinuxHost for FakeHost {
 
     fn visible(&self, id: WindowId, visible: bool) -> Result<(), HostError> {
         let mut desk = self.desk();
-        desk.calls.push(Call::Visible(id, visible));
+        let call = Call::Visible(id, visible);
+        if let Some(check) = &desk.on_change {
+            check(&call);
+        }
+        desk.calls.push(call);
         desk.find(id)?.minimized = !visible;
         Ok(())
     }
@@ -204,6 +217,10 @@ impl LinuxHost for FakeHost {
         self.desk().events = Some(events);
         Ok(())
     }
+
+    fn rescue_state(&self, id: WindowId) -> Option<crate::app_panel_rescue::X11RescueState> {
+        self.desk().rescue_states.get(&id).cloned()
+    }
 }
 
 const POLL: HostProfile = HostProfile {
@@ -235,6 +252,8 @@ fn start(profile: HostProfile) -> (Arc<FakeHost>, Arc<Session>) {
             release_fails: (0, HostError::NotAnswering),
             size_answer: None,
             events: None,
+            on_change: None,
+            rescue_states: std::collections::HashMap::new(),
         }),
     });
     let session = session_on(host.clone());

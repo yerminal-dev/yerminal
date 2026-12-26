@@ -15,6 +15,25 @@ use std::path::{Path, PathBuf};
 
 pub const WATCHDOG_FLAG: &str = "--app-panel-watchdog";
 
+/// X11-only window state captured before hosting so a crash rescue restores decorations, original
+/// frame margins and maximized/fullscreen state the same way a normal release does.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct X11RescueState {
+    /// Original frame margins `(left, top, right, bottom)` in device pixels.
+    #[serde(default)]
+    pub margins: [i32; 4],
+    #[serde(default)]
+    pub maximized: bool,
+    #[serde(default)]
+    pub fullscreen: bool,
+    /// True only when yerminal switched the window's WM decorations off.
+    #[serde(default)]
+    pub bare: bool,
+    /// Original `_MOTIF_WM_HINTS` before yerminal changed them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motif_hints: Option<Vec<u32>>,
+}
+
 /// One hosted window as it was before it was hosted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RescueWindow {
@@ -31,6 +50,10 @@ pub struct RescueWindow {
     pub backdrop: Option<i32>,
     /// Hidden by yerminal at the time of writing (informational: every listed window is shown again).
     pub hidden: bool,
+    /// Extra X11 state needed to restore decorations, margins and maximized/fullscreen state.
+    #[cfg(not(windows))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x11: Option<X11RescueState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -361,6 +384,8 @@ mod tests {
                 height: 600,
                 backdrop: Some(2),
                 hidden: true,
+                #[cfg(not(windows))]
+                x11: None,
             }],
         }
     }
