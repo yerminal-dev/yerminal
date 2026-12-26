@@ -41,6 +41,8 @@ export function DesignPane({ design }: { design: ReturnType<typeof useDesign> })
   const [note, setNote] = useState(NO_TARGET);
   const [refresh, setRefresh] = useState(0);
   const [clearTick, setClearTick] = useState(0);
+  const [a11yNotice, setA11yNotice] = useState<"off" | "enabling" | "enabled" | null>(null);
+  const [a11yError, setA11yError] = useState<string | null>(null);
   const captureSeq = useRef(0);
   const desktopInteracting = useRef<{ active: boolean; targetId: string | null }>({ active: false, targetId: null });
 
@@ -74,19 +76,47 @@ export function DesignPane({ design }: { design: ReturnType<typeof useDesign> })
     return () => stopLaunched(launched);
   }, [launched]);
 
+  const checkAccessibility = (scanAdapter: "uia" | "none" | undefined, seq: number) => {
+    if (scanAdapter === "uia") {
+      setA11yNotice(null);
+      setA11yError(null);
+      return;
+    }
+    if (scanAdapter !== "none" || !isTauri()) return;
+    void invoke<{ enabled: boolean; supported: boolean }>("design_accessibility_status")
+      .then((status) => {
+        if (seq !== captureSeq.current) return;
+        if (status?.supported && !status.enabled) setA11yNotice("off");
+      })
+      .catch(() => undefined);
+  };
+
+  const enableAccessibility = async () => {
+    setA11yNotice("enabling");
+    setA11yError(null);
+    try {
+      const status = await invoke<{ enabled: boolean; supported: boolean }>("design_accessibility_enable");
+      setA11yNotice(status?.enabled ? "enabled" : "off");
+    } catch (error) {
+      setA11yError(String(error));
+      setA11yNotice("off");
+    }
+  };
+
   // A new frame whenever the target, the size (fullscreen) or the user asks for one. A web page needs
   // none: it is live in the stage, and the hosted window is given back.
   useEffect(() => {
     const seq = ++captureSeq.current;
     desktopInteracting.current = { active: false, targetId: null };
     setImage(null);
-    if (url) { setNote(""); void release(); return; }
-    if (!targetId) { setNote(NO_TARGET); return; }
+    if (url) { setNote(""); setA11yNotice(null); void release(); return; }
+    if (!targetId) { setNote(NO_TARGET); setA11yNotice(null); return; }
     setNote("Taking a frame of the app...");
-    void capture(targetId, targetRect, design.project).then(({ image: next, error }) => {
+    void capture(targetId, targetRect, design.project).then(({ image: next, error, scanAdapter }) => {
       if (seq !== captureSeq.current) return;
       setImage(next);
       if (error) setNote(error);
+      checkAccessibility(scanAdapter, seq);
     });
   }, [targetId, url, fullscreen, refresh, capture, release, design.project]);
 
@@ -101,10 +131,11 @@ export function DesignPane({ design }: { design: ReturnType<typeof useDesign> })
       const id = desktopInteracting.current.targetId ?? targetId;
       desktopInteracting.current = { active: false, targetId: null };
       const seq = ++captureSeq.current;
-      void interactEnd(id, targetRect, design.project).then(({ image: fresh, error }) => {
+      void interactEnd(id, targetRect, design.project).then(({ image: fresh, error, scanAdapter }) => {
         if (seq !== captureSeq.current) return;
         if (fresh) setImage(fresh);
         if (error) setNote(error);
+        checkAccessibility(scanAdapter, seq);
       });
     }
   };
@@ -169,6 +200,21 @@ export function DesignPane({ design }: { design: ReturnType<typeof useDesign> })
         <button type="button" className="design-tool" aria-pressed={fullscreen} onClick={() => setFullscreen((on) => !on)} title={fullscreen ? "Back to the side (Esc)" : "Fill the window"}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>
         <button type="button" className="design-tool" aria-label="Close design" onClick={close}>Close</button>
       </header>
+      {a11yNotice && (
+        <div className="design-a11y-notice" role="status">
+          <span>
+            {a11yNotice === "enabled"
+              ? "Desktop accessibility is on. Restart any running browser, then click Refresh to read its elements."
+              : "Elements could not be read because desktop accessibility is off. Manual area selection still works; turn it on to pick elements (a running browser must be restarted)."}
+            {a11yError ? ` ${a11yError}` : ""}
+          </span>
+          {a11yNotice !== "enabled" && (
+            <button type="button" className="design-tool" disabled={a11yNotice === "enabling"} onClick={() => void enableAccessibility()}>
+              {a11yNotice === "enabling" ? "Turning on..." : "Turn on accessibility"}
+            </button>
+          )}
+        </div>
+      )}
       <DesignLayer
         image={image}
         app={app}

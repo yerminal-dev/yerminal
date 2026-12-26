@@ -4,12 +4,11 @@ use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 
 mod browser;
+mod design_launch;
 pub(super) mod detect;
 mod giveback;
 mod gnome;
 mod host;
-// `wait_for_window` is for programs the design area starts, which come later.
-#[allow(dead_code)]
 mod launch;
 pub(super) mod launch_env;
 mod own_app;
@@ -19,6 +18,7 @@ mod session;
 mod x11;
 
 use detect::*;
+pub(crate) use host::Units;
 use host::*;
 use session::*;
 
@@ -266,7 +266,65 @@ pub fn app_icon(id: &str) -> Option<String> {
 }
 
 pub fn start_for_design(spec: &LaunchSpec) -> Result<Started, LaunchError> {
-    imp_other::start_for_design(spec)
+    design_launch::start_for_design(spec)
+}
+
+pub fn design_availability() -> DesignAvailability {
+    design_launch::availability()
+}
+
+pub fn clean_launch_env(command: &mut std::process::Command) {
+    launch_env::clean(command);
+}
+
+/// The active hosted window on Linux, for reading its element tree in design mode.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActiveWindow {
+    pub app: String,
+    pub id: WindowId,
+    pub pid: u32,
+    pub title: String,
+    /// Visible frame size in device pixels (width, height).
+    pub size: (i32, i32),
+    /// Visible clip box relative to the frame, in device pixels (None: whole frame).
+    pub clip: Option<PhysicalRect>,
+    pub scale: f64,
+    pub units: Units,
+}
+
+/// The active hosted window, combining the panel's last placement with live window metadata.
+pub fn active_window() -> Option<ActiveWindow> {
+    let session = session()?;
+    let (app, id, scale, placed) = {
+        let panel = lock_panel();
+        let app = panel.registry.active_id()?.to_owned();
+        let id = panel.registry.entries().iter().find(|e| e.id == app)?.hwnd;
+        let placed = panel.applied.placed.filter(|_| panel.applied.hwnd == Some(id));
+        (app, id, panel.scale, placed)
+    };
+    let units = session.host.profile().units;
+    let windows = session.host.list().ok()?;
+    let info = windows.into_iter().find(|w| w.id == id)?;
+    let dev = to_device(info.frame, units, scale);
+    let size = if dev.width > 0 && dev.height > 0 {
+        (dev.width, dev.height)
+    } else {
+        let p = placed?;
+        (p.outer.width, p.outer.height)
+    };
+    if size.0 <= 0 || size.1 <= 0 {
+        return None;
+    }
+    Some(ActiveWindow {
+        app,
+        id,
+        pid: info.pid,
+        title: info.title,
+        size,
+        clip: placed.map(|p| p.clip),
+        scale,
+        units,
+    })
 }
 
 /// Hosts the window of a program the design area started, the same way as one of the user's own
@@ -287,5 +345,12 @@ pub fn open_launched(
         mode: app_panel_apps::WindowMode::default(),
         free: app_panel_apps::stored_free_rect(app, id).map(PhysicalRect::from),
     };
-    session.open_with(request, view(app, rect)?, hooks(app, session), |_| Ok(hwnd))
+    session.open_with(request, view(app, rect)?, hooks(app, session), |host| {
+        let windows = host.list().map_err(|e| e.to_string())?;
+        windows
+            .iter()
+            .any(|w| w.id == hwnd)
+            .then_some(hwnd)
+            .ok_or_else(|| "The program the agent started has closed its window".to_owned())
+    })
 }

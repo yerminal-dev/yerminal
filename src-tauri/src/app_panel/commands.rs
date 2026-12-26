@@ -78,6 +78,30 @@ pub fn launch_for_design(
     imp::start_for_design(spec)
 }
 
+/// Whether design mode can host apps in this desktop session, and why not when unavailable.
+pub fn design_availability() -> DesignAvailability {
+    #[cfg(windows)]
+    {
+        DesignAvailability {
+            available: true,
+            reason: None,
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        imp_linux::design_availability()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        DesignAvailability {
+            available: false,
+            reason: Some(
+                "Design mode is available on Windows and supported Linux sessions only".to_owned(),
+            ),
+        }
+    }
+}
+
 /// Live hosted apps and the active one; entries whose window vanished are dropped.
 #[tauri::command(async)]
 pub fn app_panel_state() -> Result<PanelState, String> {

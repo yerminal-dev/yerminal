@@ -38,28 +38,36 @@ describe("Apps panel on Linux", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens on X11 as it was left, without the extension question or Design", async () => {
+  it("opens on X11 as it was left, without the extension question, and enables Design", async () => {
     const { answer, apps } = await start();
+    const design = screen.getByRole("button", { name: "Design" });
     expect(apps).toBeDisabled();
+    expect(design).toBeDisabled();
     expect(apps).toHaveAttribute("title", "Apps");
     answer({ state: "notNeeded", detail: null, installed: false });
     await waitFor(() => expect(apps).toHaveAttribute("aria-pressed", "true"));
     expect(apps).toBeEnabled();
+    expect(design).toBeEnabled();
     expect(screen.queryByRole("group", { name: "GNOME extension" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Design" })).toBeNull();
   });
 
-  it("asks for the extension on GNOME Wayland", async () => {
+  it("asks for the extension on GNOME Wayland and keeps Design off until it runs", async () => {
     const { answer } = await start();
     answer({ state: "notInstalled", detail: null, installed: false });
     expect(await screen.findByRole("group", { name: "GNOME extension" })).toBeInTheDocument();
+    const design = screen.getByRole("button", { name: "Design" });
+    expect(design).toBeDisabled();
+    expect(design.getAttribute("title")).toContain("GNOME extension");
   });
 
   it("stays off in a session without a backend and says why", async () => {
     const { answer, apps } = await start();
+    const design = screen.getByRole("button", { name: "Design" });
     answer({ state: "unsupportedSession", detail: "KDE on Wayland is not supported", installed: false });
     await waitFor(() => expect(apps).toHaveAttribute("title", "KDE on Wayland is not supported"));
     expect(apps).toBeDisabled();
     expect(apps).toHaveAttribute("aria-pressed", "false");
+    expect(design).toBeDisabled();
+    expect(design).toHaveAttribute("title", "KDE on Wayland is not supported");
   });
 });

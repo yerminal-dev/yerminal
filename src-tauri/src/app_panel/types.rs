@@ -78,3 +78,11 @@ impl From<PhysicalRect> for app_panel_apps::FreeRect {
         }
     }
 }
+
+/// Whether design mode can host apps in this session, and why not when unavailable.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct DesignAvailability {
+    pub available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}

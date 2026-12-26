@@ -259,31 +259,15 @@ impl Session {
         self.apply_now();
     }
 
-    /// The visible part of the active hosted window as a raw frame for the page.
+    /// The visible part of the active hosted window as a raw frame for the page (or the whole
+    /// window frame when it is currently hidden).
     pub fn snapshot(&self) -> Result<Vec<u8>, String> {
-        let (window, placed, dock) = {
+        let target = {
             let panel = self.lock_panel();
-            let applied = panel.applied;
-            match (applied.hwnd, applied.placed, applied.rect) {
-                (Some(window), Some(placed), Some(dock))
-                    if applied.visible && !applied.suspended =>
-                {
-                    (window, placed, dock)
-                }
-                _ => return Err("No visible hosted window to capture".to_owned()),
-            }
+            design_launch::snapshot_target(&panel)
+                .ok_or_else(|| "No visible hosted window to capture".to_owned())?
         };
-        let frame = self.host.capture(window).map_err(|e| e.to_string())?;
-        let (w, h, mut pixels) = crop_bgra(&frame.pixels, frame.width, frame.height, placed.clip)
-            .ok_or("Nothing to capture")?;
-        if looks_blank(&pixels) {
-            return Err("Capture was blank".to_owned());
-        }
-        for px in pixels.chunks_exact_mut(4) {
-            px[3] = 255;
-        }
-        let offset = snapshot_offset(placed.outer, placed.clip, dock);
-        Ok(snapshot_bytes(w as u32, h as u32, offset, &pixels))
+        design_launch::capture_target(self.host.as_ref(), target)
     }
 
     pub fn state(&self) -> PanelState {

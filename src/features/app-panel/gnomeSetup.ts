@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { APPS_UNSUPPORTED_HINT } from "./platform";
+import { APPS_UNSUPPORTED_HINT, isLinuxPlatform } from "./platform";
 
 export type GnomeSetupState = "notNeeded" | "unsupportedSession" | "notInstalled" | "signOutRequired" | "active" | "updateRequired" | "disabled" | "extensionsOff" | "unsupportedShell" | "error";
 
@@ -70,7 +70,7 @@ function answered(answer: GnomeSetupStatus | null | undefined): Partial<GnomeSet
 
 /** Only on Linux the session decides about the panel and the extension; other platforms are not even asked. */
 function isLinux(): boolean {
-  return typeof navigator !== "undefined" && /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
+  return isLinuxPlatform();
 }
 
 /** Reads the status again. An answer that arrives during Allow or Remove is dropped: theirs is newer. */
@@ -133,6 +133,20 @@ export function appsOffHint({ apps, appsProblem }: Pick<GnomeSetupView, "apps" |
 /** Without a running extension the panel cannot hold a window. An old version keeps working until it is updated. */
 export function blocksApps(status: GnomeSetupStatus | null): boolean {
   return status !== null && status.state !== "active" && status.state !== "updateRequired";
+}
+
+/** Whether Design can run on this Linux session right now: X11 or GNOME with the extension running. */
+export function designReady({ status, apps }: Pick<GnomeSetupView, "status" | "apps">): boolean {
+  return apps === true && !blocksApps(status);
+}
+
+/** Why the Design button is off; null while a Linux session has not been asked yet or when Design is ready. */
+export function designOffHint(view: Pick<GnomeSetupView, "status" | "apps" | "appsProblem" | "updated">): string | null {
+  if (!isLinux()) return APPS_UNSUPPORTED_HINT;
+  if (view.apps === null) return null;
+  if (view.apps === false) return view.appsProblem ?? "Not available in this desktop session";
+  if (!blocksApps(view.status)) return null;
+  return gnomeSetupText(view)?.text ?? "yerminal's GNOME extension is not ready. See Settings > Apps.";
 }
 
 export type GnomeSetupText = { label: string; text: string; allow: string | null };

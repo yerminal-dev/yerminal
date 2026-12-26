@@ -96,12 +96,20 @@ describe("choiceOutcome", () => {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("non-Windows platforms", () => {
-  it("never asks the backend about hosted apps", async () => {
-    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+describe("unsupported platforms", () => {
+  it("never asks the backend about hosted apps on macOS", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
     tauri.invoke.mockReset();
     expect(await hostedAppNames()).toEqual([]);
     expect(await hostedAppCount()).toBe(0);
     expect(tauri.invoke).not.toHaveBeenCalled();
+  });
+
+  it("asks the backend about hosted apps on Linux", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+    tauri.invoke.mockReset();
+    tauri.invoke.mockResolvedValue({ apps: ["x"], active: "x", free: [] });
+    expect(await hostedAppCount()).toBe(1);
+    expect(tauri.invoke).toHaveBeenCalledWith("app_panel_state");
   });
 });
