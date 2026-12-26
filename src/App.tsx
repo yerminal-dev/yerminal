@@ -84,6 +84,7 @@ function App() {
   const lastToolByGroupRef = useRef<Record<ToolGroupId, ToolId>>({ workspace: "terminal", git: "changes" });
   const [activeMainView, setActiveMainView] = useState<"code" | "terminals">("terminals");
   const [terminalLayoutMode, setTerminalLayoutMode] = useState<TerminalLayoutMode>("tiled");
+  const [terminalLayoutWorkspaceId, setTerminalLayoutWorkspaceId] = useState<string | null>(null);
   const [appHosted, setAppHosted] = useState(false);
   const [stageHost, setStageHost] = useState<HTMLDivElement | null>(null);
   const [terminalViews, setTerminalViews] = useState<Record<string, string | null>>({});
@@ -281,8 +282,23 @@ function App() {
     if (terminalLayoutMode === "floating") changeTerminalLayoutMode("tiled");
     selectTerminalView(terminalId);
   }, [changeTerminalLayoutMode, focusedTerminalView, selectTerminalView, terminalLayoutMode]);
-  const registerFloatingLayoutControl = useCallback((mode: TerminalLayoutMode, setMode: (mode: TerminalLayoutMode) => void) => {
+  const focusTerminalForLayout = useCallback((sessionId: string) => {
+    if (terminalLayoutMode === "floating" && activeTerminalWorkspace) {
+      const group = activeTerminalWorkspace.groups.find((item) => item.terminalIds.includes(sessionId));
+      if (group) {
+        if (activeTerminalWorkspace.activeGroupId === group.id && group.activeTerminalId === sessionId) return;
+        updateTerminalWorkspace(activeTerminalWorkspace.id, (workspace) => {
+          const groups = workspace.groups.map((item) => item.id === group.id ? { ...item, activeTerminalId: sessionId } : item);
+          return syncTerminalGroups(workspace, groups, group.id);
+        });
+        return;
+      }
+    }
+    focusTerminal(sessionId);
+  }, [activeTerminalWorkspace, focusTerminal, terminalLayoutMode, updateTerminalWorkspace]);
+  const registerFloatingLayoutControl = useCallback((mode: TerminalLayoutMode, setMode: (mode: TerminalLayoutMode) => void, workspaceId: string) => {
     setTerminalLayoutMode(mode);
+    setTerminalLayoutWorkspaceId(workspaceId);
     floatingModeSetterRef.current = setMode;
   }, []);
   // The webview's native menu (emoji, undo, ...) is a web artifact; the app draws its own menus.
@@ -326,9 +342,14 @@ function App() {
   const groupFocusedTerminalId = focusedTerminalView && activeGroupTerminalIds.includes(focusedTerminalView) ? focusedTerminalView : null;
   // Sub-agents stay out of the split layout: the pane area shows one only while it is the focused terminal.
   const agentPane = agentPaneView({ layout, visibleIds: activeGroupTerminalIds, focusedId: groupFocusedTerminalId, activeId: activeTerminalId, terminals: activeWorkspaceTerminals });
-  const spaceTarget = terminalLayoutMode === "floating" && spaceLook.workspaceId === (activeTerminalWorkspace?.id ?? "")
-    ? spaceAttentionTarget(spaceLook.selectedId, spaceLook.selectedNearOnScreen)
-    : { visibleTerminalIds: activeGroupTerminalIds, focusedTerminalId: groupFocusedTerminalId };
+  const layoutModeReady = terminalLayoutWorkspaceId === (activeTerminalWorkspace?.id ?? "");
+  const spaceTarget = !layoutModeReady
+    ? { visibleTerminalIds: [], focusedTerminalId: null }
+    : terminalLayoutMode === "floating"
+      ? (spaceLook.workspaceId === (activeTerminalWorkspace?.id ?? "")
+        ? spaceAttentionTarget(spaceLook.selectedId, spaceLook.selectedNearOnScreen)
+        : { visibleTerminalIds: [], focusedTerminalId: null })
+      : { visibleTerminalIds: activeGroupTerminalIds, focusedTerminalId: groupFocusedTerminalId };
   useTerminalAttention({ settings: attentionSettingsOf(settings), mainView: activeMainView, visibleTerminalIds: spaceTarget.visibleTerminalIds, focusedTerminalId: spaceTarget.focusedTerminalId, terminals, onReveal: revealTerminal });
   useKeyboardShortcuts({ terminalOpenPrompt, settingsOpen, quickOpenOpen, setQuickOpenOpen, setActiveTool, setActiveMainView, startTerminal, closeTerminal, activeTerminalId, splitActiveTerminal, activeGroupTerminals, focusTerminal, focusedTerminalView, activeTerminalWorkspace, activeViewKey, setTerminalViews, exitTerminalFocus: () => selectTerminalView(null) });
 
@@ -412,7 +433,7 @@ function App() {
           {/* Full stage: the terminals stay mounted and running, only hidden. */}
           <div className="app-stage-terminals" hidden={stageMode?.mode === "full"}>
           <section className="terminal-surface" aria-label="Terminal workspace">
-            <TerminalWorkspaceLayout layout={agentPane.layout} focusedTerminalId={groupFocusedTerminalId} terminals={activeWorkspaceTerminals} visibleTerminalIds={agentPane.visibleIds} restoringTerminals={restoringTerminals} workspaceId={activeTerminalWorkspace?.id ?? ""} onDockToTiledLayout={dockTerminalToTiledLayout} onModeState={registerFloatingLayoutControl} activeTerminalId={agentPane.activeId} onLinkHint={showToast} onFocus={focusTerminal} onExit={handleTerminalExit} onClose={closeTerminal} onMove={moveTerminal} onResize={resizeLayoutSplit} groups={activeTerminalWorkspace?.groups ?? []} activeGroupId={activeTerminalWorkspace?.activeGroupId ?? ""} editingTerminalId={editingTerminalId} terminalNameDraft={terminalNameDraft} nameInputRef={terminalNameInputRef} onBeginRename={beginRenameTerminal} onChangeRenameDraft={setTerminalNameDraft} onSaveRename={saveTerminalName} onCancelRename={cancelTerminalRename} onMoveToGroup={moveTerminalToGroup} onSplit={(terminalId) => void splitActiveTerminal("horizontal", terminalId)} onToggleFocus={toggleTerminalFocus} />
+            <TerminalWorkspaceLayout layout={agentPane.layout} focusedTerminalId={groupFocusedTerminalId} terminals={activeWorkspaceTerminals} visibleTerminalIds={agentPane.visibleIds} restoringTerminals={restoringTerminals} workspaceId={activeTerminalWorkspace?.id ?? ""} onDockToTiledLayout={dockTerminalToTiledLayout} onModeState={registerFloatingLayoutControl} activeTerminalId={terminalLayoutMode === "floating" ? activeTerminalId : agentPane.activeId} onLinkHint={showToast} onFocus={focusTerminalForLayout} onExit={handleTerminalExit} onClose={closeTerminal} onMove={moveTerminal} onResize={resizeLayoutSplit} groups={activeTerminalWorkspace?.groups ?? []} activeGroupId={activeTerminalWorkspace?.activeGroupId ?? ""} editingTerminalId={editingTerminalId} terminalNameDraft={terminalNameDraft} nameInputRef={terminalNameInputRef} onBeginRename={beginRenameTerminal} onChangeRenameDraft={setTerminalNameDraft} onSaveRename={saveTerminalName} onCancelRename={cancelTerminalRename} onMoveToGroup={moveTerminalToGroup} onSplit={(terminalId) => void splitActiveTerminal("horizontal", terminalId)} onToggleFocus={toggleTerminalFocus} />
             {(terminalLayoutMode === "floating" ? activeWorkspaceTerminalIds.length === 0 : agentPane.visibleIds.length === 0) && (workspaceFolders.length === 0 && activeWorkspaceTerminalIds.length === 0
               ? <WelcomeScreen onOpenFolder={() => void openFolderWorkspace()} onOpenWorkspace={() => setOpenWorkspaceOpen(true)} onNewTerminal={() => void addTerminalToActiveGroup()} recent={terminalWorkspaceState.workspaces.filter((workspace) => workspace.id !== activeTerminalWorkspace?.id && workspace.folderPaths.length > 0).sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0)).slice(0, 3).map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.rootPath, lastUsedAt: workspace.lastUsedAt }))} onOpenRecent={activateWorkspace} />
               : <div className="terminal-placeholder"><div className="welcome-title">Terminal group is empty</div><p>Add a terminal to get started.</p><button className="primary-button" onClick={() => void addTerminalToActiveGroup()} type="button">New Terminal</button></div>)}
