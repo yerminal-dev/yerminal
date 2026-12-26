@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, type KeyboardEvent, type MutableRefObject, type PointerEvent } from "react";
 import { safeReleasePointerCapture, safeSetPointerCapture } from "./spaceInteraction";
 import type { SpaceGroupInfo } from "./spaceLayouts";
-import { placeMinimapLabels } from "./spaceMinimapMath";
-import type { SpaceCamera, SpaceFilter, SpacePoint, SpaceRect, SpaceSize } from "./spaceTypes";
+import { minimapGutterWidth, placeMinimapGutterLabels, placeMinimapLabels } from "./spaceMinimapMath";
+import type { SpaceCamera, SpaceFilter, SpaceLayoutKind, SpacePoint, SpaceRect, SpaceSize } from "./spaceTypes";
 
 type Props = {
   cameraRef: MutableRefObject<SpaceCamera>;
@@ -15,6 +15,7 @@ type Props = {
   waitingIds: string[];
   selectedId: string | null;
   filter: SpaceFilter;
+  layout: SpaceLayoutKind;
   terminalState: (id: string) => string;
   onCenter: (point: SpacePoint, animate: boolean) => void;
 };
@@ -24,7 +25,7 @@ const HEIGHT = 98;
 const PAD = 6;
 
 export function SpaceMinimap(props: Props) {
-  const { cameraRef, subscribeCamera, viewport, rects, groups, groupNames, worldBounds, waitingIds, selectedId, filter, terminalState, onCenter } = props;
+  const { cameraRef, subscribeCamera, viewport, rects, groups, groupNames, worldBounds, waitingIds, selectedId, filter, layout, terminalState, onCenter } = props;
   const svgRef = useRef<SVGSVGElement | null>(null);
   const viewRef = useRef<SVGRectElement | null>(null);
   const draggingRef = useRef(false);
@@ -32,27 +33,26 @@ export function SpaceMinimap(props: Props) {
   const minY = worldBounds.y - 60;
   const spanX = Math.max(1, worldBounds.width + 120);
   const spanY = Math.max(1, worldBounds.height + 120);
-  const scaleX = (WIDTH - PAD * 2) / spanX;
+  const laneGutter = layout === "lanes" ? minimapGutterWidth(groups.map((group) => groupNames[group.id] ?? group.id)) : 0;
+  const scaleX = (WIDTH - PAD * 2 - laneGutter) / spanX;
   const scaleY = (HEIGHT - PAD * 2) / spanY;
-  const mapX = (x: number) => PAD + (x - minX) * scaleX;
+  const mapX = (x: number) => PAD + laneGutter + (x - minX) * scaleX;
   const mapY = (y: number) => PAD + (y - minY) * scaleY;
   const mapW = (width: number) => Math.max(1.5, width * scaleX);
   const mapH = (height: number) => Math.max(1.5, height * scaleY);
 
-  const labels = useMemo(() => {
-    const markerBoxes = Object.values(rects).map((rect) => ({
-      x: mapX(rect.x) - 0.5, y: mapY(rect.y) - 0.5, width: mapW(rect.width) + 1, height: mapH(rect.height) + 1,
-    }));
-    return groups.map((group) => ({
-      id: group.id,
-      text: groupNames[group.id] ?? group.id,
-      box: { x: mapX(group.bounds.x), y: mapY(group.bounds.y), width: mapW(group.bounds.width), height: mapH(group.bounds.height) },
-    })).map((label) => ({ label, markerBoxes }));
-  }, [rects, groups, groupNames, worldBounds.width, worldBounds.height]);
+  const labelDefs = useMemo(() => groups.map((group) => ({
+    id: group.id,
+    text: groupNames[group.id] ?? group.id,
+    box: { x: mapX(group.bounds.x), y: mapY(group.bounds.y), width: mapW(group.bounds.width), height: mapH(group.bounds.height) },
+  })), [groups, groupNames, rects, layout, worldBounds.width, worldBounds.height]);
+  const markerBoxes = useMemo(() => Object.values(rects).map((rect) => ({
+    x: mapX(rect.x) - 0.5, y: mapY(rect.y) - 0.5, width: mapW(rect.width) + 1, height: mapH(rect.height) + 1,
+  })), [rects, layout, worldBounds.width, worldBounds.height]);
   const placements = useMemo(() => {
-    if (labels.length === 0) return {};
-    return placeMinimapLabels(labels.map((item) => item.label), labels[0].markerBoxes, WIDTH, HEIGHT);
-  }, [labels]);
+    if (labelDefs.length === 0) return {};
+    return layout === "lanes" ? placeMinimapGutterLabels(labelDefs, HEIGHT) : placeMinimapLabels(labelDefs, markerBoxes, WIDTH, HEIGHT);
+  }, [labelDefs, markerBoxes, layout]);
 
   useEffect(() => {
     const updateView = () => {
@@ -69,7 +69,7 @@ export function SpaceMinimap(props: Props) {
     return subscribeCamera(updateView);
     // Mapping props change only on layout/resize, not on camera moves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameraRef, subscribeCamera, viewport.width, viewport.height, minX, minY, spanX, spanY]);
+  }, [cameraRef, subscribeCamera, viewport.width, viewport.height, minX, minY, spanX, spanY, laneGutter]);
 
   const pointFromEvent = (event: PointerEvent<SVGSVGElement>): SpacePoint | null => {
     const element = svgRef.current;

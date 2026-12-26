@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { colorWithAlpha, mixColors, parseCssColor } from "../../../src/features/terminal/space/spaceColors";
-import { placeMinimapLabels, type MiniBox } from "../../../src/features/terminal/space/spaceMinimapMath";
+import { minimapGutterWidth, minimapLabelWidth, placeMinimapGutterLabels, placeMinimapLabels, type MiniBox } from "../../../src/features/terminal/space/spaceMinimapMath";
 
 describe("space colors", () => {
   it("parses short, long and rgb() theme values and applies alpha", () => {
@@ -33,6 +33,33 @@ describe("minimap label placement", () => {
       return { x: spot.x, y: spot.baseline - 10, width, height: 11 };
     });
     for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i];
+        const b = boxes[j];
+        expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false);
+      }
+      for (const marker of markers) {
+        const a = boxes[i];
+        expect(a.x < marker.x + marker.width && marker.x < a.x + a.width && a.y < marker.y + marker.height && marker.y < a.y + a.height).toBe(false);
+      }
+    }
+  });
+  it("keeps lanes labels in a left gutter clear of every terminal bar", () => {
+    const names = ["api", "web", "infra", "data"];
+    const gutter = minimapGutterWidth(names);
+    expect(gutter).toBeGreaterThanOrEqual(Math.max(...names.map((name) => minimapLabelWidth(name))) + 6);
+    const mapLeft = 6 + gutter;
+    const markers: MiniBox[] = names.flatMap((_, groupIndex) => Array.from({ length: 4 }, (__, index) => ({
+      x: mapLeft + 2 + index * 25, y: 8 + groupIndex * 22, width: 18, height: 8,
+    })));
+    const labels = names.map((text, groupIndex) => ({
+      id: text, text, box: { x: mapLeft, y: 6 + groupIndex * 22, width: 150, height: 20 },
+    }));
+    const placed = placeMinimapGutterLabels(labels, 98);
+    const boxes = labels.map((label) => ({ text: label.text, x: placed[label.id].x, y: placed[label.id].baseline - 10, width: minimapLabelWidth(label.text), height: 11 }));
+    for (let i = 0; i < boxes.length; i += 1) {
+      expect(boxes[i].x).toBeGreaterThanOrEqual(0);
+      expect(boxes[i].x + boxes[i].width).toBeLessThanOrEqual(mapLeft);
       for (let j = i + 1; j < boxes.length; j += 1) {
         const a = boxes[i];
         const b = boxes[j];

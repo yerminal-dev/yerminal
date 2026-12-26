@@ -1,6 +1,6 @@
 import type { SpaceCamera, SpacePoint, SpaceRect, SpaceSize } from "./spaceTypes";
 
-export const MIN_ZOOM = 0.08;
+export const MIN_ZOOM = 0.04;
 export const MAX_ZOOM = 1.5;
 export const ZOOM_EPSILON = 1e-6;
 export const MIN_WINDOW_WIDTH = 240;
@@ -68,6 +68,13 @@ export function unionRects(first: SpaceRect, second: SpaceRect): SpaceRect {
 export function centerOnPoint(point: SpacePoint, viewport: SpaceSize, zoom: number): SpaceCamera {
   const z = clampZoom(zoom);
   return { x: point.x - viewport.width / (2 * z), y: point.y - viewport.height / (2 * z), z };
+}
+
+/** Centers a rect at full zoom, keeping a left margin when the window is wider than the stage. */
+export function cameraForRectAtFullZoom(rect: SpaceRect, viewport: SpaceSize, margin = 12): SpaceCamera {
+  const x = rect.width > viewport.width ? rect.x - margin : rect.x + rect.width / 2 - viewport.width / 2;
+  const y = rect.y + rect.height / 2 - viewport.height / 2;
+  return { x, y, z: 1 };
 }
 
 export function fitRectInViewport(rect: SpaceRect, viewport: SpaceSize, padding: number, maxZoom = 1): SpaceCamera {

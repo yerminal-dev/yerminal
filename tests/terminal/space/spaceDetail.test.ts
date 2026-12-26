@@ -40,12 +40,17 @@ describe("space detail LOD", () => {
 
   it("computes mid line count and far tiers", () => {
     expect(midLineCount(300)).toBeGreaterThan(1);
+    expect(midLineCount(307)).toBe(16);
+    expect(midLineCount(600)).toBe(32);
     expect(midLineCount(10)).toBe(1);
     expect(farTierFor(400, 170)).toBe(7);
     expect(farTierFor(300, 120)).toBe(6);
     expect(farTierFor(160, 75)).toBe(5);
     expect(farTierFor(100, 62)).toBe(2);
     expect(farTierFor(77, 48)).toBe(2);
+    expect(farTierFor(62, 39)).toBe(1);
+    expect(farTierFor(45, 30)).toBe(1);
+    expect(farTierFor(40, 30)).toBe(0);
     expect(farTierFor(100, 36)).toBe(1);
     expect(farTierFor(10, 10)).toBe(0);
     expect(farLineCount(7)).toBe(8);

@@ -56,6 +56,7 @@ export function SpaceChrome({ space, groups, terminals, groupNames }: Props) {
       waitingIds={space.waitingIds}
       selectedId={space.selectedId}
       filter={space.filter}
+      layout={space.layout}
       terminalState={terminalState}
       onCenter={space.centerOn}
     />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  centerOnPoint, clampZoom, fitRectInViewport, interpolateCamera, panCameraByScreen, rectVisibleOnScreen,
+  cameraForRectAtFullZoom, centerOnPoint, clampZoom, fitRectInViewport, interpolateCamera, panCameraByScreen, rectVisibleOnScreen,
   screenToWorld, viewportWorldRect, wheelZoomFactor, worldToScreen, zoomAtScreen,
 } from "../../../src/features/terminal/space/spaceCamera";
 import type { SpaceCamera } from "../../../src/features/terminal/space/spaceTypes";
@@ -9,7 +9,7 @@ const viewport = { width: 1000, height: 800 };
 
 describe("space camera", () => {
   it("clamps zoom to the approved range", () => {
-    expect(clampZoom(0)).toBe(0.08);
+    expect(clampZoom(0)).toBe(0.04);
     expect(clampZoom(9)).toBe(1.5);
     expect(clampZoom(Number.NaN)).toBe(1);
   });
@@ -49,6 +49,17 @@ describe("space camera", () => {
     expect(right).toBeLessThanOrEqual(1000 - 49.999);
     expect(camera.z).toBeLessThanOrEqual(1);
     expect(camera.z).toBeGreaterThan(0);
+  });
+
+  it("keeps a wide full-zoom window clear of the left edge instead of centering offscreen", () => {
+    const viewport = { width: 573, height: 636 };
+    const wide = cameraForRectAtFullZoom({ x: 100, y: 50, width: 960, height: 600 }, viewport);
+    expect(wide.x).toBe(88);
+    expect(wide.z).toBe(1);
+    expect((100 - wide.x) * wide.z).toBeGreaterThanOrEqual(12);
+    const narrow = cameraForRectAtFullZoom({ x: 100, y: 50, width: 400, height: 300 }, viewport);
+    expect(narrow.x).toBeCloseTo(100 + 200 - 573 / 2);
+    expect(narrow.y).toBeCloseTo(50 + 150 - 636 / 2);
   });
 
   it("centers a point and computes the visible world rect", () => {

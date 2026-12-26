@@ -8,7 +8,7 @@ export const MAX_FULL_DETAIL = 8;
 export const NEAR_VIEWPORT_MARGIN_PX = 40;
 export const MID_LINE_HEIGHT = 17;
 export const MID_HEADER_HEIGHT = 30;
-export const TEXT_LINE_COUNT = 8;
+export const TEXT_LINE_COUNT = 32;
 
 export type DetailResult = {
   levels: Record<string, SpaceDetail>;
@@ -24,8 +24,8 @@ export function farTierFor(screenWidth: number, screenHeight: number): number {
   if (screenWidth >= 284 && screenHeight >= 111) return 6;
   if (screenWidth >= 159 && screenHeight >= 74) return 5;
   if (screenWidth >= 124 && screenHeight >= 42) return 4;
-  if (screenWidth >= 72 && screenHeight >= 40) return 2;
-  if (screenWidth >= 57.5 && screenHeight >= 27) return 1;
+  if (screenWidth >= 72 && screenHeight >= 44) return 2;
+  if (screenWidth >= 44 && screenHeight >= 27) return 1;
   return 0;
 }
 

@@ -30,7 +30,6 @@ type Props = {
   terminal: TerminalSession;
   detail: "mid" | "far";
   tier: number;
-  midLines: number;
   waiting?: boolean;
   onBodyPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
   onDragPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -41,11 +40,12 @@ type Props = {
 
 const FAR_TIER_LINES: Record<number, number> = { 5: 3, 6: 5, 7: 8 };
 
-export function SpaceSummary({ sessionId, terminal, detail, tier, midLines, waiting, onBodyPointerDown, onDragPointerDown, onDragPointerMove, onDragPointerUp, onDragPointerCancel }: Props) {
+export function SpaceSummary({ sessionId, terminal, detail, tier, waiting, onBodyPointerDown, onDragPointerDown, onDragPointerMove, onDragPointerUp, onDragPointerCancel }: Props) {
   const lines = useTerminalLines(sessionId);
+  const state = terminalStateKind(terminal);
+  const tooltip = `${terminal.name}: ${terminalStateLabel(state)}`;
   if (detail === "mid") {
-    const visible = lines.slice(-Math.max(1, Math.min(midLines, lines.length)));
-    return <div className="space-summary space-mid-summary" data-state={terminalStateKind(terminal)} data-waiting={waiting ? "true" : undefined} onPointerDown={onBodyPointerDown}>
+    return <div className="space-summary space-mid-summary" data-state={state} data-waiting={waiting ? "true" : undefined} title={tooltip} onPointerDown={onBodyPointerDown}>
       <div className="space-mid-inner">
         <div className="space-mid-head" onPointerDown={onDragPointerDown} onPointerMove={onDragPointerMove} onPointerUp={onDragPointerUp} onPointerCancel={onDragPointerCancel}>
           <span className="space-mid-dot" aria-hidden="true" />
@@ -56,8 +56,8 @@ export function SpaceSummary({ sessionId, terminal, detail, tier, midLines, wait
         </div>
         <div className="space-mid-lines">
           <div className="space-mid-track">
-            {visible.length > 0
-              ? visible.map((line, index) => <div className="space-mid-line" key={index}>{line}</div>)
+            {lines.length > 0
+              ? lines.map((line, index) => <div className="space-mid-line" key={index}>{line}</div>)
               : <div className="space-summary-empty">No output yet</div>}
           </div>
         </div>
@@ -68,14 +68,14 @@ export function SpaceSummary({ sessionId, terminal, detail, tier, midLines, wait
   const farLines = lineCount > 0 ? lines.slice(-lineCount) : [];
   const lastLine = lines.length > 0 ? lines[lines.length - 1] : "";
   const showName = tier >= 1;
-  const showChipText = tier >= 2;
-  return <div className="space-summary space-far-summary" data-tier={tier} data-state={terminalStateKind(terminal)} data-waiting={waiting ? "true" : undefined} onPointerDown={onBodyPointerDown}>
+  const showChipText = tier >= 1;
+  return <div className="space-summary space-far-summary" data-tier={tier} data-state={state} data-waiting={waiting ? "true" : undefined} title={tooltip} onPointerDown={onBodyPointerDown}>
     <div className="space-far-inner">
       <div className="space-far-head" onPointerDown={onDragPointerDown} onPointerMove={onDragPointerMove} onPointerUp={onDragPointerUp} onPointerCancel={onDragPointerCancel}>
         <span className="space-far-dot" aria-hidden="true" />
         {showName && <span className="space-far-name">{terminal.name}</span>}
-        <span className="space-chip space-far-chip" data-kind={terminalStateKind(terminal)} title={terminalStateLabel(terminalStateKind(terminal))}>
-          {showChipText && <span className="space-chip-text">{terminalStateLabel(terminalStateKind(terminal))}</span>}
+        <span className="space-chip space-far-chip" data-kind={state} title={terminalStateLabel(state)}>
+          {showChipText && <span className="space-chip-text">{terminalStateLabel(state)}</span>}
           <span className="space-chip-icon" aria-hidden="true" />
         </span>
       </div>

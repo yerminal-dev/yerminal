@@ -9,7 +9,6 @@ import type { LayoutNode, TerminalSession } from "./terminalTypes";
 import { getLayoutGeometry, getMinimumTerminalLayoutWidth, terminalMenuItems, type LayoutDividerInfo, type LayoutRect } from "./terminalLayoutTree";
 import { SpaceLinksLayer } from "./space/SpaceOverlay";
 import { SpaceSummary, SpaceStateChip, terminalStateKind } from "./space/SpaceSummary";
-import { midLineCount } from "./space/spaceDetail";
 import { SpaceChrome } from "./space/SpaceChrome";
 import { useTerminalSpace } from "./space/useTerminalSpace";
 import { useSpaceViewportHandlers } from "./space/useSpaceViewportHandlers";
@@ -368,7 +367,6 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
           terminal={terminal}
           detail={detailLevel}
           tier={space.detail.farTiers[terminal.id] ?? 0}
-          midLines={midLineCount((spaceRect?.height ?? 0) * space.camera.z)}
           waiting={space.waitingIds.includes(terminal.id)}
           onBodyPointerDown={(event) => {
             if (event.button !== 0) return;

@@ -2,6 +2,15 @@ export type MiniBox = { x: number; y: number; width: number; height: number };
 export type MiniLabel = { id: string; box: MiniBox; text: string };
 
 
+export function minimapLabelWidth(text: string, charWidth = 5.8): number {
+  return Math.max(12, text.length * charWidth + 3);
+}
+
+export function minimapGutterWidth(names: readonly string[], charWidth = 5.8): number {
+  const widest = names.reduce((max, text) => Math.max(max, minimapLabelWidth(text, charWidth)), 0);
+  return Math.min(64, Math.max(20, widest + 6));
+}
+
 function overlapArea(first: MiniBox, second: MiniBox): number {
   const ix = Math.min(first.x + first.width, second.x + second.width) - Math.max(first.x, second.x);
   const iy = Math.min(first.y + first.height, second.y + second.height) - Math.max(first.y, second.y);
@@ -20,7 +29,7 @@ export function placeMinimapLabels(
   const placed: MiniBox[] = [];
   const lh = labelHeight;
   for (const label of labels) {
-    const lw = Math.max(12, label.text.length * charWidth + 3);
+    const lw = minimapLabelWidth(label.text, charWidth);
     const preferredX = label.box.x - 2;
     const preferredY = label.box.y - 1;
     const xMin = Math.max(1, label.box.x - 4);
@@ -41,6 +50,34 @@ export function placeMinimapLabels(
     const finalBox: MiniBox = { x: best.x, y: best.y - lh + 1, width: lw, height: lh };
     placed.push(finalBox);
     result[label.id] = { x: best.x, baseline: best.y };
+  }
+  return result;
+}
+
+/** Places lanes labels in a fixed left gutter, clear of every map marker. */
+export function placeMinimapGutterLabels(
+  labels: readonly MiniLabel[],
+  height: number,
+  charWidth = 5.8,
+  labelHeight = 11,
+): Record<string, { x: number; baseline: number }> {
+  const result: Record<string, { x: number; baseline: number }> = {};
+  const placed: MiniBox[] = [];
+  const lh = labelHeight;
+  for (const label of labels) {
+    const lw = minimapLabelWidth(label.text, charWidth);
+    const x = 4;
+    const preferred = label.box.y + label.box.height / 2 + lh / 3;
+    let best = { y: Math.min(height - 1, Math.max(lh, preferred)), score: Infinity };
+    for (let y = lh; y <= height - 0.01; y += 1) {
+      const box: MiniBox = { x, y: y - lh + 1, width: lw, height: lh };
+      let overlap = 0;
+      for (const other of placed) overlap += overlapArea(box, other);
+      const score = overlap * 1000 + Math.abs(y - preferred);
+      if (score < best.score) best = { y, score };
+    }
+    placed.push({ x, y: best.y - lh + 1, width: lw, height: lh });
+    result[label.id] = { x, baseline: best.y };
   }
   return result;
 }
