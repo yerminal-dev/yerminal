@@ -164,16 +164,21 @@ describe("restoring open terminals on startup", () => {
     expect(savedSessions("workspace-2").map((session) => session.name)).toEqual(["other"]);
   });
 
-  it("puts restored terminals back on their saved Free-layout positions and forgets the ones that are gone", async () => {
+  it("migrates saved old Free-layout positions to the workspace space doc and forgets terminals that are gone", async () => {
     seed({ sessions: { "workspace-1": [{ ...api, id: "id-api" }, { ...logs, id: "id-logs" }] } });
     const layoutKey = `yerminal:floating-terminal-layout:v1:workspace-1:${GROUP}`;
-    const positions = { "id-api": { x: 61, y: 7, width: 30, height: 30 }, "id-logs": { x: 5, y: 63, width: 30, height: 30 } };
-    localStorage.setItem(layoutKey, JSON.stringify({ workspaceId: `workspace-1:${GROUP}`, mode: "floating", positions: { ...positions, "id-gone": { x: 33, y: 33, width: 30, height: 30 } } }));
+    const oldValue = JSON.stringify({ workspaceId: `workspace-1:${GROUP}`, mode: "floating", positions: { "id-api": { x: 61, y: 7, width: 30, height: 30 }, "id-logs": { x: 5, y: 63, width: 30, height: 30 }, "id-gone": { x: 33, y: 33, width: 30, height: 30 } } });
+    localStorage.setItem(layoutKey, oldValue);
     render(<App />);
 
     await waitFor(() => expect(createdDirectories()).toHaveLength(2));
-    await waitFor(() => expect(JSON.parse(localStorage.getItem(layoutKey)!)).toMatchObject({ mode: "floating" }));
-    await waitFor(() => expect(JSON.parse(localStorage.getItem(layoutKey)!).positions).toEqual(positions));
+    const spaceKey = "yerminal:space-layout:v1:workspace-1";
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(spaceKey) ?? "{}")).toMatchObject({ mode: "floating", layout: "constellations" }));
+    await waitFor(() => {
+      const savedSpace = JSON.parse(localStorage.getItem(spaceKey) ?? "{}");
+      expect(Object.keys(savedSpace.windows ?? {}).sort()).toEqual(["id-api", "id-logs"]);
+    });
+    expect(localStorage.getItem(layoutKey)).toBe(oldValue);
   });
 
   it("starts twelve saved terminals in order without blocking the UI", async () => {
