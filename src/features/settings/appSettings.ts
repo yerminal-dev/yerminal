@@ -21,6 +21,7 @@ export function readAppSettings(): AppSettings {
       autoSave: raw.autoSave === true,
       agentUsageEnabled: raw.agentUsageEnabled === true,
       claudeStatusLine: raw.claudeStatusLine === "allowed" || raw.claudeStatusLine === "denied" ? raw.claudeStatusLine : undefined,
+      agyStatusLine: raw.agyStatusLine === "allowed" || raw.agyStatusLine === "denied" ? raw.agyStatusLine : undefined,
       editorMinimap: raw.editorMinimap !== false,
       enabledLanguages: normalizeEnabledLanguages(raw.enabledLanguages),
       languageSetupComplete: raw.languageSetupComplete === true,

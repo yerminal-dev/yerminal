@@ -29,14 +29,16 @@ struct CodexInfo {
 
 #[derive(Deserialize)]
 struct CodexUsageRaw {
-    input_tokens: Option<u64>,
-    output_tokens: Option<u64>,
-    cached_input_tokens: Option<u64>,
-    total_tokens: Option<u64>,
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
+    cached_input_tokens: Option<i64>,
+    total_tokens: Option<i64>,
 }
 
 #[derive(Deserialize)]
 struct CodexRateRaw {
+    #[serde(default)]
+    limit_id: Option<String>,
     primary: Option<CodexWindowRaw>,
     secondary: Option<CodexWindowRaw>,
     plan_type: Option<String>,
@@ -45,8 +47,11 @@ struct CodexRateRaw {
 #[derive(Deserialize)]
 struct CodexWindowRaw {
     used_percent: Option<f64>,
+    #[serde(alias = "window_duration_mins")]
     window_minutes: Option<f64>,
+    #[serde(alias = "reset_at")]
     resets_at: Option<f64>,
+    resets_in_seconds: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -72,12 +77,30 @@ struct ClaudeUsageRaw {
     cache_creation_input_tokens: Option<u64>,
 }
 
-fn window_from_raw(raw: CodexWindowRaw) -> Option<CodexRateWindow> {
-    Some(CodexRateWindow {
-        used_percent: raw.used_percent?,
-        window_minutes: raw.window_minutes? as u64,
-        resets_at: raw.resets_at? as i64,
-    })
+const DEFAULT_PRIMARY_MINUTES: u64 = 300;
+const DEFAULT_SECONDARY_MINUTES: u64 = 10_080;
+
+fn non_negative_u64(value: Option<i64>) -> u64 {
+    value.filter(|&n| n >= 0).map_or(0, |n| n as u64)
+}
+
+fn window_from_raw(raw: CodexWindowRaw, default_minutes: u64, event_at_secs: i64) -> Option<CodexRateWindow> {
+    let used_percent = raw.used_percent.filter(|used| used.is_finite() && *used >= 0.0)?;
+    let window_minutes = match raw.window_minutes {
+        Some(minutes) if minutes.is_finite() && minutes > 0.0 => minutes.round() as u64,
+        Some(_) => return None,
+        None => default_minutes,
+    };
+    let resets_at = match raw.resets_at {
+        Some(at) if at.is_finite() && at > 0.0 => Some(at as i64),
+        Some(_) => return None,
+        None => match raw.resets_in_seconds {
+            Some(secs) if secs.is_finite() && secs >= 0.0 => Some(event_at_secs.saturating_add(secs as i64)),
+            Some(_) => return None,
+            None => None,
+        },
+    };
+    Some(CodexRateWindow { used_percent, window_minutes, resets_at })
 }
 
 pub fn parse_codex_line(line: &str) -> Option<CodexEvent> {
@@ -94,19 +117,25 @@ pub fn parse_codex_line(line: &str) -> Option<CodexEvent> {
         .info
         .and_then(|info| info.total_token_usage)
         .map(|usage| {
-            let input = usage.input_tokens.unwrap_or(0);
-            let output = usage.output_tokens.unwrap_or(0);
+            let input = non_negative_u64(usage.input_tokens);
+            let output = non_negative_u64(usage.output_tokens);
+            let total = usage
+                .total_tokens
+                .filter(|&n| n >= 0)
+                .map_or(input + output, |n| n as u64);
             CodexTotals {
                 input,
                 output,
-                cached: usage.cached_input_tokens.unwrap_or(0),
-                total: usage.total_tokens.unwrap_or(input + output),
+                cached: non_negative_u64(usage.cached_input_tokens),
+                total,
             }
         });
+    let at_secs = at.timestamp();
     let rate = payload.rate_limits.and_then(|raw| {
-        let primary = raw.primary.and_then(window_from_raw);
-        let secondary = raw.secondary.and_then(window_from_raw);
+        let primary = raw.primary.and_then(|window| window_from_raw(window, DEFAULT_PRIMARY_MINUTES, at_secs));
+        let secondary = raw.secondary.and_then(|window| window_from_raw(window, DEFAULT_SECONDARY_MINUTES, at_secs));
         (primary.is_some() || secondary.is_some()).then_some(CodexRate {
+            limit_id: raw.limit_id,
             primary,
             secondary,
             plan_type: raw.plan_type,

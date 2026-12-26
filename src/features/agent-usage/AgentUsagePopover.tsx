@@ -2,6 +2,7 @@ import { useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { resetClockLabel, resetsInLabel, unavailableNote, type AgentUsage, type LimitWindow, type ModelUsage } from "./agentUsageFormat";
 import { claudeLimitsNote, useClaudeStatusLineReport } from "./claudeStatusLine";
+import { agyLimitsNote, useAgyStatusLineReport } from "./agyStatusLine";
 import type { UsageState } from "./useAgentUsagePoll";
 import "./agent-usage-popover.css";
 
@@ -52,7 +53,7 @@ export function AgentUsagePopover({ usage, busiestId }: { usage: UsageState; bus
 }
 
 function AgentBody({ agent }: { agent: AgentUsage }) {
-  const note = unavailableNote(agent, claudeLimitsNote(useClaudeStatusLineReport()));
+  const note = unavailableNote(agent, claudeLimitsNote(useClaudeStatusLineReport()), agyLimitsNote(useAgyStatusLineReport()));
   if (!agent.available) {
     return <div className="usage-pop-body" role="region" aria-label={`${agent.name} usage`}><p className="usage-pop-empty">{note}</p></div>;
   }
@@ -81,15 +82,17 @@ function LimitCard({ title, window, limitsSupported }: { title: string; window: 
   }
   const used = Math.round(100 - Math.min(100, Math.max(0, window.remainingPercent)));
   const now = Date.now();
-  const reset = window.windowMinutes === FIVE_HOUR_MINUTES
-    ? `Resets in ${resetsInLabel(window.resetsAtMs, now)} · ${resetClockLabel(window.resetsAtMs, window.windowMinutes)}`
-    : `Resets ${resetClockLabel(window.resetsAtMs, window.windowMinutes)}`;
+  const reset = window.resetsAtMs === null
+    ? null
+    : window.windowMinutes === FIVE_HOUR_MINUTES
+      ? `Resets in ${resetsInLabel(window.resetsAtMs, now)} · ${resetClockLabel(window.resetsAtMs, window.windowMinutes)}`
+      : `Resets ${resetClockLabel(window.resetsAtMs, window.windowMinutes)}`;
   return <div className="usage-pop-card">
     <div className="usage-pop-card-head">
       {label}
       <span className="usage-pop-card-value">{used}%</span>
     </div>
     <div className="usage-pop-bar" aria-hidden="true"><span style={{ width: `${used}%` }} /></div>
-    <p className="usage-pop-reset">{reset}</p>
+    {reset && <p className="usage-pop-reset">{reset}</p>}
   </div>;
 }

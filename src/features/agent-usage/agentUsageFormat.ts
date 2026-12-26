@@ -1,6 +1,6 @@
 // Shapes returned by the `agent_usage_snapshot` command (camelCase, numbers only).
 export type TokenTotals = { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
-export type LimitWindow = { remainingPercent: number | null; windowMinutes: number; resetsAtMs: number; ended: boolean };
+export type LimitWindow = { remainingPercent: number | null; windowMinutes: number; resetsAtMs: number | null; ended: boolean };
 export type LimitSnapshot = { primary: LimitWindow | null; secondary: LimitWindow | null; observedAtMs: number };
 export type ModelUsage = { model: string; total: number };
 export type AgentUsage = {
@@ -20,12 +20,15 @@ export type AgentUsageSnapshot = { status: "ok" | "disabled"; generatedAtMs: num
 
 /**
  * Why an agent, or its limits, shows no data. Nothing is guessed: the text says where the data would come from.
- * `claudeNote` is the text for Claude, which depends on the status line (see claudeStatusLine.ts).
+ * `claudeNote` and `agyNote` depend on the respective status line state.
  */
-export function unavailableNote(agent: Pick<AgentUsage, "id" | "supported">, claudeNote: string): string {
-  if (agent.id === "agy") return "Not available: Antigravity keeps no usage data that yerminal can read.";
-  if (!agent.supported) return "Not available for this tool.";
+export function unavailableNote(agent: Pick<AgentUsage, "id" | "supported">, claudeNote: string, agyNote?: string): string {
+  if (!agent.supported) {
+    if (agent.id === "agy") return "Not available: Antigravity keeps no usage data that yerminal can read.";
+    return "Not available for this tool.";
+  }
   if (agent.id === "claude") return claudeNote;
+  if (agent.id === "agy") return agyNote ?? "Not available yet. Limits appear while Antigravity CLI is running.";
   return "Not available yet. Data appears after the next run.";
 }
 

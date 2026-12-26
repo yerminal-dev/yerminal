@@ -4,6 +4,7 @@ use super::parse::{parse_claude_line, parse_codex_line};
 use super::types::{ClaudeEntry, CodexEvent, CodexTotals, Source, TokenTotals};
 use chrono::{NaiveDate, TimeZone};
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
@@ -94,23 +95,77 @@ pub struct UsageRoots {
     pub claude: PathBuf,
     /// File with the last known Claude limits (see `claude_limits`).
     pub claude_limits: Option<PathBuf>,
+    /// File with the last known Antigravity limits (see `agy_limits`).
+    pub agy_limits: Option<PathBuf>,
+}
+
+/// Pure OS-aware check for whether `path` is absolute (drive or UNC root on Windows, `/` on POSIX).
+pub(super) fn is_absolute_for_os(path: &str, windows: bool) -> bool {
+    if !windows {
+        return path.starts_with('/');
+    }
+    let bytes = path.as_bytes();
+    let is_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    let is_unc = (path.starts_with(r"\\") || path.starts_with("//"))
+        && path[2..].chars().next().is_some_and(|c| c != '\\' && c != '/');
+    is_drive || is_unc
+}
+
+/// Resolves the Codex home folder: `CODEX_HOME` when set and absolute, otherwise `<home>/.codex`.
+pub(super) fn codex_home_dir(codex_home: Option<&OsStr>, home: &Path) -> PathBuf {
+    match codex_home.filter(|value| !value.is_empty()) {
+        Some(value) => {
+            let is_abs = value
+                .to_str()
+                .map_or_else(|| Path::new(value).is_absolute(), |text| is_absolute_for_os(text, cfg!(windows)));
+            if is_abs {
+                PathBuf::from(value)
+            } else {
+                home.join(".codex")
+            }
+        }
+        None => home.join(".codex"),
+    }
+}
+
+/// Pure string-level Codex home resolver for cross-OS unit tests.
+#[cfg(test)]
+pub(super) fn resolve_codex_home_str(codex_home: Option<&str>, home: &str, windows: bool) -> String {
+    if let Some(value) = codex_home.filter(|v| !v.is_empty()) {
+        if is_absolute_for_os(value, windows) {
+            return value.to_owned();
+        }
+    }
+    let sep = if windows { "\\" } else { "/" };
+    let trimmed = home.trim_end_matches(['/', '\\']);
+    format!("{trimmed}{sep}.codex")
 }
 
 impl UsageRoots {
     pub fn from_home(home: &Path) -> Self {
+        Self::from_home_with_codex_home(home, None)
+    }
+
+    pub fn from_home_with_codex_home(home: &Path, codex_home: Option<&OsStr>) -> Self {
+        let codex_root = codex_home_dir(codex_home, home);
         Self {
             codex: vec![
-                home.join(".codex").join("sessions"),
-                home.join(".codex").join("archived_sessions"),
+                codex_root.join("sessions"),
+                codex_root.join("archived_sessions"),
             ],
             claude: home.join(".claude").join("projects"),
             claude_limits: None,
+            agy_limits: None,
         }
     }
 
-    /// Also reads the Claude limits stored in `folder`.
+    /// Also reads the Claude and Antigravity limits stored in `folder`.
     pub fn with_data_folder(mut self, folder: Option<PathBuf>) -> Self {
-        self.claude_limits = folder.map(|folder| folder.join(super::claude_limits::LIMITS_FILE));
+        self.claude_limits = folder.as_ref().map(|folder| folder.join(super::claude_limits::LIMITS_FILE));
+        self.agy_limits = folder.map(|folder| folder.join(super::agy_limits::LIMITS_FILE));
         self
     }
 }

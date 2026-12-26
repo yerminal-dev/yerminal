@@ -9,7 +9,7 @@ pub struct LimitWindow {
     /// `None` once the window has ended: the last reading no longer describes it.
     pub remaining_percent: Option<f64>,
     pub window_minutes: u64,
-    pub resets_at_ms: i64,
+    pub resets_at_ms: Option<i64>,
     pub ended: bool,
 }
 
@@ -55,8 +55,8 @@ pub struct AgentUsageSnapshot {
 /// Once `resets_at` has passed the stored reading describes a finished window, so
 /// no percentage is reported for it.
 pub(super) fn remaining_window(window: CodexRateWindow, now_ms: i64) -> LimitWindow {
-    let resets_at_ms = window.resets_at.saturating_mul(1000);
-    let ended = resets_at_ms <= now_ms;
+    let resets_at_ms = window.resets_at.map(|secs| secs.saturating_mul(1000));
+    let ended = resets_at_ms.is_some_and(|ms| ms <= now_ms);
     LimitWindow {
         remaining_percent: (!ended).then(|| (100.0 - window.used_percent).clamp(0.0, 100.0)),
         window_minutes: window.window_minutes,

@@ -11,6 +11,7 @@ import {
   type LimitWindow,
 } from "./agentUsageFormat";
 import { claudeLimitsNote, useClaudeStatusLineReport } from "./claudeStatusLine";
+import { agyLimitsNote, useAgyStatusLineReport } from "./agyStatusLine";
 import { useAgentUsagePoll, type UsageState } from "./useAgentUsagePoll";
 import "./agent-usage.css";
 
@@ -35,7 +36,8 @@ export function AgentUsagePanel({ enabled, usage }: { enabled: boolean; usage?: 
 
 function AgentRow({ agent }: { agent: AgentUsage }) {
   const hasData = agent.supported && agent.available;
-  const note = unavailableNote(agent, claudeLimitsNote(useClaudeStatusLineReport()));
+  const note = unavailableNote(agent, claudeLimitsNote(useClaudeStatusLineReport()), agyLimitsNote(useAgyStatusLineReport()));
+  const showTokens = agent.id !== "agy" || agent.today.total > 0 || agent.week.total > 0;
   return <div className="agent-usage-row" role="region" aria-label={`${agent.name} usage`}>
     <div className="agent-usage-head">
       <span className="agent-usage-name">{agent.name}</span>
@@ -45,7 +47,7 @@ function AgentRow({ agent }: { agent: AgentUsage }) {
       {agent.limitsSupported
         ? agent.limits ? <LimitBars limits={agent.limits} /> : <div className="agent-usage-empty">{note}</div>
         : <div className="agent-usage-note">Limit percentage can&apos;t be read locally for this tool.</div>}
-      <div className="agent-usage-group">
+      {showTokens && <div className="agent-usage-group">
         <div className="agent-usage-group-title">Tokens</div>
         <dl className="agent-usage-stats">
           <div className="agent-usage-stat"><dt>Today</dt><dd><TokenValue value={agent.today.total} /></dd></div>
@@ -53,7 +55,7 @@ function AgentRow({ agent }: { agent: AgentUsage }) {
         </dl>
         <div className="agent-usage-breakdown" title="Week, by token kind">{formatBreakdown(agent.week)}</div>
         <div className="agent-usage-note">Totals include cache tokens.</div>
-      </div>
+      </div>}
       {agent.models.length > 0 && <div className="agent-usage-group">
         <div className="agent-usage-group-title">Models</div>
         <dl className="agent-usage-models">
@@ -93,7 +95,7 @@ function LimitBars({ limits }: { limits: LimitSnapshot }) {
           <span className="agent-usage-window">{windowLabel(window.windowMinutes)}</span>
           <span className="agent-usage-meter" aria-hidden="true"><span style={{ width: `${Math.min(100, Math.max(0, window.remainingPercent))}%` }} /></span>
           <span className="agent-usage-value">{formatPercentLeft(window.remainingPercent)}</span>
-          <span className="agent-usage-reset">{limitResetLabel(window.resetsAtMs)}</span>
+          {window.resetsAtMs !== null && <span className="agent-usage-reset">{limitResetLabel(window.resetsAtMs)}</span>}
         </div>)}
     </div>
   </div>;

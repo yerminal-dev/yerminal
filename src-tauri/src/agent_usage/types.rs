@@ -35,14 +35,22 @@ pub struct CodexTotals {
 pub struct CodexRateWindow {
     pub used_percent: f64,
     pub window_minutes: u64,
-    pub resets_at: i64,
+    pub resets_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CodexRate {
+    pub limit_id: Option<String>,
     pub primary: Option<CodexRateWindow>,
     pub secondary: Option<CodexRateWindow>,
     pub plan_type: Option<String>,
+}
+
+impl CodexRate {
+    /// True for the default Codex account quota (either unlabeled or `limit_id == "codex"`).
+    pub(super) fn is_default_limit(&self) -> bool {
+        self.limit_id.as_deref().is_none_or(|id| id.eq_ignore_ascii_case("codex"))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

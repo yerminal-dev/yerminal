@@ -5,13 +5,14 @@ import { AboutSection, ReleaseSection } from "./SettingsAboutRelease";
 import { DEFAULT_LANGUAGES, EDITOR_LANGUAGES, type EditorLanguageId } from "../editor/editorLanguages";
 import { INTERFACE_SIZES, type InterfaceSize } from "./interfaceSize";
 import { claudeStatusLineProblem, useClaudeStatusLineReport } from "../agent-usage/claudeStatusLine";
+import { agyStatusLineProblem, useAgyStatusLineReport } from "../agent-usage/agyStatusLine";
 import { DEFAULT_TERMINAL_SCROLLBACK, normalizeTerminalScrollback, TERMINAL_SCROLLBACK_OPTIONS } from "../terminal/terminalScrollback";
 import { normalizeTerminalGpuRendering } from "../terminal/terminalGpuRendering";
 import { gnomeSetupText, useGnomeSetup } from "../app-panel/gnomeSetup";
 import { GnomeSetupControl } from "./GnomeSetupControl";
 
 export type ThemeId = "ember" | "obsidian" | "nordic" | "foundry";
-export type AppSettings = { theme: ThemeId; editorFontFamily: string; editorFontSize: number; terminalFontFamily: string; terminalFontSize: number; quickOpenScope: "active" | "all"; rootFolderExpansion?: "single" | "independent"; autoSave: boolean; agentUsageEnabled: boolean; claudeStatusLine?: "allowed" | "denied"; editorMinimap?: boolean; enabledLanguages?: readonly EditorLanguageId[]; languageSetupComplete?: boolean; interfaceSize?: InterfaceSize; terminalUseDefaults?: boolean; terminalDefaultPath?: string; terminalDefaultGroup?: string; terminalRestoreOnStartup?: boolean; terminalAgentNotifications?: boolean; terminalDetectIdleAgents?: boolean; terminalScrollback?: number; terminalGpuRendering?: boolean; appsPerWorkspace?: boolean };
+export type AppSettings = { theme: ThemeId; editorFontFamily: string; editorFontSize: number; terminalFontFamily: string; terminalFontSize: number; quickOpenScope: "active" | "all"; rootFolderExpansion?: "single" | "independent"; autoSave: boolean; agentUsageEnabled: boolean; claudeStatusLine?: "allowed" | "denied"; agyStatusLine?: "allowed" | "denied"; editorMinimap?: boolean; enabledLanguages?: readonly EditorLanguageId[]; languageSetupComplete?: boolean; interfaceSize?: InterfaceSize; terminalUseDefaults?: boolean; terminalDefaultPath?: string; terminalDefaultGroup?: string; terminalRestoreOnStartup?: boolean; terminalAgentNotifications?: boolean; terminalDetectIdleAgents?: boolean; terminalScrollback?: number; terminalGpuRendering?: boolean; appsPerWorkspace?: boolean };
 /** Supported font sizes (px) for the editor and terminal; also used when loading stored settings. */
 export const MIN_FONT_SIZE = 8;
 export const MAX_FONT_SIZE = 32;
@@ -65,6 +66,7 @@ export function SettingsDialog({ settings, shortcuts, onSettingsChange, onClose,
 
   const enabledLanguages = settings.enabledLanguages ?? DEFAULT_LANGUAGES;
   const claudeProblem = claudeStatusLineProblem(useClaudeStatusLineReport());
+  const agyProblem = agyStatusLineProblem(useAgyStatusLineReport());
   const gnome = useGnomeSetup();
   const gnomeText = gnomeSetupText(gnome);
   const rows: SettingRow[] = [
@@ -89,8 +91,9 @@ export function SettingsDialog({ settings, shortcuts, onSettingsChange, onClose,
     { id: "terminal-default-group", section: "terminal", label: "Terminal default group", description: "Group for new terminals while defaults are used. Empty keeps the active group. A name that matches no group creates one.", control: <input className="settings-text" type="text" aria-label="Terminal default group" placeholder="Active group" value={settings.terminalDefaultGroup ?? ""} maxLength={80} onChange={(event) => onSettingsChange({ ...settings, terminalDefaultGroup: event.currentTarget.value })} /> },
     { id: "apps-per-workspace", section: "apps", label: "Apps per workspace", description: "Each workspace keeps its own apps, marks and placement. Switching workspaces hides the other workspace's app windows; they stay open and come back with it.", control: <input className="settings-toggle" type="checkbox" aria-label="Apps per workspace" checked={settings.appsPerWorkspace === true} onChange={(event) => onSettingsChange({ ...settings, appsPerWorkspace: event.currentTarget.checked })} /> },
     ...(gnomeText ? [{ id: "gnome-extension", section: "apps" as const, label: "GNOME extension", description: "Lets the Apps panel move app windows on Wayland. " + (gnome.problem ?? gnomeText.text), control: <GnomeSetupControl /> }] : []),
-    { id: "agent-usage", section: "terminal", label: "Agent usage", description: "Reads local Codex and Claude Code log files to show token use and limits. Nothing is sent over the network.", control: <input className="settings-toggle" type="checkbox" aria-label="Agent usage" checked={settings.agentUsageEnabled} onChange={(event) => onSettingsChange({ ...settings, agentUsageEnabled: event.currentTarget.checked })} /> },
+    { id: "agent-usage", section: "terminal", label: "Agent usage", description: "Reads local Codex, Claude Code and Antigravity log files and limits. Nothing is sent over the network.", control: <input className="settings-toggle" type="checkbox" aria-label="Agent usage" checked={settings.agentUsageEnabled} onChange={(event) => onSettingsChange({ ...settings, agentUsageEnabled: event.currentTarget.checked })} /> },
     { id: "claude-limits", section: "terminal", label: "Claude limits", description: "Adds a status line command to Claude Code's settings.json to read your 5-hour and weekly limits. Turning this or Agent usage off removes it. A status line of your own is never replaced." + (claudeProblem ? " " + claudeProblem : ""), control: <input className="settings-toggle" type="checkbox" aria-label="Claude limits" disabled={!settings.agentUsageEnabled} checked={settings.claudeStatusLine === "allowed"} onChange={(event) => onSettingsChange({ ...settings, claudeStatusLine: event.currentTarget.checked ? "allowed" : "denied" })} /> },
+    { id: "agy-limits", section: "terminal", label: "Antigravity limits", description: "Adds a status line command to Antigravity CLI's settings.json to read your 5-hour and weekly limits. Turning this or Agent usage off removes it. A status line of your own is never replaced." + (agyProblem ? " " + agyProblem : ""), control: <input className="settings-toggle" type="checkbox" aria-label="Antigravity limits" disabled={!settings.agentUsageEnabled} checked={settings.agyStatusLine === "allowed"} onChange={(event) => onSettingsChange({ ...settings, agyStatusLine: event.currentTarget.checked ? "allowed" : "denied" })} /> },
     ...shortcuts.map((shortcut) => ({ id: "shortcut-" + shortcut.keys + "-" + shortcut.label, section: "shortcuts" as const, label: shortcut.label, control: <kbd className="settings-kbd">{shortcut.keys}</kbd> })),
   ];
 

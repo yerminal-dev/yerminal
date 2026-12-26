@@ -13,5 +13,10 @@ fn main() {
         yerminal_lib::agent_usage::run_capture(&folder);
         return;
     }
+    // Hidden mode that Antigravity CLI runs as its status line command (see `agent_usage`).
+    if let Some(folder) = yerminal_lib::agent_usage::parse_agy_capture_args(&args) {
+        yerminal_lib::agent_usage::run_agy_capture(&folder);
+        return;
+    }
     yerminal_lib::run();
 }

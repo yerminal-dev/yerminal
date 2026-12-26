@@ -40,8 +40,10 @@ pub(crate) async fn agent_usage_snapshot(
         .home_dir()
         .map_err(|_| "Home folder is unavailable".to_owned())?;
     let data_folder = crate::agent_usage::data_folder(&app);
+    let codex_home = std::env::var_os("CODEX_HOME");
     tauri::async_runtime::spawn_blocking(move || {
-        let roots = crate::agent_usage::UsageRoots::from_home(&home).with_data_folder(data_folder);
+        let roots = crate::agent_usage::UsageRoots::from_home_with_codex_home(&home, codex_home.as_deref())
+            .with_data_folder(data_folder);
         crate::agent_usage::snapshot_with(&cache, enabled, &roots, chrono::Local::now())
     })
     .await
@@ -53,6 +55,13 @@ pub(crate) async fn agent_usage_snapshot(
 #[tauri::command(async)]
 pub(crate) fn configure_claude_status_line(app: tauri::AppHandle, enabled: bool) -> crate::agent_usage::StatusLineReport {
     crate::agent_usage::configure(&app, enabled)
+}
+
+/// Adds yerminal's status line to the user's Antigravity CLI settings, or takes it out again.
+/// `enabled` is true only while "Agent usage" is on and the user has allowed the change.
+#[tauri::command(async)]
+pub(crate) fn configure_agy_status_line(app: tauri::AppHandle, enabled: bool) -> crate::agent_usage::StatusLineReport {
+    crate::agent_usage::configure_agy(&app, enabled)
 }
 
 /// Attaches `on_output` as the session's output channel and returns the history

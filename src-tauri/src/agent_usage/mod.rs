@@ -1,11 +1,12 @@
-//! Local AI agent usage (Codex CLI, Claude Code).
+//! Local AI agent usage (Codex CLI, Claude Code, Antigravity CLI).
 //!
-//! Reads only the agents' local JSONL logs. Each file keeps a byte offset in
-//! memory so later calls parse just the new complete lines. Only numeric
-//! summaries leave this module: no message text, working directories, session
-//! or message ids, or project names. Nothing is sent over the network, and only
-//! the Claude rate limits are kept in a file (see `claude_limits`): Claude does
-//! not log them, it only hands them to its status line command.
+//! Reads only the agents' local JSONL logs and opt-in status line limit files.
+//! Each log file keeps a byte offset in memory so later calls parse just the new
+//! complete lines. Only numeric summaries leave this module: no message text,
+//! working directories, session or message ids, emails, or project names. Nothing
+//! is sent over the network, and only Claude and Antigravity rate limits are kept
+//! in files (see `claude_limits` and `agy_limits`): those CLIs hand limits to
+//! their status line command rather than logging them.
 //!
 //! The on/off gate is the `enabled` flag the frontend passes with each call. The
 //! setting itself lives in the webview's localStorage, so this module does not
@@ -16,6 +17,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+mod agy_limits;
+mod agy_status_line;
 mod cache;
 mod claude_limits;
 mod discover;
@@ -27,6 +30,8 @@ mod sync;
 mod tail;
 mod types;
 
+pub use agy_limits::{parse_capture_args as parse_agy_capture_args, run_capture as run_agy_capture};
+pub use agy_status_line::configure as configure_agy;
 pub use cache::{AgentUsageCache, CodexFileUsage, TrackedFile, UsageRoots};
 pub use claude_limits::{parse_capture_args, run_capture};
 pub use parse::{parse_claude_line, parse_codex_line};
@@ -92,7 +97,7 @@ pub fn collect<Tz: TimeZone>(
     // Codex: daily totals from cached deltas; limits from the newest few files.
     let mut codex = empty_agent("codex", "Codex CLI", true);
     codex.limits_supported = true;
-    codex.available = roots.codex.iter().any(|root| root.is_dir());
+    codex.available = !codex_files.is_empty();
     for candidate in &codex_files {
         if let Some(file) = cache.files.get(&candidate.path) {
             for (day, totals) in file.codex.daily.range(week_start..=today) {
@@ -108,7 +113,15 @@ pub fn collect<Tz: TimeZone>(
     let mut best: Option<CodexEvent> = None;
     for candidate in newest.iter().take(TAIL_CANDIDATES) {
         if let Some(event) = cached_rate_tail(cache, &candidate.path, candidate.size) {
-            if best.as_ref().map_or(true, |current| event.at > current.at) {
+            let prefer = match &best {
+                None => true,
+                Some(current) => {
+                    let event_default = event.rate.as_ref().is_some_and(CodexRate::is_default_limit);
+                    let current_default = current.rate.as_ref().is_some_and(CodexRate::is_default_limit);
+                    (event_default, event.at) > (current_default, current.at)
+                }
+            };
+            if prefer {
                 best = Some(event);
             }
         }
@@ -163,13 +176,20 @@ pub fn collect<Tz: TimeZone>(
     claude.models = models;
     claude.error = claude_error.then(|| READ_ERROR.to_owned());
 
+    // Antigravity CLI: limits from the opt-in status line command.
+    let mut agy = empty_agent("agy", "Antigravity (agy)", true);
+    agy.limits_supported = true;
+    agy.limits =
+        roots.agy_limits.as_deref().and_then(|path| agy_limits::stored_limits(path, now.timestamp_millis()));
+    agy.available = agy.limits.is_some();
+
     AgentUsageSnapshot {
         status: "ok".to_owned(),
         generated_at_ms: now.timestamp_millis(),
         agents: vec![
             codex,
             claude,
-            empty_agent("agy", "Antigravity (agy)", false),
+            agy,
             empty_agent("custom", "Custom agents (agents.toml)", false),
         ],
     }
