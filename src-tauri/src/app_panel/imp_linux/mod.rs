@@ -14,6 +14,7 @@ mod launch;
 pub(super) mod launch_env;
 mod own_app;
 mod pass;
+mod rescue;
 mod session;
 mod x11;
 
@@ -105,6 +106,12 @@ fn hooks(app: &AppHandle, session: &Arc<Session>) -> Hooks {
     }
 }
 
+fn remember_rescue_dir(session: &Session, app: &AppHandle) {
+    if let Ok(dir) = app.path().app_data_dir() {
+        session.remember_rescue_dir(dir);
+    }
+}
+
 /// Opens a site in the user's own browser or one of the user's own apps. The program is looked up
 /// inside the launch, so an app that is already open is only activated.
 pub fn open(
@@ -116,6 +123,7 @@ pub fn open(
     let Some(session) = session() else {
         return imp_other::open(app, id, launch, rect);
     };
+    remember_rescue_dir(session, app);
     let (custom, mode) = match &launch {
         Launch::Browser(site) => (false, site.mode),
         Launch::Custom(_) => (true, app_panel_apps::WindowMode::default()),
@@ -158,7 +166,10 @@ pub fn open_url(
 
 pub fn activate(app: &AppHandle, id: &str, rect: DockRect) -> Result<PanelState, String> {
     match session() {
-        Some(session) => session.activate(id, view(app, rect)?),
+        Some(session) => {
+            remember_rescue_dir(session, app);
+            session.activate(id, view(app, rect)?)
+        }
         None => imp_other::activate(app, id, rect),
     }
 }
@@ -166,6 +177,7 @@ pub fn activate(app: &AppHandle, id: &str, rect: DockRect) -> Result<PanelState,
 pub fn place(app: &AppHandle, rect: DockRect, seq: u64) -> Result<(), String> {
     match session() {
         Some(session) => {
+            remember_rescue_dir(session, app);
             session.place(view(app, rect)?, seq);
             Ok(())
         }
@@ -175,7 +187,10 @@ pub fn place(app: &AppHandle, rect: DockRect, seq: u64) -> Result<(), String> {
 
 pub fn close(app: &AppHandle, id: &str, rect: DockRect) -> Result<PanelState, String> {
     match session() {
-        Some(session) => Ok(session.close(id, view(app, rect)?)),
+        Some(session) => {
+            remember_rescue_dir(session, app);
+            Ok(session.close(id, view(app, rect)?))
+        }
         None => imp_other::close(app, id, rect),
     }
 }
@@ -203,6 +218,7 @@ pub fn set_mode(
     let Some(session) = session() else {
         return imp_other::set_mode(app, id, free, rect);
     };
+    remember_rescue_dir(session, app);
     let state = session.set_mode(id, free, view(app, rect)?)?;
     // A preference only: the mode is applied even when it cannot be stored.
     let _ =
@@ -219,7 +235,16 @@ pub fn state() -> PanelState {
 }
 
 pub fn rescue_orphans(app: &AppHandle) {
-    imp_other::rescue_orphans(app);
+    if detect(&SessionEnv::read()) != SessionKind::X11 {
+        return imp_other::rescue_orphans(app);
+    }
+    if let Ok(dir) = app.path().app_data_dir() {
+        app_panel_rescue::rescue_orphans(&dir);
+    }
+}
+
+pub(crate) fn rescue_x11_window(record: &crate::app_panel_rescue::RescueWindow) {
+    x11::rescue::rescue_window(record);
 }
 
 /// Asks nobody whether the backend is there: this runs in the panic hook too.
@@ -255,6 +280,7 @@ pub fn open_launched(
     let Some(session) = session() else {
         return imp_other::open_launched(app, id, hwnd, rect);
     };
+    remember_rescue_dir(session, app);
     let request = OpenRequest {
         id,
         custom: true,

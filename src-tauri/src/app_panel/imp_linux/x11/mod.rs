@@ -14,6 +14,7 @@ use x11rb::wrapper::ConnectionExt as _;
 mod capture;
 mod change;
 mod connection;
+pub(crate) mod rescue;
 pub(super) mod rules;
 pub(super) mod sandbox;
 mod windows;
@@ -254,16 +255,33 @@ impl Attached {
 
     /// Removes everything that was put on the window; its place and state are left as they are.
     fn strip(&self, link: &Link, id: Window) -> Result<(), HostError> {
-        link.set_shapes(id, &self.before.shapes)?;
-        if self.bare {
-            let hints = redecorated(self.before.hints.as_deref());
+        self.before.strip(link, id, self.bare)
+    }
+
+    fn give_back(&self, link: &Link, id: Window, saved: PhysicalRect) -> Result<(), HostError> {
+        self.before.give_back(link, id, saved, self.bare)
+    }
+}
+
+impl Before {
+    /// Removes everything that was put on the window; its place and state are left as they are.
+    fn strip(&self, link: &Link, id: Window, bare: bool) -> Result<(), HostError> {
+        link.set_shapes(id, &self.shapes)?;
+        if bare {
+            let hints = redecorated(self.hints.as_deref());
             link.set_numbers(id, link.atoms._MOTIF_WM_HINTS, &hints)?;
         }
         Ok(())
     }
 
-    fn give_back(&self, link: &Link, id: Window, saved: PhysicalRect) -> Result<(), HostError> {
-        self.strip(link, id)?;
+    fn give_back(
+        &self,
+        link: &Link,
+        id: Window,
+        saved: PhysicalRect,
+        bare: bool,
+    ) -> Result<(), HostError> {
+        self.strip(link, id, bare)?;
         let a = &link.atoms;
         let full = (a._NET_WM_STATE_FULLSCREEN, 0);
         let sides = (
@@ -271,29 +289,29 @@ impl Attached {
             a._NET_WM_STATE_MAXIMIZED_VERT,
         );
         let mut look = link.look(id)?;
-        if self.bare && look.mapped {
+        if bare && look.mapped {
             // The frame is drawn a moment later, and moves the window once more.
             link.wait(STATE_WAIT, || {
                 look = link.look(id)?;
                 Ok(look.net.top > 0)
             })?;
         }
-        if look.info.fullscreen && !self.before.fullscreen {
+        if look.info.fullscreen && !self.fullscreen {
             link.set_states(id, false, full)?;
         }
-        if look.info.maximized && !self.before.maximized {
+        if look.info.maximized && !self.maximized {
             link.set_states(id, false, sides)?;
         }
         // The title bar comes back with the hints, so the old margins count again.
-        let client = client_of(saved, self.before.margins);
+        let client = client_of(saved, self.margins);
         link.move_client(id, client, &look)?;
         if look.info.minimized || !look.mapped {
             link.unminimize(id)?;
         }
-        if self.before.maximized && !look.info.maximized {
+        if self.maximized && !look.info.maximized {
             link.set_states(id, true, sides)?;
         }
-        if self.before.fullscreen && !look.info.fullscreen {
+        if self.fullscreen && !look.info.fullscreen {
             link.set_states(id, true, full)?;
         }
         Ok(())
