@@ -29,6 +29,15 @@ pub fn check_exe_syntax(raw: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Syntax of a stored app path: an executable, on Linux also a `.desktop` file.
+pub fn check_app_path(raw: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if raw.starts_with('/') {
+        return desktop::check_desktop_syntax(raw);
+    }
+    check_exe_syntax(raw)
+}
+
 /// Full check of a picked path: syntax, a local (not network) drive, and the file exists.
 pub fn validate_exe(
     raw: &str,
@@ -47,6 +56,7 @@ pub fn validate_exe(
 }
 
 /// Check of a stored path right before it is started.
+#[cfg(not(target_os = "linux"))]
 pub fn revalidate(raw: &str) -> Result<PathBuf, String> {
     validate_exe(raw, &|p| p.is_file(), &is_remote_drive)
 }

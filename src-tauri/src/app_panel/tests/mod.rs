@@ -1,5 +1,6 @@
 use super::*;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::time::Duration;
 
 mod caption_hosting_tests;

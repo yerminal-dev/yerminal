@@ -11,6 +11,8 @@ import { effectivePlacement, placementForOption, type AppPlacement, type Box, ty
 import { AppIconPicker } from "./AppIconPicker";
 import { AppContextMenu } from "./AppContextMenu";
 import { AppLauncherView } from "./AppLauncherView";
+import { GnomeConsent } from "./GnomeConsent";
+import { blocksApps, useGnomeSetup } from "./gnomeSetup";
 import { AppStageSlot } from "./AppStageSlot";
 import { AppDropGuide } from "./AppDropGuide";
 import { useTabDrag } from "./useTabDrag";
@@ -85,6 +87,7 @@ export function AppPanelDock({
   scope?: AppScope | null;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
+  const blocked = blocksApps(useGnomeSetup().status);
   const stageContentRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(() => readDockPrefs().width);
   const [backend, setState] = useState<PanelState>(EMPTY_STATE);
@@ -426,6 +429,7 @@ export function AppPanelDock({
         </div>
       )}
       {message && <p className="app-panel-message" role="status">{message}</p>}
+      {launcher && <GnomeConsent />}
       <div
         ref={contentRef}
         className="app-panel-content"
@@ -438,7 +442,7 @@ export function AppPanelDock({
         {!inStage && !lent && covered && !launcher && state.apps.length > 0 && (snapshot
           ? <SnapshotView image={snapshot} />
           : <p className="app-panel-hidden-note">Hidden while a dialog is open</p>)}
-        {launcher && (
+        {launcher && !blocked && (
           <AppLauncherView
             query={query}
             onQueryChange={setQuery}

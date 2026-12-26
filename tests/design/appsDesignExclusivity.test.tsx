@@ -29,7 +29,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
 }));
 
 vi.mock("../../src/features/app-panel/platform", () => ({
-  APPS_UNSUPPORTED_HINT: "Available on Windows only",
+  APPS_UNSUPPORTED_HINT: "Available on Windows and Linux only",
   isWindowsPlatform: () => true,
 }));
 

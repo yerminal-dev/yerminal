@@ -51,7 +51,7 @@ pub(crate) fn sanitize(apps: Vec<CustomApp>) -> Vec<CustomApp> {
             && match app.kind.as_str() {
                 CUSTOM_KIND => {
                     app.url.is_empty()
-                        && check_exe_syntax(&app.exe_path).is_ok()
+                        && check_app_path(&app.exe_path).is_ok()
                         && !kept
                             .iter()
                             .any(|k| k.kind == CUSTOM_KIND && same_exe(&k.exe_path, &app.exe_path))

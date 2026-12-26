@@ -9,7 +9,8 @@
 //!   window directly below it in z-order.
 //!
 //! Geometry, window selection and bookkeeping are portable and unit tested; the Win32
-//! work lives behind `#[cfg(windows)]` and other platforms get an error stub.
+//! work lives in `imp_windows`, the Linux work in `imp_linux` (behind its `LinuxHost` trait), and
+//! `imp_other` is the error stub for every platform or desktop session without a backend.
 
 use crate::app_panel_apps::{self, Launch};
 use crate::app_panel_rescue::{self, RescueFile};
@@ -22,6 +23,7 @@ mod capture;
 mod commands;
 mod free_plan;
 mod geometry;
+pub mod gnome_setup;
 mod icon;
 mod placement;
 mod registry;
@@ -34,9 +36,13 @@ mod window_select;
 mod imp_windows;
 #[cfg(windows)]
 use imp_windows as imp;
+#[cfg(target_os = "linux")]
+mod imp_linux;
+#[cfg(target_os = "linux")]
+use imp_linux as imp;
 #[cfg(not(windows))]
 mod imp_other;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 use imp_other as imp;
 
 pub use capture::*;

@@ -70,6 +70,16 @@ pub(crate) fn a_new_window_of_another_program_is_never_taken() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+pub(crate) fn paths_that_differ_in_case_or_slash_style_are_different_files() {
+    assert!(same_path("/opt/app/run", "/opt/app/run"));
+    assert!(!same_path("/opt/app/run", "/opt/App/run"));
+    assert!(!same_path("/opt/app/run", r"\opt\app\run"));
+    assert!(!same_path("", ""), "an unknown image path never matches");
+}
+
+#[cfg(not(target_os = "linux"))]
 #[test]
 pub(crate) fn the_browser_path_is_compared_without_regard_to_case_or_slash_style() {
     let w = other(window(9, "Home / X"), |w| {

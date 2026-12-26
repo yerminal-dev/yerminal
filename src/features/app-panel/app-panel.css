@@ -72,6 +72,12 @@
 
 .app-shell[data-theme] .app-panel-message { margin: 0 12px 8px; padding: 8px 12px; border: 1px solid var(--theme-border); border-radius: 8px; color: var(--text-amber); font-size: var(--fs-xs); line-height: 1.5; }
 
+/* The question about the GNOME extension, and the calm line after it. */
+.app-shell[data-theme] .app-panel-consent { display: flex; flex: none; flex-direction: column; gap: 12px; margin: 0 12px 12px; padding: 12px; border: 1px solid var(--theme-border); border-radius: 8px; background: var(--theme-raised); color: var(--theme-text); }
+.app-shell[data-theme] .app-panel-consent p { margin: 0; overflow-wrap: anywhere; }
+.app-shell[data-theme] .app-panel-consent p:not(.app-panel-name-title) { color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.5; }
+.app-shell[data-theme] .app-panel-consent p.app-panel-consent-problem { color: var(--text-amber); }
+
 /* The native app window is laid over this box and nothing else; it sits inside the card padding so the card corners stay clear. */
 .app-shell[data-theme] .app-panel-content { position: relative; flex: 1 1 auto; min-height: 0; margin: 0 12px 12px; border-radius: 8px; background: var(--theme-terminal); }
 .app-shell[data-theme] .app-panel-content[data-headerless="true"] { margin: 12px; }

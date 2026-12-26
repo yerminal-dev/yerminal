@@ -32,6 +32,26 @@ pub fn app_panel_apps_list(app: tauri::AppHandle) -> Result<Vec<AppInfo>, String
     Ok(list_all(&load_for(&app)?))
 }
 
+#[cfg(not(target_os = "linux"))]
+const PICK_FILTER: (&str, &str) = ("Programs", "exe");
+#[cfg(target_os = "linux")]
+const PICK_FILTER: (&str, &str) = ("Applications", "desktop");
+
+/// The checked path of a picked file and the name suggested for it.
+#[cfg(not(target_os = "linux"))]
+fn check_picked(raw: &str) -> Result<(String, String), String> {
+    let path = validate_exe(raw, &|p| p.is_file(), &is_remote_drive)?;
+    let path = path.to_string_lossy().into_owned();
+    let name = default_name(&path);
+    Ok((path, name))
+}
+
+#[cfg(target_os = "linux")]
+fn check_picked(raw: &str) -> Result<(String, String), String> {
+    let app = desktop::pick_app(raw, &desktop::XdgEnv::read())?;
+    Ok((app.path.to_string_lossy().into_owned(), app.name))
+}
+
 /// Opens the native file picker (this side, on the page's request) and keeps the checked path
 /// here. `None` when the picker was cancelled.
 #[tauri::command(async)]
@@ -41,17 +61,14 @@ pub fn app_panel_app_pick(app: tauri::AppHandle) -> Result<Option<PickedApp>, St
         .dialog()
         .file()
         .set_title("Choose an app to add")
-        .add_filter("Programs", &["exe"])
+        .add_filter(PICK_FILTER.0, &[PICK_FILTER.1])
         .blocking_pick_file()
     else {
         return Ok(None);
     };
     let path = chosen.into_path().map_err(|e| e.to_string())?;
-    let path = validate_exe(&path.to_string_lossy(), &|p| p.is_file(), &is_remote_drive)?;
-    let path = path.to_string_lossy().into_owned();
-    let picked = PickedApp {
-        default_name: default_name(&path),
-    };
+    let (path, default_name) = check_picked(&path.to_string_lossy())?;
+    let picked = PickedApp { default_name };
     PENDING.lock().unwrap_or_else(|p| p.into_inner()).set(path);
     Ok(Some(picked))
 }

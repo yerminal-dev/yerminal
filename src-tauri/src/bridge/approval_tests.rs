@@ -124,7 +124,8 @@ fn duplicates_are_found_and_refused() {
     assert_eq!(saved.exe_path, TOOL);
     assert_eq!(saved.args, "--quiet");
     let mut same_exe = exe_add();
-    same_exe.target = TOOL.to_uppercase();
+    // The same path, on Windows in any case.
+    same_exe.target = if cfg!(target_os = "linux") { TOOL.to_owned() } else { TOOL.to_uppercase() };
     assert!(is_duplicate(&list, &same_exe));
     assert_eq!(apply_add(&mut list, &same_exe, 2), Err(AddError::Duplicate));
 
