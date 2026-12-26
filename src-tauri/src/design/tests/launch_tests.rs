@@ -81,16 +81,96 @@ fn pids_to_stop_targets_only_our_tree_and_refuses_reused_or_own_pids() {
 
     // Mismatched start_time (reused PID) stops nothing.
     assert!(pids_to_stop(100, Some(999), 10, Some(10), &procs).is_empty());
+    // Unknown start_time refuses to signal anything even when root is present.
+    assert!(pids_to_stop(100, None, 10, Some(10), &procs).is_empty());
     // Refuses to target own PID or own process group.
     assert!(pids_to_stop(10, Some(100), 10, Some(10), &procs).is_empty());
+    let in_own_group = [
+        proc_info(10, Some(1), Some(10), 100),
+        proc_info(100, Some(10), Some(10), 200),
+        proc_info(101, Some(100), Some(10), 201),
+    ];
+    assert!(pids_to_stop(100, Some(200), 10, Some(10), &in_own_group).is_empty());
 
-    // Root exited, orphaned child in pgrp 100 is still stopped when start_time is known.
+    // Wrapper exited, orphaned child in pgrp 100 (and its own child) is still stopped when born is known.
     let without_root = [
         proc_info(10, Some(1), Some(10), 100),
         proc_info(50, Some(1), Some(50), 150),
         proc_info(102, Some(1), Some(100), 202),
+        proc_info(103, Some(102), Some(103), 203),
     ];
-    assert_eq!(pids_to_stop(100, Some(200), 10, Some(10), &without_root), vec![102]);
+    let stopped = pids_to_stop(100, Some(200), 10, Some(10), &without_root);
+    assert_eq!(stopped, vec![103, 102]);
+    // Without known start_time, orphaned child is not touched either.
+    assert!(pids_to_stop(100, None, 10, Some(10), &without_root).is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn stop_tree_stops_orphaned_app_after_wrapper_exits_and_keeps_bystander() {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    // Wrapper spawns a real long-running child in our process group and exits immediately.
+    let wrapper = Command::new("sh")
+        .args(["-c", "sleep 30 >/dev/null & echo $!"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .expect("spawn wrapper");
+    let wrapper_pid = wrapper.id();
+    // Capture start_time BEFORE reaping the wrapper, just like spawn_with_start.
+    let born = crate::design::launch::process_start(wrapper_pid);
+    assert!(born.is_some(), "start_time must be captured while wrapper is unreaped");
+    let out = wrapper.wait_with_output().expect("wait wrapper");
+    let real_pid: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().expect("child pid");
+
+    let mut bystander = Command::new("sleep")
+        .arg("30")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .expect("spawn bystander");
+
+    // Remember with the captured start_time (not re-read after wrapper exited), then stop().
+    let id = crate::design::launch::remember(crate::design::launch::Started {
+        pid: wrapper_pid,
+        hwnd: 123,
+        start_time: born,
+    });
+    assert!(crate::design::launch::stop(&id));
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let real_dead = loop {
+        if !std::path::Path::new(&format!("/proc/{real_pid}")).exists() {
+            break true;
+        }
+        // Check if zombie (cannot reap grandchild directly; dead or gone counts).
+        if let Ok(stat) = std::fs::read_to_string(format!("/proc/{real_pid}/stat")) {
+            if stat.rsplit_once(')').and_then(|(_, r)| r.split_whitespace().next()) == Some("Z") {
+                break true;
+            }
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let bystander_alive = matches!(bystander.try_wait(), Ok(None));
+
+    // Clean up bystander (and real_pid if test ever failed).
+    let _ = bystander.kill();
+    let _ = bystander.wait();
+    if !real_dead {
+        let _ = Command::new("kill").args(["-9", &real_pid.to_string()]).status();
+    }
+    assert!(real_dead, "real child must be stopped even after wrapper exited");
+    assert!(bystander_alive, "unrelated process must stay alive");
 }
 
 #[cfg(target_os = "linux")]

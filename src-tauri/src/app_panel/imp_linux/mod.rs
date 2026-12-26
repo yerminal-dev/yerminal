@@ -261,6 +261,8 @@ pub struct ActiveWindow {
     pub title: String,
     /// Visible frame size in device pixels (width, height).
     pub size: (i32, i32),
+    /// Server-side title bar height in device pixels (0 when unknown or client-side).
+    pub caption: i32,
     /// Visible clip box relative to the frame, in device pixels (None: whole frame).
     pub clip: Option<PhysicalRect>,
     pub scale: f64,
@@ -290,12 +292,24 @@ pub fn active_window() -> Option<ActiveWindow> {
     if size.0 <= 0 || size.1 <= 0 {
         return None;
     }
+    let caption = to_device(
+        PhysicalRect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: info.caption.max(0),
+        },
+        units,
+        scale,
+    )
+    .height;
     Some(ActiveWindow {
         app,
         id,
         pid: info.pid,
         title: info.title,
         size,
+        caption,
         clip: placed.map(|p| p.clip),
         scale,
         units,

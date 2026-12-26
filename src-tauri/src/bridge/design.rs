@@ -147,11 +147,11 @@ fn require_design<C: DesignHost>(ctx: &C) -> Result<(), BridgeError> {
 
 async fn design_open<C: DesignHost>(ctx: C, params: Value) -> MethodResult {
     let params: OpenParams = parse(DESIGN_OPEN, params)?;
-    require_design(&ctx)?;
     let target = open_target(params.target)?;
     let client = super::current_client();
     let caller_pid = super::current_peer_pid();
     blocking(move || {
+        require_design(&ctx)?;
         let project = resolve_project(&params.project)?;
         if !Path::new(params.project.trim()).is_dir() {
             return Err(BridgeError::bad_request("`project` is not a folder"));
@@ -264,8 +264,8 @@ struct HighlightParams {
 
 async fn design_highlight<C: DesignHost>(ctx: C, params: Value) -> MethodResult {
     let params: HighlightParams = parse(DESIGN_HIGHLIGHT, params)?;
-    require_design(&ctx)?;
     blocking(move || {
+        require_design(&ctx)?;
         let project: Project = resolve_project(&params.project)?;
         match (&params.el, &params.area) {
             (Some(el), None) if is_element_id(el) => {}

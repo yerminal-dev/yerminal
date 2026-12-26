@@ -230,7 +230,12 @@ fn index_link_refuses_bad_refs_and_unknown_elements() {
 const FAKE_PID: u32 = 0xFFFF_FF01;
 
 fn started(_: &crate::design::launch::LaunchSpec) -> Result<crate::design::launch::Started, crate::design::launch::LaunchError> {
-    Ok(crate::design::launch::Started { pid: FAKE_PID, hwnd: 42 })
+    Ok(crate::design::launch::Started {
+        pid: FAKE_PID,
+        hwnd: 42,
+        #[cfg(target_os = "linux")]
+        start_time: None,
+    })
 }
 
 #[test]

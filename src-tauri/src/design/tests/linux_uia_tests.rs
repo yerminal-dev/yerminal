@@ -154,11 +154,12 @@ fn role_table_maps_atspi_roles_to_uia_names() {
 }
 
 #[test]
-fn coord_transform_handles_scale_origin_and_csd_shadows() {
+fn coord_transform_handles_scale_origin_csd_shadows_and_ssd_client_area() {
     let tf = CoordTransform::from_window(
         (1600, 1200),
         2.0,
         Units::Logical,
+        0,
         Some((0, 0, 800, 600)),
         &[],
     );
@@ -168,21 +169,53 @@ fn coord_transform_handles_scale_origin_and_csd_shadows() {
         (1200, 900),
         1.5,
         Units::Logical,
+        0,
         Some((0, 0, 1200, 900)),
         &[],
     );
     assert_eq!(dev.convert((10, 20, 100, 40)), Some(rect(10, 20, 110, 60)));
 
-    let shifted = CoordTransform::from_window(
-        (800, 600),
+    // Measured GTK3 reparented SSD (`_NET_FRAME_EXTENTS = [4, 4, 32, 4]`): toplevel origin is
+    // `(-4, -32)` and size matches outer `(408, 336)`; client button at `(0, 0)` maps to `(4, 32)`.
+    let gtk3_ssd = CoordTransform::from_window(
+        (408, 336),
         1.0,
         Units::Device,
-        Some((-8, -30, 800, 600)),
+        32,
+        Some((-4, -32, 408, 336)),
         &[],
     );
     assert_eq!(
-        shifted.convert((-8, -30, 100, 50)),
-        Some(rect(0, 0, 100, 50))
+        gtk3_ssd.convert((0, 0, 400, 300)),
+        Some(rect(4, 32, 404, 332))
+    );
+
+    // Measured GTK4 reparented SSD (`_NET_FRAME_EXTENTS = [4, 4, 32, 4]`): AT-SPI reports
+    // client-area extents `(0, 0, 400, 300)` while visible frame is `(408, 336)`.
+    let gtk4_ssd = CoordTransform::from_window(
+        (408, 336),
+        1.0,
+        Units::Device,
+        32,
+        Some((0, 0, 400, 300)),
+        &[],
+    );
+    assert_eq!(
+        gtk4_ssd.convert((0, 0, 400, 300)),
+        Some(rect(4, 32, 404, 332))
+    );
+    // Same SSD shift works when caption is 0 (inferred from height/width difference).
+    let ssd_inferred = CoordTransform::from_window(
+        (408, 336),
+        1.0,
+        Units::Device,
+        0,
+        Some((0, 0, 400, 300)),
+        &[],
+    );
+    assert_eq!(
+        ssd_inferred.convert((0, 0, 400, 300)),
+        Some(rect(4, 32, 404, 332))
     );
 
     let kids = [(26, 23, 800, 40), (26, 63, 800, 560)];
@@ -190,13 +223,20 @@ fn coord_transform_handles_scale_origin_and_csd_shadows() {
         (1600, 1200),
         2.0,
         Units::Logical,
+        0,
         Some((0, 0, 852, 652)),
         &kids,
     );
     assert_eq!(csd.convert((26, 23, 800, 40)), Some(rect(0, 0, 1600, 80)));
 
-    let sym =
-        CoordTransform::from_window((800, 600), 1.0, Units::Device, Some((0, 0, 840, 660)), &[]);
+    let sym = CoordTransform::from_window(
+        (800, 600),
+        1.0,
+        Units::Device,
+        0,
+        Some((0, 0, 840, 660)),
+        &[],
+    );
     assert_eq!(sym.convert((20, 30, 100, 50)), Some(rect(0, 0, 100, 50)));
 
     assert_eq!(tf.convert((0, 0, 0, 10)), None);
@@ -204,10 +244,16 @@ fn coord_transform_handles_scale_origin_and_csd_shadows() {
     assert_eq!(tf.convert((i32::MIN, i32::MIN, 100, 100)), None);
 
     let frame = visible_frame(rect(0, 0, 800, 600), Some(rect(0, 44, 800, 600)));
-    let el =
-        CoordTransform::from_window((800, 600), 1.0, Units::Device, Some((0, 0, 800, 600)), &[])
-            .convert((0, 44, 400, 278))
-            .unwrap();
+    let el = CoordTransform::from_window(
+        (800, 600),
+        1.0,
+        Units::Device,
+        0,
+        Some((0, 0, 800, 600)),
+        &[],
+    )
+    .convert((0, 44, 400, 278))
+    .unwrap();
     assert_eq!(
         fraction_of(el, frame),
         Some(Rect01 {
@@ -220,23 +266,41 @@ fn coord_transform_handles_scale_origin_and_csd_shadows() {
 }
 
 #[test]
-fn pick_apps_matches_exact_pid_then_ancestors_and_descendants() {
-    let parents: HashMap<u32, u32> = [(200, 100), (300, 200), (999, 1)].into();
+fn pick_apps_excludes_yerminal_and_stops_ancestor_walk_at_yerminal_and_pid1() {
+    // Tree: pid 1 -> shell (50) -> yerminal (70) -> browser_main (100) -> renderer (200) -> child (300).
+    let parents: HashMap<u32, u32> = [
+        (50, 1),
+        (70, 50),
+        (100, 70),
+        (200, 100),
+        (300, 200),
+        (400, 70), // app started directly by yerminal with accessibility OFF
+        (999, 1),
+    ]
+    .into();
     let parent_of = |p: u32| parents.get(&p).copied();
     let apps = [
         AppCandidate { pid: Some(999) },
         AppCandidate { pid: Some(300) },
         AppCandidate { pid: Some(100) },
         AppCandidate { pid: Some(200) },
+        AppCandidate { pid: Some(70) }, // yerminal itself
+        AppCandidate { pid: Some(50) }, // yerminal's parent
+        AppCandidate { pid: Some(1) },
         AppCandidate { pid: None },
     ];
-    assert_eq!(pick_apps(200, &apps, &parent_of), vec![3, 1, 2]);
-    assert!(pick_apps(555, &apps, &parent_of).is_empty());
-    assert_eq!(pick_apps(0, &apps, &parent_of), vec![0, 1, 2, 3, 4]);
+    // Target 200: exact (3), child 300 (1), browser ancestor 100 (2); NEVER yerminal (4), its parent (5), or pid 1 (6).
+    assert_eq!(pick_apps(200, 70, &apps, &parent_of), vec![3, 1, 2]);
+    // App 400 started by yerminal with a11y off (not on bus): NEVER falls back to yerminal (70) or shell (50)!
+    assert!(pick_apps(400, 70, &apps, &parent_of).is_empty());
+    // Unrelated pid 555 gets nothing.
+    assert!(pick_apps(555, 70, &apps, &parent_of).is_empty());
+    // Unknown pid (0) excludes yerminal (70) and pid 1.
+    assert_eq!(pick_apps(0, 70, &apps, &parent_of), vec![0, 1, 2, 3, 5, 7]);
 }
 
 #[test]
-fn pick_toplevel_prefers_title_role_visibility_and_size() {
+fn pick_toplevel_requires_real_match_and_title_when_pid_unknown() {
     let candidates = [
         toplevel(
             "Main Browser - Chromium",
@@ -248,11 +312,11 @@ fn pick_toplevel_prefers_title_role_visibility_and_size() {
         toplevel("My App", Some((800, 600)), Role::ToolTip, true),
     ];
     assert_eq!(
-        pick_toplevel("My App", (800, 600), 1.0, &candidates),
+        pick_toplevel("My App", (800, 600), 1.0, false, &candidates),
         Some(1)
     );
     assert_eq!(
-        pick_toplevel("*My App", (800, 600), 1.0, &candidates),
+        pick_toplevel("*My App", (800, 600), 1.0, false, &candidates),
         Some(1)
     );
 
@@ -261,7 +325,7 @@ fn pick_toplevel_prefers_title_role_visibility_and_size() {
         toplevel("Doc", Some((800, 600)), Role::Frame, true),
     ];
     assert_eq!(
-        pick_toplevel("Doc", (1600, 1200), 2.0, &same_title),
+        pick_toplevel("Doc", (1600, 1200), 2.0, false, &same_title),
         Some(1)
     );
 
@@ -269,8 +333,32 @@ fn pick_toplevel_prefers_title_role_visibility_and_size() {
         toplevel("App", Some((800, 600)), Role::Frame, false),
         toplevel("App", Some((800, 600)), Role::Frame, true),
     ];
-    assert_eq!(pick_toplevel("App", (800, 600), 1.0, &vis), Some(1));
-    assert_eq!(pick_toplevel("App", (800, 600), 1.0, &[]), None);
+    assert_eq!(pick_toplevel("App", (800, 600), 1.0, false, &vis), Some(1));
+    assert_eq!(pick_toplevel("App", (800, 600), 1.0, false, &[]), None);
+
+    // Neither title nor size matches -> returns None (no blind fallback).
+    let unrelated = [toplevel(
+        "Other Window",
+        Some((1920, 1080)),
+        Role::Frame,
+        true,
+    )];
+    assert_eq!(
+        pick_toplevel("My App", (400, 300), 1.0, false, &unrelated),
+        None
+    );
+
+    // Unknown PID (require_title = true): NEVER accepts a foreign window on size alone!
+    let same_size_foreign = [toplevel("Yerminal", Some((800, 600)), Role::Frame, true)];
+    assert_eq!(
+        pick_toplevel("My App", (800, 600), 1.0, true, &same_size_foreign),
+        None
+    );
+    // Unknown PID still accepts an exact or normalized title match.
+    assert_eq!(
+        pick_toplevel("*My App", (800, 600), 1.0, true, &candidates),
+        Some(1)
+    );
 }
 
 #[test]
@@ -305,6 +393,7 @@ fn walk_respects_limits_cycles_lazy_poke_and_feeds_scan_core() {
         (1000, 500),
         1.0,
         Units::Device,
+        0,
         Limits::default(),
         Duration::ZERO,
     );
@@ -320,6 +409,7 @@ fn walk_respects_limits_cycles_lazy_poke_and_feeds_scan_core() {
         (1000, 500),
         1.0,
         Units::Device,
+        0,
         Limits {
             max_depth: 12,
             max_elements: 2,
@@ -334,6 +424,7 @@ fn walk_respects_limits_cycles_lazy_poke_and_feeds_scan_core() {
         (1000, 500),
         1.0,
         Units::Device,
+        0,
         Limits {
             max_depth: 12,
             max_elements: 2000,
@@ -355,6 +446,7 @@ fn walk_respects_limits_cycles_lazy_poke_and_feeds_scan_core() {
         (800, 600),
         1.0,
         Units::Device,
+        0,
         Limits::default(),
         Duration::from_millis(1),
     );

@@ -76,10 +76,14 @@ export function DesignPane({ design }: { design: ReturnType<typeof useDesign> })
     return () => stopLaunched(launched);
   }, [launched]);
 
+  const clearAccessibilityNotice = () => {
+    setA11yNotice(null);
+    setA11yError(null);
+  };
+
   const checkAccessibility = (scanAdapter: "uia" | "none" | undefined, seq: number) => {
     if (scanAdapter === "uia") {
-      setA11yNotice(null);
-      setA11yError(null);
+      clearAccessibilityNotice();
       return;
     }
     if (scanAdapter !== "none" || !isTauri()) return;
@@ -87,17 +91,22 @@ export function DesignPane({ design }: { design: ReturnType<typeof useDesign> })
       .then((status) => {
         if (seq !== captureSeq.current) return;
         if (status?.supported && !status.enabled) setA11yNotice("off");
+        else if (status?.enabled) clearAccessibilityNotice();
       })
       .catch(() => undefined);
   };
 
   const enableAccessibility = async () => {
+    const seq = captureSeq.current;
     setA11yNotice("enabling");
     setA11yError(null);
     try {
       const status = await invoke<{ enabled: boolean; supported: boolean }>("design_accessibility_enable");
-      setA11yNotice(status?.enabled ? "enabled" : "off");
+      if (seq !== captureSeq.current) return;
+      if (status?.enabled) setA11yNotice("enabled");
+      else setA11yNotice("off");
     } catch (error) {
+      if (seq !== captureSeq.current) return;
       setA11yError(String(error));
       setA11yNotice("off");
     }
@@ -109,8 +118,9 @@ export function DesignPane({ design }: { design: ReturnType<typeof useDesign> })
     const seq = ++captureSeq.current;
     desktopInteracting.current = { active: false, targetId: null };
     setImage(null);
-    if (url) { setNote(""); setA11yNotice(null); void release(); return; }
-    if (!targetId) { setNote(NO_TARGET); setA11yNotice(null); return; }
+    clearAccessibilityNotice();
+    if (url) { setNote(""); void release(); return; }
+    if (!targetId) { setNote(NO_TARGET); return; }
     setNote("Taking a frame of the app...");
     void capture(targetId, targetRect, design.project).then(({ image: next, error, scanAdapter }) => {
       if (seq !== captureSeq.current) return;
@@ -153,6 +163,7 @@ export function DesignPane({ design }: { design: ReturnType<typeof useDesign> })
   }, [requestsOpen, fullscreen]);
 
   const close = () => {
+    clearAccessibilityNotice();
     void release();
     if (launched) design.setTarget(null);
     design.close();

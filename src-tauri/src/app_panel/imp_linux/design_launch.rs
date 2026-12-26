@@ -1,7 +1,7 @@
 //! Design mode support on Linux: availability decision, starting a target program and finding its
 //! window, and capturing the active hosted window (including while hidden).
 
-use super::launch::{parent_of, start, wait_for_window};
+use super::launch::{parent_of, wait_for_window};
 use super::*;
 use crate::design::launch::{
     process_start, stop_tree, LaunchError, LaunchSpec, Started, LAUNCH_TIMEOUT,
@@ -41,6 +41,32 @@ pub(crate) fn pgrp_of(pid: u32) -> Option<u32> {
     after.split_whitespace().nth(2)?.parse().ok()
 }
 
+/// Spawns `argv` in its own process group and captures `start_time` BEFORE the reaper thread can
+/// reap a fast-exiting wrapper, so `start_time` is preserved even if the wrapper exits at once.
+fn spawn_with_start(argv: &[String], dir: &Path) -> Result<(u32, Option<u64>), String> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let (program, args) = argv.split_first().ok_or("There is no program to start")?;
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0);
+    launch_env::clean(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("Cannot start {program}: {e}"))?;
+    let pid = child.id();
+    let born = process_start(pid);
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok((pid, born))
+}
+
 /// Starts a program for the design area (`design_open {target: {command}}`) and waits for a
 /// visible top-level window of that process or its tree. Stops only the started tree on timeout.
 pub fn start_for_design(spec: &LaunchSpec) -> Result<Started, LaunchError> {
@@ -51,10 +77,9 @@ pub fn start_for_design(spec: &LaunchSpec) -> Result<Started, LaunchError> {
         session.host.as_ref(),
         spec,
         LAUNCH_TIMEOUT,
-        &|argv, dir| start(argv, Some(dir)),
+        &spawn_with_start,
         &parent_of,
         &pgrp_of,
-        &process_start,
         &stop_tree,
     )
 }
@@ -64,10 +89,9 @@ pub(crate) fn start_for_design_on(
     host: &dyn LinuxHost,
     spec: &LaunchSpec,
     timeout: Duration,
-    spawn: &dyn Fn(&[String], &Path) -> Result<u32, String>,
+    spawn: &dyn Fn(&[String], &Path) -> Result<(u32, Option<u64>), String>,
     parent_of: &dyn Fn(u32) -> Option<u32>,
     pgrp_of: &dyn Fn(u32) -> Option<u32>,
-    start_of: &dyn Fn(u32) -> Option<u64>,
     stop: &dyn Fn(u32, Option<u64>),
 ) -> Result<Started, LaunchError> {
     let before: Vec<WindowId> = host
@@ -84,8 +108,7 @@ pub(crate) fn start_for_design_on(
     argv.push(spec.command.clone());
     argv.extend(spec.args.iter().cloned());
 
-    let pid = spawn(&argv, &spec.cwd).map_err(LaunchError::Spawn)?;
-    let born = start_of(pid);
+    let (pid, born) = spawn(&argv, &spec.cwd).map_err(LaunchError::Spawn)?;
     let found = wait_for_window(host, Instant::now() + timeout, |windows| {
         let mut in_tree = |wpid: u32| {
             wpid != 0 && (descends_from(wpid, pid, parent_of) || pgrp_of(wpid) == Some(pid))
@@ -93,7 +116,11 @@ pub(crate) fn start_for_design_on(
         pick_custom_window(&before, windows, "", &mut in_tree)
     });
     match found {
-        Some(hwnd) => Ok(Started { pid, hwnd }),
+        Some(hwnd) => Ok(Started {
+            pid,
+            hwnd,
+            start_time: born,
+        }),
         None => {
             stop(pid, born);
             Err(LaunchError::NoWindow(format!(

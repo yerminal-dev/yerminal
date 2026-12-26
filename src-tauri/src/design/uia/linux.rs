@@ -149,11 +149,12 @@ pub(crate) fn walk_toplevel<S: AtspiSource>(
     outer: (i32, i32),
     scale: f64,
     units: Units,
+    caption: i32,
     limits: Limits,
     retry_wait: Duration,
 ) -> Vec<Found> {
     source.poke(toplevel);
-    let found = walk_once(source, toplevel, outer, scale, units, limits);
+    let found = walk_once(source, toplevel, outer, scale, units, caption, limits);
     if found.len() >= MIN_ELEMENTS || retry_wait.is_zero() {
         return found;
     }
@@ -165,7 +166,7 @@ pub(crate) fn walk_toplevel<S: AtspiSource>(
     }
     std::thread::sleep(retry_wait);
     source.poke(toplevel);
-    walk_once(source, toplevel, outer, scale, units, limits)
+    walk_once(source, toplevel, outer, scale, units, caption, limits)
 }
 
 fn walk_once<S: AtspiSource>(
@@ -174,6 +175,7 @@ fn walk_once<S: AtspiSource>(
     outer: (i32, i32),
     scale: f64,
     units: Units,
+    caption: i32,
     limits: Limits,
 ) -> Vec<Found> {
     let top_extents = source.raw_props(toplevel).extents;
@@ -193,7 +195,8 @@ fn walk_once<S: AtspiSource>(
     } else {
         Vec::new()
     };
-    let transform = CoordTransform::from_window(outer, scale, units, top_extents, &child_extents);
+    let transform =
+        CoordTransform::from_window(outer, scale, units, caption, top_extents, &child_extents);
     let tree = AtspiTree::new(source, toplevel, transform, limits.deadline);
     let root = AtspiNode {
         siblings: Rc::new(vec![toplevel.clone()]),
@@ -344,7 +347,7 @@ fn read_window(win: &ActiveWindow, deadline: Instant) -> Option<Vec<Found>> {
         })
         .collect();
     let (mut refs, mut toplevels) = (Vec::new(), Vec::new());
-    for idx in pick_apps(win.pid, &candidates, &parent_of) {
+    for idx in pick_apps(win.pid, std::process::id(), &candidates, &parent_of) {
         if source.expired() {
             break;
         }
@@ -363,7 +366,7 @@ fn read_window(win: &ActiveWindow, deadline: Instant) -> Option<Vec<Found>> {
             refs.push(kid);
         }
     }
-    let chosen = pick_toplevel(&win.title, win.size, win.scale, &toplevels)?;
+    let chosen = pick_toplevel(&win.title, win.size, win.scale, win.pid == 0, &toplevels)?;
     let limits = Limits {
         deadline: Some(deadline),
         ..Limits::default()
@@ -374,6 +377,7 @@ fn read_window(win: &ActiveWindow, deadline: Instant) -> Option<Vec<Found>> {
         win.size,
         win.scale,
         win.units,
+        win.caption,
         limits,
         RETRY_WAIT,
     ))
