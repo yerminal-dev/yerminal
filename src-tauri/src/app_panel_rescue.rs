@@ -80,6 +80,39 @@ pub fn is_same_window(record: &RescueWindow, live_pid: u32, live_class: &str) ->
     record.pid == live_pid && record.class == live_class
 }
 
+/// X11 window check before rescuing: must belong to the recorded process (non-zero) and, when a
+/// class was recorded, still carry that class.
+pub fn matches_x11_window(record: &RescueWindow, live_pid: u32, live_class: &str) -> bool {
+    record.pid != 0
+        && record.pid == live_pid
+        && (record.class.is_empty() || record.class == live_class)
+}
+
+/// Parses process state (field 3) and start time in clock ticks (field 22) from `/proc/<pid>/stat`.
+/// Field 2 (`comm`) is wrapped in parentheses and may contain spaces or parentheses, so fields are
+/// read after the last `')'`.
+pub fn parse_proc_stat(content: &str) -> Option<(char, u64)> {
+    let close = content.rfind(')')?;
+    if !content[..close].contains('(') {
+        return None;
+    }
+    let mut fields = content[close + 1..].split_whitespace();
+    let state = fields.next()?.chars().next()?;
+    // Field 3 was consumed above; field 22 is 19 positions later (index 18).
+    let started = fields.nth(18)?.parse().ok()?;
+    Some((state, started))
+}
+
+/// True when the parsed `/proc/<pid>/stat` entry is a live (non-zombie) process with the expected
+/// start time.
+pub fn proc_stat_is_alive(stat: Option<(char, u64)>, expected_started: u64) -> bool {
+    expected_started != 0
+        && matches!(
+            stat,
+            Some((state, started)) if !matches!(state, 'Z' | 'X' | 'x') && started == expected_started
+        )
+}
+
 pub fn is_orphan(owner_alive: bool) -> bool {
     !owner_alive
 }
@@ -100,6 +133,12 @@ pub fn rescue_file(path: &Path) {
 
 /// Watchdog body: wait for the owner process to end, then rescue. Returns at once when the owner is gone.
 pub fn run_watchdog(owner_pid: u32, path: &Path) {
+    #[cfg(target_os = "linux")]
+    {
+        let started = read_file(path).map(|f| f.owner_started).filter(|&s| s != 0);
+        platform::wait_for_process_started(owner_pid, started);
+    }
+    #[cfg(not(target_os = "linux"))]
     platform::wait_for_process(owner_pid);
     rescue_file(path);
 }
@@ -210,7 +249,86 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+mod platform {
+    use super::*;
+    use std::io::ErrorKind;
+    use std::time::Duration;
+
+    const POLL_FALLBACK: Duration = Duration::from_secs(1);
+
+    fn read_stat(pid: u32) -> Option<(char, u64)> {
+        if pid == 0 {
+            return None;
+        }
+        let content = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        parse_proc_stat(&content)
+    }
+
+    pub fn process_started(pid: u32) -> Option<u64> {
+        read_stat(pid).map(|(_, started)| started)
+    }
+
+    /// True when the process exists, has not exited (not a zombie) and has the same start time.
+    pub fn process_alive(pid: u32, started: u64) -> bool {
+        proc_stat_is_alive(read_stat(pid), started)
+    }
+
+    /// Waits for `pid` to end using `pidfd_open` + `poll`, falling back to `/proc` polling once a
+    /// second. When `expected_started` is known, a reused PID returns immediately.
+    pub fn wait_for_process_started(pid: u32, expected_started: Option<u64>) {
+        if pid == 0 {
+            return;
+        }
+        // SAFETY: `pidfd_open` takes a pid and flags (0) and returns a file descriptor or -1.
+        let fd = unsafe {
+            libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0 as libc::c_uint)
+                as libc::c_int
+        };
+        if fd >= 0 {
+            // Re-check start time after opening the pidfd so the kernel pins the task identity.
+            let same = expected_started.is_none_or(|s| process_started(pid) == Some(s));
+            if same {
+                let mut pfd = libc::pollfd {
+                    fd,
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                loop {
+                    // SAFETY: one valid pollfd for the duration of the call.
+                    let r = unsafe { libc::poll(&mut pfd, 1, -1) };
+                    if r >= 0 {
+                        break;
+                    }
+                    if std::io::Error::last_os_error().kind() != ErrorKind::Interrupted {
+                        break;
+                    }
+                }
+            }
+            // SAFETY: `fd` came from `pidfd_open` above and is closed once.
+            unsafe { libc::close(fd) };
+            return;
+        }
+        if std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+            return;
+        }
+        let Some(started) = expected_started.or_else(|| process_started(pid)) else {
+            return;
+        };
+        while process_alive(pid, started) {
+            std::thread::sleep(POLL_FALLBACK);
+        }
+    }
+
+    pub fn rescue_window(record: &RescueWindow) {
+        crate::app_panel::rescue_x11_window(record);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use platform::{process_alive, process_started, wait_for_process_started};
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
     use super::*;
 

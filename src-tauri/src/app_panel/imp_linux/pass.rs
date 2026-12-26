@@ -88,6 +88,7 @@ impl Session {
             d.applied = Applied::default();
             d.fitted.clear();
             self.unconfirmed.store(0, Ordering::SeqCst);
+            self.sync_rescue(i, d, &[]);
             return;
         }
         let windows = self.host.list().unwrap_or_default();
@@ -96,6 +97,8 @@ impl Session {
             let mut panel = self.lock_panel();
             requeue_restore(&mut panel.restore, i.restore);
             requeue_restore(&mut panel.replace, i.replace);
+            drop(panel);
+            self.sync_rescue(i, d, &windows);
             return;
         };
         let profile = self.host.profile();
@@ -180,6 +183,7 @@ impl Session {
                 self.keep_order(&windows, i.main, app);
             }
         }
+        self.sync_rescue(i, d, &windows);
     }
 
     /// Makes the host calls of `plan` and records what they left on the screen.
