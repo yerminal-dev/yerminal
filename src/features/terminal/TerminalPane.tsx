@@ -437,8 +437,9 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
     if (!interactive || (detail !== undefined && detail !== "near")) blurTerminal();
     if (!visible || !terminalRef.current || !fitRef.current) return;
     if (detail !== undefined && detail !== "near") return;
-    const detailOnlyChange = previous !== null && previous.detail !== undefined && previous.detail !== detail
-      && previous.visible === visible && previous.active === active;
+    const detailOnlyChange = previous !== null && previous.detail !== undefined
+      && previous.visible === visible && previous.active === active
+      && (previous.detail !== detail || previous.interactive !== interactive);
     const frameId = requestAnimationFrame(() => {
       if (!detailOnlyChange) resizeSyncRef.current(true);
       const terminal = terminalRef.current;

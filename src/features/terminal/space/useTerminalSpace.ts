@@ -153,6 +153,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     });
   }, [workspaceId]);
 
+  const flyToTerminalRef = useRef<(sessionId: string) => void>(() => {});
   const interactions = useSpaceInteractions({
     mode: doc.mode,
     camera: spaceCamera,
@@ -162,8 +163,8 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     selectTerminal,
     setMode,
     onDockToTiledLayout,
+    onWindowClick: (sessionId) => flyToTerminalRef.current(sessionId),
   });
-
   // Workspace switch: persist the old workspace, then load the new one before other state effects run.
   useEffect(() => {
     const previous = snapshotRef.current;
@@ -173,12 +174,12 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     prevDetailRef.current = new Map();
     spaceCamera.cancelFlight();
     interactions.resetInteractions();
+    previousLayoutRef.current = null;
     setSelectedId(activeTerminalId && terminals.some((terminal) => terminal.id === activeTerminalId) ? activeTerminalId : null);
     setSnapshot(initSpaceSnapshot(workspaceId, terminals.map((terminal) => terminal.id), restoring, groups, activeGroupId));
     // Only the workspace id triggers this switch; the other props describe the new workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId]);
-
   // Restore awaiting saved positions as terminals arrive, and drop closed/missing ones after restore.
   useEffect(() => {
     const present = new Set(sessionIds);
@@ -220,7 +221,6 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
       return changed ? { ...current, doc: { ...current.doc, windows, awaiting } } : current;
     });
   }, [sessionIdsKey, restoring, workspaceId]);
-
   // Moving a terminal to another group drops its manual position so it joins that group's layout.
   useEffect(() => {
     const nextGroups = new Map<string, string>();
@@ -278,7 +278,6 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     if (doc.mode !== "floating") return;
     spaceCamera.animateTo(fitRectInViewport(layoutResult.worldBounds, viewportStateRef.current, fitPadding(viewportStateRef.current.width, viewportStateRef.current.height), 1), FLIGHT_MS);
   }, [doc.layout, doc.mode, layoutResult.worldBounds, spaceCamera]);
-
   // First time in Free (or migrated legacy Free) fits all terminals once the restore has settled.
   useEffect(() => {
     if (!ready || doc.mode !== "floating" || doc.cameraSet || restoring) return;
@@ -297,6 +296,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     selectTerminal(sessionId);
     focusCameraOnRect(rect);
   }, [effectiveFilter, layoutResult.groupOf, setFilter, selectTerminal, focusCameraOnRect]);
+  flyToTerminalRef.current = flyToTerminal;
   const fitAll = useCallback(() => {
     const view = viewportStateRef.current;
     spaceCamera.animateTo(fitRectInViewport(layoutResult.worldBounds, view, fitPadding(view.width, view.height), 1), FLIGHT_MS);

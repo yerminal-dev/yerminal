@@ -153,6 +153,19 @@ describe("terminal WebGL renderer pool: managed Space slots", () => {
     expect(pool.activeCount).toBe(1);
   });
 
+  it("promotes a waiting managed key when a legacy attach is disposed", () => {
+    const pool = createWebglRendererPool({ limit: 1, supported });
+    const legacy = fakeTerminal();
+    const managed = fakeTerminal();
+    const handle = pool.attach(legacy)!;
+    pool.request("near", managed);
+    expect(pool.activeCount).toBe(1);
+    expect(managed.loadAddon).not.toHaveBeenCalled();
+    handle.dispose();
+    expect(pool.activeCount).toBe(1);
+    expect(managed.loadAddon).toHaveBeenCalledTimes(1);
+  });
+
   it("does not retry a managed addon that lost its context until the key is released", () => {
     const pool = createWebglRendererPool({ limit: 1, supported });
     const terminal = fakeTerminal();

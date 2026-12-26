@@ -53,10 +53,11 @@ type Args = {
   selectTerminal: (sessionId: string | null, focusTerminal?: boolean) => void;
   setMode: (mode: TerminalLayoutMode) => void;
   onDockToTiledLayout?: (sessionId: string, edge: TerminalDockEdge) => void;
+  onWindowClick?: (sessionId: string) => void;
 };
 
 export function useSpaceInteractions(args: Args): SpaceInteractionControls {
-  const { mode, camera, rectsRef, getViewportBox, setManualRect, selectTerminal, setMode, onDockToTiledLayout } = args;
+  const { mode, camera, rectsRef, getViewportBox, setManualRect, selectTerminal, setMode, onDockToTiledLayout, onWindowClick } = args;
   const [panning, setPanning] = useState(false);
   const [draggingSessionId, setDraggingSessionId] = useState<string | null>(null);
   const [resizingSessionId, setResizingSessionId] = useState<string | null>(null);
@@ -152,8 +153,10 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
     if (edge && onDockToTiledLayout) {
       setMode("tiled");
       onDockToTiledLayout(sessionId, edge);
+    } else if (!drag.moved && Math.abs(camera.cameraRef.current.z - 1) > 1e-6) {
+      onWindowClick?.(sessionId);
     }
-  }, [getViewportBox, onDockToTiledLayout, setMode]);
+  }, [camera, getViewportBox, onDockToTiledLayout, onWindowClick, setMode]);
 
   const cancelDrag = useCallback((sessionId: string, event: ReactPointerEvent<HTMLElement>) => {
     if (dragRef.current?.sessionId !== sessionId || dragRef.current.pointerId !== event.pointerId) return;

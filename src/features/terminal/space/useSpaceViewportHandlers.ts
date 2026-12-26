@@ -1,10 +1,20 @@
-import { useCallback, useEffect, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
+import { useCallback, useEffect, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { rectVisibleOnScreen } from "./spaceCamera";
 import { isEditableShortcutTarget, spaceShortcutAction } from "./spaceRouting";
 import { setSpaceLook } from "./spaceViewStore";
+import { setSpaceNavigation } from "./spaceNavigation";
 import type { TerminalSpaceController } from "./spaceController";
 
 export function useSpaceViewportHandlers(space: TerminalSpaceController, spaceActive: boolean, workspaceId: string) {
+  useEffect(() => {
+    if (!spaceActive) {
+      setSpaceNavigation(null);
+      return;
+    }
+    setSpaceNavigation({ workspaceId, flyToTerminal: space.flyToTerminal, fitGroup: space.fitGroup });
+    return () => setSpaceNavigation(null);
+  }, [spaceActive, workspaceId, space.flyToTerminal, space.fitGroup]);
+
   useEffect(() => {
     if (!spaceActive) {
       setSpaceLook(null);
@@ -23,23 +33,29 @@ export function useSpaceViewportHandlers(space: TerminalSpaceController, spaceAc
     return () => setSpaceLook(null);
   }, [spaceActive, workspaceId, space.selectedId, space.rects, space.detail, space.detailFor, space.isFiltered, space.camera, space.viewport]);
 
-  const onWheelCapture = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
+  useEffect(() => {
     if (!spaceActive) return;
-    const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("[data-space-chrome], .space-minimap, .space-edge-marker, .space-group-label")) return;
-    if (event.ctrlKey || event.metaKey) {
+    const element = space.viewportRef.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("[data-space-chrome], .space-minimap, .space-edge-marker, .space-group-label")) return;
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        space.zoomAtPointer(event.clientX, event.clientY, event.deltaY, event.deltaMode);
+        return;
+      }
+      const windowElement = target?.closest<HTMLElement>("[data-space-terminal-id]");
+      const id = windowElement?.dataset.spaceTerminalId;
+      if (id && space.detailFor(id) === "near" && Math.abs(space.camera.z - 1) <= 1e-6) return;
       event.preventDefault();
       event.stopPropagation();
       space.zoomAtPointer(event.clientX, event.clientY, event.deltaY, event.deltaMode);
-      return;
-    }
-    const windowElement = target?.closest<HTMLElement>("[data-space-terminal-id]");
-    const id = windowElement?.dataset.spaceTerminalId;
-    if (id && space.detailFor(id) === "near" && Math.abs(space.camera.z - 1) <= 1e-6) return;
-    event.preventDefault();
-    event.stopPropagation();
-    space.zoomAtPointer(event.clientX, event.clientY, event.deltaY, event.deltaMode);
-  }, [space, spaceActive]);
+    };
+    element.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    return () => element.removeEventListener("wheel", onWheel, { capture: true });
+  }, [spaceActive, space.viewportRef, space.zoomAtPointer, space.detailFor, space.camera.z]);
 
   const onKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!spaceActive) return;
@@ -81,5 +97,5 @@ export function useSpaceViewportHandlers(space: TerminalSpaceController, spaceAc
     space.startPan(event);
   }, [space, spaceActive]);
 
-  return { onWheelCapture, onKeyDown, onPointerDown };
+  return { onKeyDown, onPointerDown };
 }

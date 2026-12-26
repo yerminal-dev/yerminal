@@ -42,6 +42,8 @@ export function createWebglRendererPool(options: WebglRendererPoolOptions = {}):
   let active = 0;
   let warned = false;
   let sequence = 0;
+  let rebalancing = false;
+  let requestRebalance: () => void = () => {};
   const managed = new Map<string, ManagedEntry>();
 
   const loadAddon = (terminal: Pick<Terminal, "loadAddon">, onContextLost?: () => void): TerminalRendererHandle | null => {
@@ -74,6 +76,7 @@ export function createWebglRendererPool(options: WebglRendererPoolOptions = {}):
       } catch {
         // Already torn down by the browser; the slot is freed either way.
       }
+      requestRebalance();
     };
     loaded.onContextLoss(() => {
       // The browser lost the GL context. Drop WebGL for this pane for good; reloading would loop.
@@ -89,41 +92,47 @@ export function createWebglRendererPool(options: WebglRendererPoolOptions = {}):
   };
 
   const rebalance = () => {
-    if (!supported()) return;
-    const waiting = [...managed.values()]
-      .filter((entry) => !entry.handle && !entry.failed)
-      .sort((first, second) => first.priority - second.priority || first.sequence - second.sequence);
-    for (const entry of waiting) {
-      if (active >= limit) break;
-      const handle = loadAddon(entry.terminal, () => {
-        entry.failed = true;
-        entry.handle = null;
-      });
-      if (!handle) {
-        entry.failed = true;
-        continue;
+    if (rebalancing || !supported()) return;
+    rebalancing = true;
+    try {
+      const waiting = [...managed.values()]
+        .filter((entry) => !entry.handle && !entry.failed)
+        .sort((first, second) => first.priority - second.priority || first.sequence - second.sequence);
+      for (const entry of waiting) {
+        if (active >= limit) break;
+        const handle = loadAddon(entry.terminal, () => {
+          entry.failed = true;
+          entry.handle = null;
+        });
+        if (!handle) {
+          entry.failed = true;
+          continue;
+        }
+        entry.handle = handle;
       }
-      entry.handle = handle;
-    }
-    if (active >= limit) {
-      const waitingBest = waiting.find((entry) => !entry.handle && !entry.failed);
-      if (waitingBest) {
-        const evictable = [...managed.values()]
-          .filter((entry) => Boolean(entry.handle) && entry.key !== waitingBest.key)
-          .sort((first, second) => second.priority - first.priority || second.sequence - first.sequence)[0];
-        if (evictable?.handle && waitingBest.priority < evictable.priority) {
-          evictable.handle.dispose();
-          evictable.handle = null;
-          const handle = loadAddon(waitingBest.terminal, () => {
-            waitingBest.failed = true;
-            waitingBest.handle = null;
-          });
-          if (handle) waitingBest.handle = handle;
-          else waitingBest.failed = true;
+      if (active >= limit) {
+        const waitingBest = waiting.find((entry) => !entry.handle && !entry.failed);
+        if (waitingBest) {
+          const evictable = [...managed.values()]
+            .filter((entry) => Boolean(entry.handle) && entry.key !== waitingBest.key)
+            .sort((first, second) => second.priority - first.priority || second.sequence - first.sequence)[0];
+          if (evictable?.handle && waitingBest.priority < evictable.priority) {
+            evictable.handle.dispose();
+            evictable.handle = null;
+            const handle = loadAddon(waitingBest.terminal, () => {
+              waitingBest.failed = true;
+              waitingBest.handle = null;
+            });
+            if (handle) waitingBest.handle = handle;
+            else waitingBest.failed = true;
+          }
         }
       }
+    } finally {
+      rebalancing = false;
     }
   };
+  requestRebalance = rebalance;
 
   return {
     get activeCount() {

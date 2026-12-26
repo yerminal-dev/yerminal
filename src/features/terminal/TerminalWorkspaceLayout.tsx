@@ -152,11 +152,6 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
   };
 
   const groupNames = useMemo(() => Object.fromEntries(groups.map((group) => [group.id, group.name])), [groups]);
-  const terminalById = useMemo(() => new Map(terminals.map((terminal) => [terminal.id, terminal])), [terminals]);
-  const terminalState = useCallback((id: string) => {
-    const terminal = terminalById.get(id);
-    return terminal ? terminalStateKind(terminal) : "shell";
-  }, [terminalById]);
 
   const gridStyle = spaceActive ? {
     transform: `translate(${(-space.camera.x * space.camera.z).toFixed(2)}px, ${(-space.camera.y * space.camera.z).toFixed(2)}px) scale(${space.camera.z.toFixed(6)})`,
@@ -168,7 +163,6 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
     tabIndex={spaceActive ? 0 : undefined}
     data-panning={space.panning ? "true" : undefined}
     data-space-animation={spaceActive ? (space.animationOn ? "on" : "off") : undefined}
-    onWheelCapture={viewportHandlers.onWheelCapture}
     onKeyDown={viewportHandlers.onKeyDown}
     onPointerDown={viewportHandlers.onPointerDown}
     onPointerMove={spaceActive ? space.movePan : undefined}
@@ -336,7 +330,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
               workingDirectory={terminal.workingDirectory}
               startCommand={terminal.startCommand}
               focusOnStart={terminal.focusOnStart}
-              active={terminal.id === activeTerminalId}
+              active={spaceActive ? terminal.id === space.selectedId : terminal.id === activeTerminalId}
               visible={spaceActive ? true : Boolean(rect)}
               detail={detailLevel}
               interactive={interactive}
@@ -366,7 +360,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
     })}
     {!spaceActive && geometry.dividers.map((divider) => <LayoutDivider key={divider.id} divider={divider} surfaceRef={surfaceRef} onResize={onResize} />)}
   </div>
-  {spaceActive && <SpaceChrome space={space} groups={groups} groupNames={groupNames} terminalNames={Object.fromEntries(terminals.map((terminal) => [terminal.id, terminal.name]))} terminalState={terminalState} />}
+  {spaceActive && <SpaceChrome space={space} groups={groups} terminals={terminals} groupNames={groupNames} />}
   </div>;
 }
 

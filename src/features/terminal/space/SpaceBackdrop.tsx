@@ -95,6 +95,7 @@ export function SpaceBackdrop({ camera, viewport, animationOn, subscribeFrame }:
   useEffect(() => {
     const shell = canvasRef.current?.closest(".app-shell") ?? document.querySelector(".app-shell");
     shellRef.current = shell;
+    if (shell) setThemeVersion((value) => value + 1);
     if (!shell || typeof MutationObserver === "undefined") return;
     const observer = new MutationObserver(() => setThemeVersion((value) => value + 1));
     observer.observe(shell, { attributes: true, attributeFilter: ["style", "data-theme"] });
