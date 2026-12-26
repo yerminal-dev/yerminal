@@ -2,6 +2,50 @@ export type MiniBox = { x: number; y: number; width: number; height: number };
 export type MiniLabel = { id: string; box: MiniBox; text: string };
 
 
+
+export type MinimapProjection = {
+  minX: number;
+  minY: number;
+  spanX: number;
+  spanY: number;
+  scaleX: number;
+  scaleY: number;
+  pad: number;
+  gutter: number;
+};
+
+export function createMinimapProjection(worldBounds: MiniBox, width: number, height: number, pad: number, gutter: number): MinimapProjection {
+  const minX = worldBounds.x - 60;
+  const minY = worldBounds.y - 60;
+  const spanX = Math.max(1, worldBounds.width + 120);
+  const spanY = Math.max(1, worldBounds.height + 120);
+  return {
+    minX, minY, spanX, spanY,
+    scaleX: (width - pad * 2 - gutter) / spanX,
+    scaleY: (height - pad * 2) / spanY,
+    pad, gutter,
+  };
+}
+
+export function minimapProjectX(projection: MinimapProjection, x: number): number {
+  return projection.pad + projection.gutter + (x - projection.minX) * projection.scaleX;
+}
+
+export function minimapProjectY(projection: MinimapProjection, y: number): number {
+  return projection.pad + (y - projection.minY) * projection.scaleY;
+}
+
+export function minimapProjectPoint(projection: MinimapProjection, point: { x: number; y: number }): { x: number; y: number } {
+  return { x: minimapProjectX(projection, point.x), y: minimapProjectY(projection, point.y) };
+}
+
+export function minimapUnprojectPoint(projection: MinimapProjection, point: { x: number; y: number }): { x: number; y: number } {
+  return {
+    x: projection.minX + (point.x - projection.pad - projection.gutter) / projection.scaleX,
+    y: projection.minY + (point.y - projection.pad) / projection.scaleY,
+  };
+}
+
 export function minimapLabelWidth(text: string, charWidth = 5.8): number {
   return Math.max(12, text.length * charWidth + 3);
 }

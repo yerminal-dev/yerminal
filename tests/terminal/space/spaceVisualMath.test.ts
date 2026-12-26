@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { colorWithAlpha, mixColors, parseCssColor } from "../../../src/features/terminal/space/spaceColors";
-import { minimapGutterWidth, minimapLabelWidth, placeMinimapGutterLabels, placeMinimapLabels, type MiniBox } from "../../../src/features/terminal/space/spaceMinimapMath";
+import {
+  createMinimapProjection, minimapGutterWidth, minimapLabelWidth, minimapProjectPoint, minimapUnprojectPoint,
+  placeMinimapGutterLabels, placeMinimapLabels, type MiniBox,
+} from "../../../src/features/terminal/space/spaceMinimapMath";
 
 describe("space colors", () => {
   it("parses short, long and rgb() theme values and applies alpha", () => {
@@ -69,6 +72,22 @@ describe("minimap label placement", () => {
         const a = boxes[i];
         expect(a.x < marker.x + marker.width && marker.x < a.x + a.width && a.y < marker.y + marker.height && marker.y < a.y + a.height).toBe(false);
       }
+    }
+  });
+  it("maps a click on a terminal bar centre back to its world position in both layouts", () => {
+    const worldBounds = { x: -120, y: 40, width: 5200, height: 3100 };
+    const terminal = { x: 1400, y: 900, width: 960, height: 600 };
+    const centre = { x: terminal.x + terminal.width / 2, y: terminal.y + terminal.height / 2 };
+    const lanesGutter = minimapGutterWidth(["api", "web", "infra", "data"]);
+    const constellationProjection = createMinimapProjection(worldBounds, 168, 98, 6, 0);
+    const lanesProjection = createMinimapProjection(worldBounds, 168, 98, 6, lanesGutter);
+    const constellationClick = minimapProjectPoint(constellationProjection, centre);
+    const lanesClick = minimapProjectPoint(lanesProjection, centre);
+    expect(minimapProjectPoint(lanesProjection, { x: lanesProjection.minX, y: centre.y }).x).toBeCloseTo(6 + lanesGutter, 8);
+    for (const [projection, click] of [[constellationProjection, constellationClick], [lanesProjection, lanesClick]] as const) {
+      const back = minimapUnprojectPoint(projection, click);
+      expect(back.x).toBeCloseTo(centre.x, 6);
+      expect(back.y).toBeCloseTo(centre.y, 6);
     }
   });
 });

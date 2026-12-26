@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type KeyboardEvent, type MutableRefObject, type PointerEvent } from "react";
 import { safeReleasePointerCapture, safeSetPointerCapture } from "./spaceInteraction";
 import type { SpaceGroupInfo } from "./spaceLayouts";
-import { minimapGutterWidth, placeMinimapGutterLabels, placeMinimapLabels } from "./spaceMinimapMath";
+import { createMinimapProjection, minimapGutterWidth, minimapProjectX, minimapProjectY, minimapUnprojectPoint, placeMinimapGutterLabels, placeMinimapLabels } from "./spaceMinimapMath";
 import type { SpaceCamera, SpaceFilter, SpaceLayoutKind, SpacePoint, SpaceRect, SpaceSize } from "./spaceTypes";
 
 type Props = {
@@ -29,17 +29,13 @@ export function SpaceMinimap(props: Props) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const viewRef = useRef<SVGRectElement | null>(null);
   const draggingRef = useRef(false);
-  const minX = worldBounds.x - 60;
-  const minY = worldBounds.y - 60;
-  const spanX = Math.max(1, worldBounds.width + 120);
-  const spanY = Math.max(1, worldBounds.height + 120);
   const laneGutter = layout === "lanes" ? minimapGutterWidth(groups.map((group) => groupNames[group.id] ?? group.id)) : 0;
-  const scaleX = (WIDTH - PAD * 2 - laneGutter) / spanX;
-  const scaleY = (HEIGHT - PAD * 2) / spanY;
-  const mapX = (x: number) => PAD + laneGutter + (x - minX) * scaleX;
-  const mapY = (y: number) => PAD + (y - minY) * scaleY;
-  const mapW = (width: number) => Math.max(1.5, width * scaleX);
-  const mapH = (height: number) => Math.max(1.5, height * scaleY);
+  const projection = createMinimapProjection(worldBounds, WIDTH, HEIGHT, PAD, laneGutter);
+  const { minX, minY, spanX, spanY } = projection;
+  const mapX = (x: number) => minimapProjectX(projection, x);
+  const mapY = (y: number) => minimapProjectY(projection, y);
+  const mapW = (width: number) => Math.max(1.5, width * projection.scaleX);
+  const mapH = (height: number) => Math.max(1.5, height * projection.scaleY);
 
   const labelDefs = useMemo(() => groups.map((group) => ({
     id: group.id,
@@ -78,7 +74,7 @@ export function SpaceMinimap(props: Props) {
     if (rect.width <= 0 || rect.height <= 0) return null;
     const px = ((event.clientX - rect.left) / rect.width) * WIDTH;
     const py = ((event.clientY - rect.top) / rect.height) * HEIGHT;
-    return { x: minX + (px - PAD) / scaleX, y: minY + (py - PAD) / scaleY };
+    return minimapUnprojectPoint(projection, { x: px, y: py });
   };
   const moveTo = (event: PointerEvent<SVGSVGElement>, animate: boolean) => {
     const point = pointFromEvent(event);
