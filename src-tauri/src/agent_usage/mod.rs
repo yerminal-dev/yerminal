@@ -42,7 +42,7 @@ pub use tail::last_rate_in_file;
 pub use types::{ClaudeEntry, ClaudeEvent, CodexEvent, CodexRate, CodexRateWindow, CodexTotals, Source, TokenTotals};
 
 use discover::{accept_any, collect_jsonl, is_codex_name};
-use report::{empty_agent, remaining_window};
+use report::{empty_agent, remaining_window_at};
 use tail::cached_rate_tail;
 
 pub const WINDOW_DAYS: i64 = 7;
@@ -128,11 +128,12 @@ pub fn collect<Tz: TimeZone>(
     }
     if let Some(event) = best {
         if let Some(rate) = event.rate {
+            let observed_at_ms = event.at.timestamp_millis();
             codex.plan_type = rate.plan_type.clone();
             codex.limits = Some(LimitSnapshot {
-                primary: rate.primary.map(|window| remaining_window(window, now.timestamp_millis())),
-                secondary: rate.secondary.map(|window| remaining_window(window, now.timestamp_millis())),
-                observed_at_ms: event.at.timestamp_millis(),
+                primary: rate.primary.map(|window| remaining_window_at(window, observed_at_ms, now.timestamp_millis())),
+                secondary: rate.secondary.map(|window| remaining_window_at(window, observed_at_ms, now.timestamp_millis())),
+                observed_at_ms,
             });
         }
     }

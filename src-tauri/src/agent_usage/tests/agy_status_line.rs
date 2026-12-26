@@ -1,6 +1,9 @@
-use super::super::agy_limits::{capture, CAPTURE_FLAG, LIMITS_FILE};
+use super::super::agy_limits::{
+    capture, parse_capture_args, CAPTURE_B64_FLAG, CAPTURE_FLAG, LIMITS_FILE,
+};
 use super::super::agy_status_line::{
-    apply, capture_command, is_on, is_own_entry, settings_path, settings_path_str, RECORD_FILE,
+    apply, capture_command, is_on, is_own_entry, settings_path, settings_path_str, windows_cmd_for,
+    RECORD_FILE,
 };
 use super::super::status_line::StatusLineState;
 use super::*;
@@ -154,6 +157,25 @@ fn user_status_line_or_boolean_is_never_replaced_or_removed() {
     assert!(is_on(&setup.data()));
     assert_eq!(setup.apply(false), Ok(StatusLineState::Off));
     assert_eq!(setup.text(), padded);
+
+    // User removed stack_with_default or set it to false -> theirs, must be left alone on on & off.
+    for customized_fn in [
+        |cmd: &str| serde_json::json!({ "colorScheme": "dark", "statusLine": { "command": cmd } }),
+        |cmd: &str| serde_json::json!({ "colorScheme": "dark", "statusLine": { "type": "command", "command": cmd } }),
+        |cmd: &str| serde_json::json!({ "colorScheme": "dark", "statusLine": { "command": cmd, "stack_with_default": false } }),
+    ] {
+        let setup = Setup::with(FILLED);
+        setup.apply(true).unwrap();
+        let cmd = setup.command();
+        let customized = customized_fn(&cmd);
+        assert!(!is_own_entry(&customized["statusLine"], &cmd));
+        let text = serde_json::to_string_pretty(&customized).unwrap();
+        setup.write(&text);
+        assert_eq!(setup.apply(true), Ok(StatusLineState::Active));
+        assert_eq!(setup.text(), text);
+        assert_eq!(setup.apply(false), Ok(StatusLineState::Off));
+        assert_eq!(setup.text(), text);
+    }
 }
 
 #[test]
@@ -183,32 +205,95 @@ fn agy_settings_path_and_quoting_cover_linux_and_windows() {
         r"C:\Users\dev\.gemini\antigravity-cli\settings.json"
     );
 
-    // POSIX (sh -c)
+    // POSIX (sh -c) form stays unchanged.
     assert_eq!(
         capture_command("/opt/my app/yerminal", "/home/o'x/data", false).unwrap(),
         r"'/opt/my app/yerminal' --agy-usage-capture '/home/o'\''x/data'"
     );
 
-    // Windows (cmd /c): plain paths use bare backslashes; spaces/parens go via PowerShell.
-    assert_eq!(
-        capture_command(r"C:\Apps\yerminal.exe", r"C:\Data\dev.x\agent-usage", true).unwrap(),
-        r"C:\Apps\yerminal.exe --agy-usage-capture C:\Data\dev.x\agent-usage"
-    );
-    assert_eq!(
-        capture_command(r"C:\Program Files (x86)\y\yerminal.exe", r"C:\Data", true).unwrap(),
-        "powershell.exe -NoProfile -Command \"& 'C:/Program Files (x86)/y/yerminal.exe' --agy-usage-capture 'C:/Data'\""
-    );
-    for unsafe_path in [
-        r"C:\a$b\y.exe",
-        r"C:\a`b\y.exe",
-        r"C:\a'b\y.exe",
-        "C:\\a\u{2019}b\\y.exe",
-        r"C:\%A%\y.exe",
-        r"C:\a&b\y.exe",
-        r"C:\a!b\y.exe",
-    ] {
-        assert_eq!(capture_command(unsafe_path, r"C:\Data", true), None, "{unsafe_path}");
+    // Windows (cmd /c): quote-free, no PowerShell, base64url-encoded data folder, verbatim prefix stripped.
+    let extract_dir = |cmd: &str| -> PathBuf {
+        let parts: Vec<String> = cmd.split_whitespace().map(str::to_owned).collect();
+        let flag_idx = parts.iter().position(|part| part == CAPTURE_B64_FLAG).expect("b64 flag");
+        parse_capture_args(&[
+            "yerminal.exe".to_owned(),
+            parts[flag_idx].clone(),
+            parts[flag_idx + 1].clone(),
+        ])
+        .expect("decoded dir")
+    };
+
+    let plain = capture_command(r"C:\Apps\yerminal.exe", r"C:\Data\dev.x\agent-usage", true).unwrap();
+    assert!(!plain.contains('"') && !plain.contains("powershell"));
+    assert!(plain.starts_with(r"C:\Apps\yerminal.exe --agy-usage-capture-b64 "));
+    assert_eq!(extract_dir(&plain), PathBuf::from(r"C:\Data\dev.x\agent-usage"));
+
+    // Spaces, parentheses, apostrophes, &, non-ASCII, and verbatim \\?\ prefixes on both exe and dir.
+    let cases = [
+        (
+            r"C:\Program Files\yerminal\yerminal.exe",
+            r"C:\Users\Jane Doe\AppData\Roaming\yerminal\agent-usage",
+            r"cd /d C:\Program Files\yerminal && .\yerminal.exe --agy-usage-capture-b64 ",
+            r"C:\Users\Jane Doe\AppData\Roaming\yerminal\agent-usage",
+        ),
+        (
+            r"C:\Program Files (x86)\O'Brien & Co\yerminal.exe",
+            r"C:\Users\O'Brien & Co (1)\100% Data\Üğ",
+            r"cd /d C:\Program Files ^(x86^)\O'Brien ^& Co && .\yerminal.exe --agy-usage-capture-b64 ",
+            r"C:\Users\O'Brien & Co (1)\100% Data\Üğ",
+        ),
+        (
+            r"\\?\C:\Users\Üğ Şı\yerminal.exe",
+            r"\\?\C:\Users\Üğ Şı\AppData\agent-usage",
+            r"cd /d C:\Users\Üğ Şı && .\yerminal.exe --agy-usage-capture-b64 ",
+            r"C:\Users\Üğ Şı\AppData\agent-usage",
+        ),
+        (
+            r"C:\Users\O'Brien\yerminal.exe",
+            r"C:\Data",
+            r"C:\Users\O'Brien\yerminal.exe --agy-usage-capture-b64 ",
+            r"C:\Data",
+        ),
+        (
+            r"C:\a^b,c;d=e\yerminal.exe",
+            r"C:\Data",
+            r"cd /d C:\a^^b^,c^;d^=e && .\yerminal.exe --agy-usage-capture-b64 ",
+            r"C:\Data",
+        ),
+        (
+            r"C:\a&b.exe",
+            r"C:\Data",
+            r"cd /d C:\ && .\a^&b.exe --agy-usage-capture-b64 ",
+            r"C:\Data",
+        ),
+    ];
+    for (exe, dir, expected_prefix, expected_dir) in cases {
+        let cmd = capture_command(exe, dir, true).unwrap_or_else(|| panic!("expected Some for {exe} / {dir}"));
+        assert!(!cmd.contains('"'), "must be quote-free: {cmd}");
+        assert!(!cmd.to_ascii_lowercase().contains("powershell"), "must avoid PowerShell: {cmd}");
+        assert!(!cmd.ends_with('\\'), "must not end with backslash: {cmd}");
+        assert!(cmd.contains(CAPTURE_FLAG), "must still contain capture flag: {cmd}");
+        assert!(cmd.starts_with(expected_prefix), "got {cmd}, expected prefix {expected_prefix}");
+        assert_eq!(extract_dir(&cmd), PathBuf::from(expected_dir));
     }
+
+    // Refuse only what genuinely cannot be expressed safely in cmd /c without quotes.
+    for unsafe_exe in [
+        r"C:\%TEMP%\yerminal.exe",
+        r"C:\a!b\yerminal.exe",
+        "C:\\a\"b\\yerminal.exe",
+        r"C:\a|b\yerminal.exe",
+        r"C:\a<b\yerminal.exe",
+        r"C:\a>b\yerminal.exe",
+        r"C:\a?b\yerminal.exe",
+        r"C:\a*b\yerminal.exe",
+        "C:\\a\nb\\yerminal.exe",
+        r"C:\Apps\my yerminal.exe",
+        r"\\server\my share\yerminal.exe",
+    ] {
+        assert_eq!(capture_command(unsafe_exe, r"C:\Data", true), None, "{unsafe_exe}");
+    }
+    assert_eq!(windows_cmd_for("", "arg"), None);
 }
 
 #[test]
@@ -234,4 +319,81 @@ fn agy_linked_settings_stays_a_link_and_new_exe_updates_only_own_entry() {
 
     assert_eq!(setup.apply(false), Ok(StatusLineState::Off));
     assert_eq!(fs::read_to_string(&target).unwrap(), FILLED);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_cmd_runs_from_spaced_folder_with_piped_stdin_under_both_escaping_modes() {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    let system_root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let source_exe = PathBuf::from(system_root).join("System32").join("findstr.exe");
+    assert!(source_exe.is_file(), "missing {}", source_exe.display());
+
+    let temp = tempfile::tempdir().unwrap();
+    let spaced_dir = temp.path().join("space dir (1) & o'brien");
+    fs::create_dir_all(&spaced_dir).unwrap();
+    let copied_exe = spaced_dir.join("findstr.exe");
+    fs::copy(&source_exe, &copied_exe).unwrap();
+
+    let exe_str = crate::display_path::simplified(&copied_exe).to_string_lossy().into_owned();
+    let data_dir = temp.path().join("data dir & (x)");
+    let data_str = crate::display_path::simplified(&data_dir).to_string_lossy().into_owned();
+
+    // Verify the full capture_command form and its prefix match windows_cmd_for.
+    let full_cmd = capture_command(&exe_str, &data_str, true).expect("capture_command");
+    assert!(!full_cmd.contains('"'));
+    let run_cmd = windows_cmd_for(&exe_str, "quota").expect("windows_cmd_for");
+    assert!(!run_cmd.contains('"'));
+    assert_eq!(
+        full_cmd.split(" --agy-usage-capture-b64 ").next(),
+        run_cmd.strip_suffix(" quota")
+    );
+
+    let payload = "{\"quota\":{\"gemini-5h\":0.5}}\r\n";
+
+    // 1. Ordinary argument escaping (outer quotes added by Rust/Go/etc.).
+    let mut child_escaped = Command::new("cmd")
+        .args(["/c", &run_cmd])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn cmd /c (escaped)");
+    child_escaped.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
+    let out_escaped = child_escaped.wait_with_output().unwrap();
+    assert!(
+        out_escaped.status.success(),
+        "escaped failed: stderr={}",
+        String::from_utf8_lossy(&out_escaped.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&out_escaped.stdout).contains("{\"quota\":{\"gemini-5h\":0.5}}"),
+        "escaped stdout={}",
+        String::from_utf8_lossy(&out_escaped.stdout)
+    );
+
+    // 2. Raw command line (no outer quotes around the command string).
+    let mut child_raw = Command::new("cmd")
+        .arg("/c")
+        .raw_arg(&run_cmd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn cmd /c (raw_arg)");
+    child_raw.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
+    let out_raw = child_raw.wait_with_output().unwrap();
+    assert!(
+        out_raw.status.success(),
+        "raw_arg failed: stderr={}",
+        String::from_utf8_lossy(&out_raw.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&out_raw.stdout).contains("{\"quota\":{\"gemini-5h\":0.5}}"),
+        "raw_arg stdout={}",
+        String::from_utf8_lossy(&out_raw.stdout)
+    );
 }

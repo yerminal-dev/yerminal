@@ -4,7 +4,7 @@
 //! is on. A status line the user wrote or changed is never replaced or removed. `stack_with_default`
 //! is set to `true` so Antigravity CLI keeps rendering its built-in status line.
 
-use super::agy_limits::{CAPTURE_FLAG, LIMITS_FILE};
+use super::agy_limits::{encode_capture_dir, CAPTURE_B64_FLAG, CAPTURE_FLAG, LIMITS_FILE};
 use super::settings_text::{with_agy_status_line, without_status_line};
 use super::status_line::{
     busy, data_folder, read_record_file, read_settings, replace_settings, status_line, store_record_file,
@@ -44,34 +44,82 @@ pub(super) fn settings_path_str(home: &str, windows: bool) -> String {
     format!("{trimmed}{sep}.gemini{sep}antigravity-cli{sep}settings.json")
 }
 
+fn is_cmd_unrepresentable(c: char) -> bool {
+    c.is_control() || matches!(c, '"' | '%' | '!' | '<' | '>' | '|' | '*' | '?')
+}
+
+fn is_cmd_meta(c: char) -> bool {
+    matches!(c, '&' | '^' | '(' | ')' | ',' | ';' | '=')
+}
+
+fn escape_cmd_meta(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if is_cmd_meta(ch) {
+            out.push('^');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Builds a double-quote-free `cmd /c` command line that runs `exe` with `args` and forwards
+/// piped stdin untouched, working identically whether `cmd /c` is started with ordinary argument
+/// escaping (outer quotes added) or as a raw command line.
+///
+/// Caret-escaping spaces in the executable path itself (`C:\Program^ Files\...`) breaks `cmd`
+/// lookup or splits `argv[0]` in `CommandLineToArgvW`, so paths containing spaces or `cmd`
+/// metacharacters use `cd /d <caret-escaped-dir> && .\<exe-name> <args>`: `cd` accepts unquoted
+/// spaces natively, never reads stdin, and `.\<exe-name>` avoids `PATH` hijacking and `argv[0]`
+/// splitting.
+pub(super) fn windows_cmd_for(exe: &str, args: &str) -> Option<String> {
+    let exe_win = crate::display_path::strip_verbatim_prefix(exe).replace('/', "\\");
+    if exe_win.is_empty() || exe_win.chars().any(is_cmd_unrepresentable) {
+        return None;
+    }
+    if !exe_win.starts_with('@') && !exe_win.chars().any(|c| c.is_whitespace() || is_cmd_meta(c)) {
+        return Some(format!("{exe_win} {args}"));
+    }
+    let (parent, name) = exe_win.rsplit_once('\\')?;
+    if name.is_empty() || name.starts_with('@') || name.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let bytes = parent.as_bytes();
+    let is_drive_dir = bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes.len() == 2 || bytes[2] == b'\\');
+    if !is_drive_dir || parent.chars().last().is_some_and(char::is_whitespace) {
+        return None;
+    }
+    let parent_dir = if parent.len() == 2 { format!("{parent}\\") } else { parent.to_owned() };
+    Some(format!("cd /d {} && .\\{} {args}", escape_cmd_meta(&parent_dir), escape_cmd_meta(name)))
+}
+
 /// The command line Antigravity CLI runs via `sh -c` on POSIX or `cmd /c` on Windows.
-/// On Windows, plain paths go bare with backslashes (so `cmd.exe` does not treat `/` as a switch);
-/// paths with spaces or safe punctuation go through `powershell.exe -NoProfile -Command` (starting
-/// without a quote avoids `cmd /c` quote-stripping). `None` when a path holds an unsafe character.
+/// On Windows the command line contains no double quotes (so it works whether `agy` passes it as
+/// an escaped argument or raw command line), avoids PowerShell, and passes the data folder as
+/// unpadded URL-safe base64 of its UTF-8 path. `None` when a path cannot be represented safely.
 pub(super) fn capture_command(exe: &str, dir: &str, windows: bool) -> Option<String> {
     if !windows {
         let quote = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
         return Some(format!("{} {CAPTURE_FLAG} {}", quote(exe), quote(dir)));
     }
-    let (exe_win, dir_win) = (exe.replace('/', "\\"), dir.replace('/', "\\"));
-    let only_bare = |extra: &str| exe_win.chars().chain(dir_win.chars()).all(|c| c.is_alphanumeric() || extra.contains(c));
-    if only_bare(r"\:._-") {
-        return Some(format!("{exe_win} {CAPTURE_FLAG} {dir_win}"));
-    }
-    let (exe_ps, dir_ps) = (exe.replace('\\', "/"), dir.replace('\\', "/"));
-    let only_ps = |extra: &str| exe_ps.chars().chain(dir_ps.chars()).all(|c| c.is_alphanumeric() || extra.contains(c));
-    if only_ps("/:._- ~()+,@#=[]{}") {
-        Some(format!("powershell.exe -NoProfile -Command \"& '{exe_ps}' {CAPTURE_FLAG} '{dir_ps}'\""))
-    } else {
-        None
-    }
+    let dir_win = crate::display_path::strip_verbatim_prefix(dir).replace('/', "\\");
+    let encoded_dir = encode_capture_dir(&dir_win)?;
+    windows_cmd_for(exe, &format!("{CAPTURE_B64_FLAG} {encoded_dir}"))
 }
 
 /// Whether `line` is yerminal's own Antigravity entry, allowing for Antigravity CLI's startup
 /// normalization that strips keys equal to their default values (e.g. `"type": "command"`).
+/// `stack_with_default: true` is non-default and must still be present; removing it or setting it
+/// to `false` makes the entry the user's own.
 pub(super) fn is_own_entry(line: &Value, expected_command: &str) -> bool {
     let Some(map) = line.as_object() else { return false };
     if map.get("command").and_then(Value::as_str) != Some(expected_command) {
+        return false;
+    }
+    if map.get("stack_with_default").and_then(Value::as_bool) != Some(true) {
         return false;
     }
     map.iter().all(|(key, val)| match key.as_str() {
@@ -115,9 +163,10 @@ fn switch_off(dir: &Path) -> Result<(), String> {
 
 fn switch_on(dir: &Path, settings: &Path, exe: &Path) -> Result<StatusLineState, String> {
     let exe = crate::display_path::simplified(exe);
+    let simplified_dir = crate::display_path::simplified(dir);
     let command = exe
         .to_str()
-        .zip(dir.to_str())
+        .zip(simplified_dir.to_str())
         .and_then(|(exe, dir)| capture_command(exe, dir, cfg!(windows)))
         .ok_or("The folder yerminal is installed in has a character that a status line command cannot hold.")?;
     let mut record = read_record(dir);

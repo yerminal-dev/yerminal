@@ -247,3 +247,33 @@ fn codex_null_reset_and_over_hundred_percent_clamp_cleanly() {
     assert_eq!(primary.resets_at_ms, None);
     assert_eq!(primary.remaining_percent, Some(0.0));
 }
+
+#[test]
+fn codex_null_reset_window_expires_after_observed_time_plus_window_length() {
+    let dir = tempfile::tempdir().unwrap();
+    let observed = Utc::now() - Duration::hours(6);
+    let line = format!(
+        r#"{{"timestamp":"{}","type":"event_msg","payload":{{"type":"token_count","info":null,"rate_limits":{{"primary":{{"used_percent":85.0,"window_minutes":300,"resets_at":null}},"secondary":{{"used_percent":40.0,"window_minutes":10080,"resets_at":null}}}}}}}}"#,
+        observed.to_rfc3339()
+    );
+    append(&dir.path().join(".codex/sessions/rollout-null-expiry.jsonl"), &format!("{line}\n"));
+    let cache = Mutex::new(AgentUsageCache::default());
+
+    // 4 hours after observation: both windows are still current.
+    let at_4h = snapshot_with(&cache, true, &UsageRoots::from_home(dir.path()), observed + Duration::hours(4)).unwrap();
+    let limits_4h = at_4h.agents[0].limits.as_ref().unwrap();
+    assert!(!limits_4h.primary.as_ref().unwrap().ended);
+    assert_eq!(limits_4h.primary.as_ref().unwrap().remaining_percent, Some(15.0));
+    assert!(!limits_4h.secondary.as_ref().unwrap().ended);
+    assert_eq!(limits_4h.secondary.as_ref().unwrap().remaining_percent, Some(60.0));
+
+    // 6 hours after observation (> 300 minutes): primary has ended, weekly is still current.
+    let at_6h = snapshot_with(&cache, true, &UsageRoots::from_home(dir.path()), observed + Duration::hours(6)).unwrap();
+    let limits_6h = at_6h.agents[0].limits.as_ref().unwrap();
+    let primary_6h = limits_6h.primary.as_ref().unwrap();
+    assert!(primary_6h.ended);
+    assert_eq!(primary_6h.resets_at_ms, None);
+    assert_eq!(primary_6h.remaining_percent, None);
+    assert!(!limits_6h.secondary.as_ref().unwrap().ended);
+    assert_eq!(limits_6h.secondary.as_ref().unwrap().remaining_percent, Some(60.0));
+}

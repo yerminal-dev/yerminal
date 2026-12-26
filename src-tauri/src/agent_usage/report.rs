@@ -52,6 +52,29 @@ pub struct AgentUsageSnapshot {
     pub agents: Vec<AgentUsage>,
 }
 
+/// Once `resets_at` has passed — or, when no reset time was reported, once
+/// `observed_at_ms + window_minutes` has passed — the stored reading describes a
+/// finished window, so no percentage is reported for it.
+pub(super) fn remaining_window_at(window: CodexRateWindow, observed_at_ms: i64, now_ms: i64) -> LimitWindow {
+    let resets_at_ms = window.resets_at.map(|secs| secs.saturating_mul(1000));
+    let ended = match resets_at_ms {
+        Some(ms) => ms <= now_ms,
+        None => {
+            let duration_ms = i64::try_from(window.window_minutes)
+                .ok()
+                .and_then(|mins| mins.checked_mul(60_000))
+                .unwrap_or(i64::MAX);
+            observed_at_ms.saturating_add(duration_ms) <= now_ms
+        }
+    };
+    LimitWindow {
+        remaining_percent: (!ended).then(|| (100.0 - window.used_percent).clamp(0.0, 100.0)),
+        window_minutes: window.window_minutes,
+        resets_at_ms,
+        ended,
+    }
+}
+
 /// Once `resets_at` has passed the stored reading describes a finished window, so
 /// no percentage is reported for it.
 pub(super) fn remaining_window(window: CodexRateWindow, now_ms: i64) -> LimitWindow {
