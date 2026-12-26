@@ -5,7 +5,9 @@ import { lendHost, placeRequest, setHostVisible, takeSnapshot } from "../app-pan
 import type { SnapshotImage } from "../app-panel/snapshotImage";
 import type { PanelState } from "../app-panel/workspaceApps";
 
-export interface Capture { image: SnapshotImage | null; error: string | null }
+export interface ScanOutcome { adapter: "uia" | "none"; count: number; indexed: boolean }
+
+export interface Capture { image: SnapshotImage | null; error: string | null; scanAdapter?: "uia" | "none" }
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -61,8 +63,8 @@ export function useDesignHost() {
       await wait(350);
       if (stale()) return { image: null, error: null };
       const image = (await takeSnapshot()) ?? (await wait(300), await takeSnapshot());
-      await invoke("design_scan", { project }).catch(() => undefined);
-      return { image, error: image ? null : "Could not take a frame of the app. Try Refresh." };
+      const scan = await invoke<ScanOutcome | undefined>("design_scan", { project }).catch(() => undefined);
+      return { image, error: image ? null : "Could not take a frame of the app. Try Refresh.", scanAdapter: scan?.adapter };
     } catch (error) {
       return { image: null, error: String(error) };
     } finally {
@@ -90,8 +92,8 @@ export function useDesignHost() {
     if (rect) last.current = rect;
     try {
       const image = await takeSnapshot();
-      await invoke("design_scan", { project }).catch(() => undefined);
-      return { image, error: image ? null : "Could not take a frame of the app. Try Refresh." };
+      const scan = await invoke<ScanOutcome | undefined>("design_scan", { project }).catch(() => undefined);
+      return { image, error: image ? null : "Could not take a frame of the app. Try Refresh.", scanAdapter: scan?.adapter };
     } catch (error) {
       return { image: null, error: String(error) };
     } finally {

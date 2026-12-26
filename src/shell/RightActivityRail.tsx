@@ -25,6 +25,8 @@ export function RightActivityRail({
   onAppContextMenu,
   onAppPointerDown,
   designOpen = false,
+  designUnsupported = false,
+  designUnsupportedHint = null,
   onToggleDesign,
 }: {
   unsupported?: boolean;
@@ -40,6 +42,9 @@ export function RightActivityRail({
   onAppPointerDown?: (id: string, event: ReactPointerEvent<HTMLButtonElement>) => void;
   /** The design area button; shown only when given. */
   designOpen?: boolean;
+  designUnsupported?: boolean;
+  /** Why the Design button is off, when that is known. */
+  designUnsupportedHint?: string | null;
   onToggleDesign?: () => void;
 }) {
   const iconProps = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, focusable: false as const };
@@ -77,7 +82,7 @@ export function RightActivityRail({
         </div>
       )}
       {onToggleDesign && (
-        <button className="right-rail-button right-rail-design" type="button" aria-label="Design" aria-pressed={designOpen} title={designOpen ? "Close design" : "Open design"} onClick={onToggleDesign}>
+        <button className="right-rail-button right-rail-design" type="button" aria-label="Design" aria-pressed={designOpen} disabled={designUnsupported} title={designUnsupported ? designUnsupportedHint ?? "Design" : designOpen ? "Close design" : "Open design"} onClick={onToggleDesign}>
           <svg {...iconProps} aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z" /><path d="M14 7l3 3" /></svg>
         </button>
       )}
