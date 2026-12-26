@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { defaultSpaceDoc, readSpaceDoc, splitSavedWindows, type SpaceDoc, type SpaceWindow } from "./spaceStorage";
+import { defaultSpaceDoc, readSpaceDoc, splitSavedWindows, type SpaceDoc, type SpaceManualByLayout, type SpaceWindow } from "./spaceStorage";
 import type { SpaceCamera } from "./spaceTypes";
 
 export const FLIGHT_MS = 460;
@@ -21,6 +21,10 @@ export function useReducedMotion(): boolean {
   return reduced;
 }
 
+function withActiveManual(doc: SpaceDoc, windows: Record<string, SpaceWindow>): SpaceManualByLayout {
+  return { ...doc.manualByLayout, [doc.layout]: windows };
+}
+
 export function initSpaceSnapshot(
   workspaceId: string,
   terminalIds: readonly string[],
@@ -33,7 +37,15 @@ export function initSpaceSnapshot(
   for (const [id, rect] of Object.entries(doc.awaiting)) saved[id] = { ...rect, manual: true };
   for (const [id, window] of Object.entries(doc.windows)) saved[id] = window;
   const split = splitSavedWindows(saved, terminalIds, restoring);
-  return { workspaceId, doc: { ...doc, windows: split.windows, awaiting: split.awaiting } };
+  return {
+    workspaceId,
+    doc: {
+      ...doc,
+      windows: split.windows,
+      manualByLayout: withActiveManual(doc, split.windows),
+      awaiting: split.awaiting,
+    },
+  };
 }
 
 export function sameCamera(first: SpaceCamera, second: SpaceCamera): boolean {

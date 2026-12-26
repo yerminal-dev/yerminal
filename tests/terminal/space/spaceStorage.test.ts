@@ -40,6 +40,8 @@ describe("space storage", () => {
     expect(doc.cameraSet).toBe(false);
     expect(doc.windows.a).toMatchObject({ x: 0.61 * 1440, y: 0.07 * 900, width: 0.30 * 1440, height: 0.30 * 900, manual: true });
     expect(doc.windows.b.x).toBeCloseTo(1600 + 0.05 * 1440);
+    expect(doc.manualByLayout.constellations).toEqual(doc.windows);
+    expect(doc.manualByLayout.lanes).toEqual({});
     expect(storage.raw.get(legacyKey)).toBe(oldOne);
     expect(storage.raw.get(legacyKeyTwo)).toBe(oldTwo);
     expect(storage.raw.has(spaceStorageKey("w1"))).toBe(false);
@@ -63,6 +65,23 @@ describe("space storage", () => {
     expect(read.windows.a).toEqual({ x: 10, y: 20, width: 400, height: 300, manual: true });
     expect(read.awaiting.late).toEqual({ x: 1, y: 2, width: 300, height: 200 });
     expect(storage.raw.has(`${LEGACY_FLOATING_STORAGE_PREFIX}w1:g1`)).toBe(false);
+  });
+
+  it("keeps separate manual positions per layout and validates malformed per-layout maps", () => {
+    const storage = memoryStorage();
+    const doc = {
+      ...defaultSpaceDoc(),
+      windows: { a: { x: 10, y: 20, width: 960, height: 600, manual: true as const } },
+      manualByLayout: {
+        constellations: { a: { x: 10, y: 20, width: 960, height: 600, manual: true as const } },
+        lanes: { a: { x: 900, y: 700, width: 960, height: 600, manual: true as const } },
+      },
+    };
+    expect(writeSpaceDoc("w1", doc, storage)).toBe(true);
+    expect(readSpaceDoc("w1", groups, "g1", storage).manualByLayout).toEqual(doc.manualByLayout);
+    const malformed = sanitizeSpaceDoc({ layout: "lanes", windows: {}, manualByLayout: { constellations: { a: { x: 1, y: 2, width: 3, height: 4 } }, lanes: "bad" } });
+    expect(malformed?.manualByLayout.lanes).toEqual({});
+    expect(malformed?.manualByLayout.constellations.a).toEqual({ x: 1, y: 2, width: 240, height: 160, manual: true });
   });
 
   it("keeps saved windows for late terminals during restore and drops them afterward", () => {

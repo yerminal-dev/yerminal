@@ -9,6 +9,7 @@ export const LEGACY_CANVAS_HEIGHT = 900;
 export const LEGACY_GROUP_STRIDE = 1600;
 
 export type SpaceWindow = SpaceRect & { manual?: boolean };
+export type SpaceManualByLayout = Record<SpaceLayoutKind, Record<string, SpaceWindow>>;
 export type SpaceDoc = {
   version: number;
   layout: SpaceLayoutKind;
@@ -16,6 +17,7 @@ export type SpaceDoc = {
   camera: SpaceCamera;
   cameraSet: boolean;
   windows: Record<string, SpaceWindow>;
+  manualByLayout: SpaceManualByLayout;
   awaiting: Record<string, SpaceRect>;
   filter: SpaceFilter;
   animation?: boolean;
@@ -39,6 +41,7 @@ export function defaultSpaceDoc(): SpaceDoc {
     camera: { x: 0, y: 0, z: 1 },
     cameraSet: false,
     windows: {},
+    manualByLayout: { constellations: {}, lanes: {} },
     awaiting: {},
     filter: "all",
   };
@@ -120,13 +123,25 @@ export function sanitizeSpaceDoc(value: unknown): SpaceDoc | null {
   const layout: SpaceLayoutKind = value.layout === "lanes" ? "lanes" : "constellations";
   const mode: TerminalLayoutMode = value.mode === "floating" ? "floating" : "tiled";
   const filter = typeof value.filter === "string" && value.filter.length > 0 ? value.filter : "all";
+  const rawByLayout = isRecord(value.manualByLayout) ? value.manualByLayout : null;
+  const manualByLayout: SpaceManualByLayout = {
+    constellations: rawByLayout ? sanitizeWindows(rawByLayout.constellations) : {},
+    lanes: rawByLayout ? sanitizeWindows(rawByLayout.lanes) : {},
+  };
+  let windows = sanitizeWindows(value.windows);
+  if (Object.keys(windows).length === 0 && Object.keys(manualByLayout[layout]).length > 0) {
+    windows = manualByLayout[layout];
+  } else {
+    manualByLayout[layout] = windows;
+  }
   return {
     version: SPACE_STORAGE_VERSION,
     layout,
     mode,
     camera: camera.camera,
     cameraSet: value.cameraSet === true || (camera.present && value.cameraSet !== false),
-    windows: sanitizeWindows(value.windows),
+    windows,
+    manualByLayout,
     awaiting: sanitizeAwaiting(value.awaiting),
     filter,
     ...(typeof value.animation === "boolean" ? { animation: value.animation } : {}),
@@ -191,7 +206,8 @@ export function readLegacySpaceDoc(workspaceId: string, groups: readonly { id: s
     if (groupHasPosition && isActive && raw.mode === "floating") mode = "floating";
   }
   if (!found) return null;
-  return { ...defaultSpaceDoc(), mode, windows };
+  const base = defaultSpaceDoc();
+  return { ...base, mode, windows, manualByLayout: { constellations: windows, lanes: {} } };
 }
 
 export function readSpaceDoc(workspaceId: string, groups: readonly { id: string }[], activeGroupId: string, storage: SpaceStorage = localStorage): SpaceDoc {
