@@ -5,6 +5,8 @@ mod commands_tests;
 mod index_tests;
 mod key_tests;
 mod launch_tests;
+#[cfg(target_os = "linux")]
+mod linux_uia_tests;
 mod model_tests;
 mod page_meta_tests;
 mod rounds_tests;

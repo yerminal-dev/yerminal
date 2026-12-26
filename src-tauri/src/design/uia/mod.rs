@@ -8,6 +8,10 @@
 //! layer keeps working with free areas.
 
 pub mod chrome;
+#[cfg(target_os = "linux")]
+pub(crate) mod linux;
+#[cfg(target_os = "linux")]
+mod linux_map;
 pub mod tree;
 #[cfg(windows)]
 mod win;
@@ -103,13 +107,17 @@ fn set_last(elements: Vec<Scanned>) {
     *LAST.lock().unwrap_or_else(|p| p.into_inner()) = elements;
 }
 
-/// Reads the active hosted window (`None`: no window, no tree, or not Windows).
+/// Reads the active hosted window (`None`: no window, no tree, or unsupported platform).
 pub fn read_hosted() -> Option<RawScan> {
     #[cfg(windows)]
     {
         win::read_active()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::read_active()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         None
     }
