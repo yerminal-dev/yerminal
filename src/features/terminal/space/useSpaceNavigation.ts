@@ -1,8 +1,8 @@
 import { useCallback, type MutableRefObject } from "react";
-import { boundsOfRects, cameraForRectAtFullZoom, centerOnPoint, fitRectInViewport, zoomAtScreen } from "./spaceCamera";
-import { fitPadding, type SpaceViewportBox } from "./spaceInteraction";
+import { cameraForRectAtFullZoom, centerOnPoint, zoomAtScreen } from "./spaceCamera";
+import type { SpaceViewportBox } from "./spaceInteraction";
 import type { SpaceQuat } from "./spaceModel";
-import { buildSpacePoseForId, buildSpacePoses, fitCameraForSource, fitGroupCamera, type SpacePoseSource } from "./spacePoses";
+import { buildSpacePoseForId, fitCameraForSource, fitGroupCamera, type SpacePoseSource } from "./spacePoses";
 import { FLIGHT_MS, ZOOM_STEP_MS, type SpaceSnapshot } from "./spaceRuntime";
 import type { SpaceTrackballGlide } from "./spaceTrackball";
 import { openingOrientation } from "./spaceTrackball";
@@ -46,16 +46,9 @@ export function useSpaceNavigation({
   const fitGroup = useCallback((groupId?: string) => {
     const target = groupId ?? (effectiveFilter !== "all" ? effectiveFilter : (selectedId ? groupOfRef.current[selectedId] : undefined) ?? activeGroupId);
     if (!target) { fitAll(); return; }
-    const view = viewportStateRef.current;
-    const source = poseSource(spaceCamera.getCamera().z);
-    const groupCamera = fitGroupCamera(source, target, view);
-    if (groupCamera) { spaceCamera.animateTo(groupCamera, FLIGHT_MS); return; }
-    const result = buildSpacePoses(source);
-    const memberRects = Object.entries(result.poses)
-      .filter(([id]) => result.groupOf[id] === target)
-      .map(([, pose]) => poseRect(pose));
-    if (memberRects.length === 0) { fitAll(); return; }
-    spaceCamera.animateTo(fitRectInViewport(boundsOfRects(memberRects), view, fitPadding(view.width, view.height), 1), FLIGHT_MS);
+    const groupCamera = fitGroupCamera(poseSource(spaceCamera.getCamera().z), target, viewportStateRef.current);
+    if (groupCamera) spaceCamera.animateTo(groupCamera, FLIGHT_MS);
+    else fitAll();
   }, [activeGroupId, effectiveFilter, fitAll, groupOfRef, poseSource, selectedId, spaceCamera, viewportStateRef]);
 
   const flyToTerminal = useCallback((sessionId: string) => {

@@ -97,7 +97,7 @@
 }
 .space-card-terminal {
   position: absolute;
-  top: 40px;
+  top: calc(var(--card-header-h, 40px) * var(--inv, 1));
   left: 0;
   z-index: 2;
   overflow: hidden;

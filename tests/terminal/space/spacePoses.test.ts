@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SpaceTileInput } from "../../../src/features/terminal/space/spaceModel";
-import { buildSpacePoseForId, buildSpacePoses, makeSpaceTileLayout, spaceTileInput, worldDeltaToTileOffset } from "../../../src/features/terminal/space/spacePoses";
+import { buildSpacePoseForId, buildSpacePoses, fitGroupCamera, makeSpaceTileLayout, spaceTileInput, worldDeltaToTileOffset } from "../../../src/features/terminal/space/spacePoses";
 import { computeOrbitPlan } from "../../../src/features/terminal/space/spaceOrbit";
 import { openingOrientation } from "../../../src/features/terminal/space/spaceTrackball";
 
@@ -97,5 +97,31 @@ describe("space poses", () => {
     expect(buildSpacePoseForId({ layout: "lanes", tiles, orbitPlan: null, z: 1 }, "missing", 1)).toBeNull();
     expect(result.groupOf.a).toBe("api");
     expect(result.groupOf.b).toBe("web");
+  });
+});
+
+describe("group fit", () => {
+  const viewport = { width: 1440, height: 900 };
+  const terminals = Array.from({ length: 9 }, (_, index) => ({ id: `t${index}`, ...(index > 2 ? { parentId: `t${index % 3}` } : {}) }));
+  const groups = [0, 1, 2].map((group) => ({ id: `g${group}`, terminalIds: terminals.filter((_, index) => index % 3 === group).map((item) => item.id) }));
+  const input = spaceTileInput(groups, terminals);
+
+  it.each(["constellations", "lanes", "orbit"] as const)("shows every card of the group in %s from any zoom", (layout) => {
+    const tiles = layout === "orbit" ? null : makeSpaceTileLayout(input, layout);
+    const orbitPlan = layout === "orbit" ? computeOrbitPlan(input) : null;
+    for (const z of [0.2, 0.5, 1]) {
+      for (const group of groups) {
+        const source = { layout, tiles, orbitPlan, z, orbit: openingOrientation() };
+        const camera = fitGroupCamera(source, group.id, viewport)!;
+        const { poses } = buildSpacePoses({ ...source, z: camera.z });
+        for (const id of group.terminalIds) {
+          const pose = poses[id];
+          expect((pose.x - camera.x) * camera.z).toBeGreaterThanOrEqual(0);
+          expect((pose.y - camera.y) * camera.z).toBeGreaterThanOrEqual(74);
+          expect((pose.x + pose.width - camera.x) * camera.z).toBeLessThanOrEqual(viewport.width);
+          expect((pose.y + pose.height - camera.y) * camera.z).toBeLessThanOrEqual(viewport.height);
+        }
+      }
+    }
   });
 });

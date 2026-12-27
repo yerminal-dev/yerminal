@@ -183,6 +183,7 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
     const drag = dragRef.current;
     if (!drag || drag.sessionId !== sessionId || drag.pointerId !== event.pointerId) return;
     if (!drag.moved && Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) >= DRAG_THRESHOLD_PX) drag.moved = true;
+    if (!drag.moved) return;
     const box = getViewportBox();
     const cam = camera.getCamera();
     const world = screenToWorld(cam, { x: event.clientX - box.left, y: event.clientY - box.top });

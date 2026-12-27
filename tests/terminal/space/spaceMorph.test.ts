@@ -185,7 +185,8 @@ describe("space morph", () => {
             height: tile.rect.height * plain.z,
           };
           expect(screen.x).toBeGreaterThanOrEqual(-1e-6);
-          expect(screen.y).toBeGreaterThanOrEqual(-1e-6);
+          // Toolbar (40 px) plus the group name stay clear above the top card.
+          expect(screen.y).toBeGreaterThanOrEqual(68);
           expect(screen.x + screen.width).toBeLessThanOrEqual(viewport.width + 1e-6);
           expect(screen.y + screen.height).toBeLessThanOrEqual(viewport.height + 1e-6);
         }
@@ -202,6 +203,7 @@ describe("space morph", () => {
             width: tile.rect.width * avoiding.z,
             height: tile.rect.height * avoiding.z,
           };
+          expect(screen.y).toBeGreaterThanOrEqual(68);
           expect(overlaps(screen, minimapBox)).toBe(false);
         }
       }

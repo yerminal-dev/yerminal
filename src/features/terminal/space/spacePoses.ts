@@ -1,5 +1,5 @@
 import { boundsOfRects, fitRectInViewport } from "./spaceCamera";
-import { DEFAULT_WINDOW_SIZE, MORPH_SPREAD_X, MORPH_SPREAD_Y, easedProgress, fitSpaceCamera, morphProgress, spacePose } from "./spaceMorph";
+import { DEFAULT_WINDOW_SIZE, MORPH_SPREAD_X, MORPH_SPREAD_Y, SPACE_FIT_MAX_ZOOM, easedProgress, fitSpaceCamera, morphProgress, spacePose } from "./spaceMorph";
 import type { SpacePose, SpaceQuat, SpaceTileInput, SpaceTileLayout } from "./spaceModel";
 import { orbitFitCamera, orbitPoses, type SpaceOrbitLabel, type SpaceOrbitPhase, type SpaceOrbitPlan, type SpaceOrbitRing } from "./spaceOrbit";
 import { computeSpaceTiles } from "./spaceTiles";
@@ -134,17 +134,10 @@ export function fitGroupCamera(
   groupId: string,
   viewport: SpaceSize,
 ): SpaceCamera | null {
-  if (source.layout !== "orbit" && source.tiles) {
-    const members = Object.values(source.tiles.tiles).filter((tile) => normalizeGroupId(tile.groupId) === groupId);
-    if (members.length === 0) return null;
-    const bounds = boundsOfRects(members.map((tile) => {
-      const offset = source.tileOffsets?.[tile.id];
-      const x = tile.rect.x + (offset?.x ?? 0);
-      const y = tile.rect.y + (offset?.y ?? 0);
-      return { x, y, width: tile.rect.width, height: tile.rect.height };
-    }));
-    const padding = Math.min(90, Math.max(36, Math.min(viewport.width, viewport.height) * 0.05));
-    return fitRectInViewport(bounds, viewport, padding, Math.max(0.354, 1));
-  }
-  return null;
+  // Below the morph start every layout is unspread, so the camera and the cards agree.
+  const { poses, groupOf } = buildSpacePoses({ ...source, z: SPACE_FIT_MAX_ZOOM });
+  const members = Object.keys(poses).filter((id) => groupOf[id] === groupId).map((id) => poses[id]);
+  if (members.length === 0) return null;
+  const padding = Math.min(76, Math.min(viewport.width, viewport.height) * 0.2);
+  return fitRectInViewport(boundsOfRects(members), viewport, padding, SPACE_FIT_MAX_ZOOM);
 }

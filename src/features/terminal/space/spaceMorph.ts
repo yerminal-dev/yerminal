@@ -179,7 +179,8 @@ export function fitSpaceCamera(
   const height = Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : 1;
   const bounds = fitBounds(layout, tileOffsets);
   const padX = Math.min(44, Math.max(16, Math.round(width * 0.022)));
-  const headerReservePx = 26;
+  /** Toolbar (40 px) plus the group name above the top card. */
+  const headerReservePx = 64;
   const padTopTiles = Math.min(42, Math.max(14, Math.round(height * 0.024))) + headerReservePx;
   const padBottom = Math.min(36, Math.max(14, Math.round(height * 0.024)));
   const availW = Math.max(60, width - padX * 2);
