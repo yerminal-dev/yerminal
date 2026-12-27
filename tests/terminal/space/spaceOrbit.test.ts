@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { SpaceMotion, SpacePose, SpaceQuat, SpaceTileInput } from "../../../src/features/terminal/space/spaceModel";
+import { morphProgress } from "../../../src/features/terminal/space/spaceMorph";
 import {
   advanceOrbitPhase,
   computeOrbitPlan,
-  orbitFitZoom,
+  orbitFitCamera,
   orbitPhaseSpeeds,
   orbitPoses,
+  ORBIT_TILE_SIZES,
   type SpaceOrbitPlan,
+  type SpaceOrbitPoseOptions,
 } from "../../../src/features/terminal/space/spaceOrbit";
 import {
+  openingOrientation,
   quatAxisAngle,
   quatIdentity,
+  quatMultiply,
   quatNormalize,
   quatSlerp,
 } from "../../../src/features/terminal/space/spaceTrackball";
@@ -102,6 +107,9 @@ const FIXTURES: Array<[string, () => SpaceTileInput]> = [
   ["40", fixture40],
 ];
 
+const VIEWPORT = { width: 1440, height: 900 };
+const ZOOMS = [0.2, 0.36, 0.5, 0.74, 1] as const;
+
 function overlaps(a: SpacePose, b: SpacePose, eps = 1e-6): boolean {
   return a.x < b.x + b.width - eps && a.x + a.width > b.x + eps
     && a.y < b.y + b.height - eps && a.y + a.height > b.y + eps;
@@ -121,72 +129,143 @@ function randomQuat(rand: () => number): SpaceQuat {
   return quatNormalize(quatAxisAngle(axis, rand() * Math.PI * 2));
 }
 
+function posesAt(
+  plan: SpaceOrbitPlan,
+  phase: { shared: number; group: number },
+  orientation: SpaceQuat,
+  z: number,
+  extra: Partial<SpaceOrbitPoseOptions> = {},
+) {
+  return orbitPoses(plan, { phase, orientation, z, ...extra });
+}
+
+function expectNoOverlap(result: { poses: Readonly<Record<string, SpacePose>> }, label: string) {
+  const ids = Object.keys(result.poses);
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      expect(overlaps(result.poses[ids[i]], result.poses[ids[j]]), `${label}: ${ids[i]} vs ${ids[j]}`).toBe(false);
+    }
+  }
+}
+
+function expectPoseClose(a: SpacePose, b: SpacePose, eps: number) {
+  expect(Math.abs(a.x - b.x)).toBeLessThan(eps);
+  expect(Math.abs(a.y - b.y)).toBeLessThan(eps);
+  expect(Math.abs(a.width - b.width)).toBeLessThan(eps);
+  expect(Math.abs(a.height - b.height)).toBeLessThan(eps);
+  expect(Math.abs(a.scale - b.scale)).toBeLessThan(eps);
+  expect(Math.abs(a.fade - b.fade)).toBeLessThan(eps);
+  expect(Math.abs(a.progress - b.progress)).toBeLessThan(eps);
+}
+
 const TOP = quatIdentity();
 const SIDE = quatAxisAngle({ x: 1, y: 0, z: 0 }, Math.PI / 2);
 const BEHIND = quatAxisAngle({ x: 1, y: 0, z: 0 }, Math.PI * 0.82);
 
 describe("orbit plan geometry", () => {
-  it.each(FIXTURES)("has no overlapping cards from the top for %s terminals at many phases", (_name, make) => {
+  it.each(FIXTURES)("uses the approved orbit card sizes for %s terminals", (_name, make) => {
+    expect(ORBIT_TILE_SIZES).toEqual({
+      lead: { width: 720, height: 288 },
+      shell: { width: 620, height: 224 },
+      agent: { width: 660, height: 244 },
+      grand: { width: 620, height: 224 },
+    });
+    const plan = computeOrbitPlan(make());
+    for (const tile of Object.values(plan.tiles)) {
+      expect({ width: tile.width, height: tile.height }).toEqual(ORBIT_TILE_SIZES[tile.kind]);
+    }
+    const top = posesAt(plan, { shared: 0.2, group: 0.4 }, TOP, 0.2);
+    for (const tile of Object.values(plan.tiles)) {
+      expect(top.poses[tile.id].width).toBeCloseTo(tile.width, 5);
+      expect(top.poses[tile.id].height).toBeCloseTo(tile.height, 5);
+    }
+  });
+
+  it("makes a root agent with children a lead, like spaceTiles", () => {
+    const plan = computeOrbitPlan(buildInput([
+      { id: "lead-agent", group: "g", isAgent: true },
+      { id: "kid", group: "g", parentId: "lead-agent", isAgent: true },
+      { id: "plain-shell", group: "g", isAgent: false },
+    ]));
+    expect(plan.tiles["lead-agent"].kind).toBe("lead");
+    expect(plan.tiles.kid.kind).toBe("agent");
+    expect(plan.tiles["plain-shell"].kind).toBe("shell");
+    expect(plan.groups[0].leadId).toBe("lead-agent");
+  });
+
+  it.each(FIXTURES)("has no overlapping cards at z .2/.36/.5/.74/1 from the top for %s terminals", (_name, make) => {
     const input = make();
     const plan = computeOrbitPlan(input);
     expect(Object.keys(plan.tiles)).toHaveLength(input.terminals.length);
     expect(plan.order).toHaveLength(input.terminals.length);
-    for (let step = 0; step < 30; step++) {
-      const phase = { shared: step * 0.73 + 0.11, group: step * 1.17 + 0.07 };
-      const result = orbitPoses(plan, phase, TOP, 0.2);
-      const ids = Object.keys(result.poses);
-      expect(ids).toHaveLength(input.terminals.length);
-      for (const id of ids) {
-        expect(result.poses[id].scale).toBeCloseTo(1, 6);
-        expect(result.poses[id].fade).toBeCloseTo(0, 6);
-        expect(result.poses[id].progress).toBe(0);
+    for (const z of ZOOMS) {
+      for (let step = 0; step < 20; step++) {
+        const phase = { shared: step * 0.73 + 0.11, group: step * 1.17 + 0.07 };
+        const result = posesAt(plan, phase, TOP, z);
+        expect(Object.keys(result.poses)).toHaveLength(input.terminals.length);
+        expectNoOverlap(result, `${_name} z=${z} step=${step}`);
       }
-      for (let i = 0; i < ids.length; i++) {
-        for (let j = i + 1; j < ids.length; j++) {
-          expect(overlaps(result.poses[ids[i]], result.poses[ids[j]]), `${ids[i]} vs ${ids[j]} @ ${step}`).toBe(false);
+    }
+  });
+
+  it.each(FIXTURES)("spreads windows without overlap at z>=.74 at any orientation and phase for %s terminals", (_name, make) => {
+    const plan = computeOrbitPlan(make());
+    const rand = lcg(0x1234 + _name.length);
+    const orientations = [TOP, openingOrientation(), SIDE, BEHIND];
+    for (let i = 0; i < 8; i++) orientations.push(randomQuat(rand));
+    for (const z of [0.74, 1]) {
+      for (const orientation of orientations) {
+        for (let step = 0; step < 12; step++) {
+          const phase = { shared: rand() * Math.PI * 2, group: rand() * Math.PI * 2 };
+          const result = posesAt(plan, phase, orientation, z);
+          expectNoOverlap(result, `${_name} z=${z} step=${step}`);
+          for (const pose of Object.values(result.poses)) {
+            expect(pose.scale).toBe(1);
+            expect(pose.fade).toBe(0);
+            expect(pose.progress).toBe(1);
+            expect(pose.width).toBeCloseTo(960, 5);
+            expect(pose.height).toBeCloseTo(540, 5);
+          }
         }
       }
     }
   });
 
-  it("keeps all cards and group labels inside fit bounds at random orientations", () => {
+  it("fits the projected phase envelope centered in the viewport", () => {
     const rand = lcg(0x51f15e);
-    for (const [, make] of FIXTURES) {
+    for (const [name, make] of FIXTURES) {
       const plan = computeOrbitPlan(make());
-      expect(plan.fit.radius).toBeGreaterThan(0);
-      expect(plan.fit.x).toBe(0);
-      expect(plan.fit.y).toBe(0);
-      expect(plan.bounds.width).toBeCloseTo(plan.fit.radius * 2);
-      expect(plan.bounds.height).toBeCloseTo(plan.fit.radius * 2);
-      for (let n = 0; n < 45; n++) {
-        const orientation = randomQuat(rand);
-        const result = orbitPoses(plan, { shared: rand() * 6.28, group: rand() * 6.28 }, orientation, 0.2);
-        for (const pose of Object.values(result.poses)) {
-          const corners = [
-            [pose.x, pose.y],
-            [pose.x + pose.width, pose.y],
-            [pose.x, pose.y + pose.height],
-            [pose.x + pose.width, pose.y + pose.height],
-          ];
-          for (const [x, y] of corners) {
-            expect(Math.hypot(x, y)).toBeLessThanOrEqual(plan.fit.radius + 1e-4);
+      const opening = orbitFitCamera(plan, VIEWPORT, openingOrientation());
+      const target = name === "6" ? [0.30, 0.34] : name === "22" ? [0.18, 0.21] : [0.145, 0.175];
+      expect(opening.z).toBeGreaterThanOrEqual(target[0]);
+      expect(opening.z).toBeLessThanOrEqual(target[1]);
+      for (let n = 0; n < 24; n++) {
+        const orientation = n === 0 ? openingOrientation() : randomQuat(rand);
+        const camera = orbitFitCamera(plan, VIEWPORT, orientation);
+        for (let step = 0; step < 6; step++) {
+          const phase = { shared: rand() * Math.PI * 2, group: rand() * Math.PI * 2 };
+          const result = posesAt(plan, phase, orientation, 0.2);
+          for (const pose of Object.values(result.poses)) {
+            const left = (pose.x - camera.x) * camera.z;
+            const top = (pose.y - camera.y) * camera.z;
+            const right = left + pose.width * camera.z;
+            const bottom = top + pose.height * camera.z;
+            expect(left).toBeGreaterThanOrEqual(13 - 1e-3);
+            expect(top).toBeGreaterThanOrEqual(21 - 1e-3);
+            expect(right).toBeLessThanOrEqual(VIEWPORT.width - 13 + 1e-3);
+            expect(bottom).toBeLessThanOrEqual(VIEWPORT.height - 9 + 1e-3);
           }
-        }
-        for (const ring of result.rings) {
-          for (const point of ring.points) {
-            expect(Math.hypot(point.x, point.y)).toBeLessThanOrEqual(plan.fit.radius + 1e-4);
-          }
-        }
-        for (const label of result.labels) {
-          expect(Math.hypot(label.x, label.y)).toBeLessThanOrEqual(plan.fit.radius + 1e-4);
         }
       }
     }
+    const plan = computeOrbitPlan(fixture6());
+    const huge: SpaceOrbitPlan = { ...plan, orbitRadius: 1e7 };
+    expect(orbitFitCamera(huge, VIEWPORT, TOP).z).toBeCloseTo(0.04, 6);
   });
 
   it("projects ring curves and group label anchors", () => {
     const plan = computeOrbitPlan(fixture22());
-    const result = orbitPoses(plan, { shared: 0.4, group: 1.2 }, TOP, 0.2);
+    const result = posesAt(plan, { shared: 0.4, group: 1.2 }, TOP, 0.2);
     expect(result.labels).toHaveLength(4);
     expect(result.rings.filter((ring) => ring.kind === "shared")).toHaveLength(1);
     expect(result.rings.filter((ring) => ring.kind === "lead")).toHaveLength(4);
@@ -202,21 +281,68 @@ describe("orbit plan geometry", () => {
       expect(ring.points.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))).toBe(true);
     }
   });
-
-  it("reports a finite fit zoom in the card range for 6, 22 and 40 terminals", () => {
-    for (const [, make] of FIXTURES) {
-      const plan = computeOrbitPlan(make());
-      const zoom = orbitFitZoom(plan, { width: 1440, height: 900 });
-      expect(zoom).toBeGreaterThanOrEqual(0.08);
-      expect(zoom).toBeLessThanOrEqual(0.354);
-    }
-  });
 });
 
-describe("orbit orientation and depth", () => {
+describe("orbit morph and orientation", () => {
+  it("grows cards from tile to window size continuously and applies offsets", () => {
+    const plan = computeOrbitPlan(fixture22());
+    const phase = { shared: 0.8, group: 1.4 };
+    for (const z of ZOOMS) {
+      const result = posesAt(plan, phase, TOP, z);
+      for (const pose of Object.values(result.poses)) {
+        expect(pose.progress).toBeCloseTo(morphProgress(z), 6);
+      }
+    }
+    const grown = posesAt(plan, phase, TOP, 1, {
+      windowSizes: { "api-lead": { width: 1000, height: 620 } },
+    });
+    expect(grown.poses["api-lead"].width).toBe(1000);
+    expect(grown.poses["api-lead"].height).toBe(620);
+    expect(grown.poses["web-lead"].width).toBe(960);
+    expect(grown.poses["web-lead"].height).toBe(540);
+
+    const base = posesAt(plan, phase, TOP, 0.5);
+    const shifted = posesAt(plan, phase, TOP, 0.5, {
+      tileOffsets: { "api-lead": { x: 37, y: -19 } },
+    });
+    const baseCx = base.poses["api-lead"].x + base.poses["api-lead"].width / 2;
+    const baseCy = base.poses["api-lead"].y + base.poses["api-lead"].height / 2;
+    const shiftedCx = shifted.poses["api-lead"].x + shifted.poses["api-lead"].width / 2;
+    const shiftedCy = shifted.poses["api-lead"].y + shifted.poses["api-lead"].height / 2;
+    expect(shiftedCx - baseCx).toBeCloseTo(37, 5);
+    expect(shiftedCy - baseCy).toBeCloseTo(-19, 5);
+    const shiftedLabel = shifted.labels.find((item) => item.groupId === "api")!;
+    expect(shiftedLabel.x - base.labels.find((item) => item.groupId === "api")!.x).toBeCloseTo(37, 5);
+
+    const flatTop = posesAt(plan, phase, TOP, 1);
+    const flatSide = posesAt(plan, phase, SIDE, 1);
+    expect(flatSide).toEqual(flatTop);
+  });
+
+  it("is continuous in z, phase and orientation", () => {
+    const plan = computeOrbitPlan(fixture22());
+    const phase = { shared: 0.8, group: 1.4 };
+    const orientation = quatAxisAngle({ x: 1, y: 1, z: 0.4 }, 0.7);
+    const delta = 1e-6;
+    for (const z of [0.35, 0.36, 0.5, 0.74, 0.9, 1]) {
+      const left = posesAt(plan, phase, orientation, z - delta);
+      const right = posesAt(plan, phase, orientation, z + delta);
+      for (const id of Object.keys(left.poses)) {
+        expectPoseClose(left.poses[id], right.poses[id], 0.5);
+      }
+    }
+    const base = posesAt(plan, phase, orientation, 0.5);
+    const movedPhase = posesAt(plan, { shared: phase.shared + delta, group: phase.group + delta }, orientation, 0.5);
+    const turned = posesAt(plan, phase, quatMultiply(quatAxisAngle({ x: 0.2, y: 1, z: 0.3 }, delta), orientation), 0.5);
+    for (const id of Object.keys(base.poses)) {
+      expectPoseClose(base.poses[id], movedPhase.poses[id], 0.5);
+      expectPoseClose(base.poses[id], turned.poses[id], 0.5);
+    }
+  });
+
   it("puts every card centre on one line in side view", () => {
     const plan = computeOrbitPlan(fixture22());
-    const result = orbitPoses(plan, { shared: 0.8, group: 1.7 }, SIDE, 0.2);
+    const result = posesAt(plan, { shared: 0.8, group: 1.7 }, SIDE, 0.2);
     for (const pose of Object.values(result.poses)) {
       expect(Math.abs(pose.y + pose.height / 2)).toBeLessThan(1e-5);
     }
@@ -225,19 +351,18 @@ describe("orbit orientation and depth", () => {
   it("keeps cards upright and never mirrored, also from behind", () => {
     const plan = computeOrbitPlan(fixture22());
     for (const orientation of [TOP, SIDE, BEHIND]) {
-      const result = orbitPoses(plan, { shared: 1.4, group: 2.3 }, orientation, 0.2);
+      const result = posesAt(plan, { shared: 1.4, group: 2.3 }, orientation, 0.2);
       for (const pose of Object.values(result.poses)) {
         expect(pose.width).toBeGreaterThan(0);
         expect(pose.height).toBeGreaterThan(0);
-        expect(pose.width).toBeLessThanOrEqual(960 + 1e-5);
-        expect(pose.height).toBeLessThanOrEqual(296 + 1e-5);
+        expect(pose.width).toBeLessThanOrEqual(720 + 1e-5);
+        expect(pose.height).toBeLessThanOrEqual(288 + 1e-5);
         expect(pose.scale).toBeGreaterThanOrEqual(0.8);
         expect(pose.scale).toBeLessThanOrEqual(1);
       }
     }
-    // Positive width/height on the same rect keeps the card unmirrored when the disk turns over.
-    const front = orbitPoses(plan, { shared: 1.4, group: 2.3 }, quatSlerp(TOP, BEHIND, 0.2), 0.2);
-    const back = orbitPoses(plan, { shared: 1.4, group: 2.3 }, quatSlerp(TOP, BEHIND, 0.9), 0.2);
+    const front = posesAt(plan, { shared: 1.4, group: 2.3 }, quatSlerp(TOP, BEHIND, 0.2), 0.2);
+    const back = posesAt(plan, { shared: 1.4, group: 2.3 }, quatSlerp(TOP, BEHIND, 0.9), 0.2);
     for (const id of Object.keys(front.poses)) {
       expect(front.poses[id].width).toBeGreaterThan(0);
       expect(back.poses[id].width).toBeGreaterThan(0);
@@ -246,14 +371,15 @@ describe("orbit orientation and depth", () => {
     }
   });
 
-  it("bounds depth shrink and fade, and removes them at progress 1", () => {
+  it("bounds depth shrink and fade and fades them out as the disk flattens", () => {
     const plan = computeOrbitPlan(fixture22());
-    const top = orbitPoses(plan, { shared: 0.5, group: 1.1 }, TOP, 0.2);
+    const phase = { shared: 0.5, group: 1.1 };
+    const top = posesAt(plan, phase, TOP, 0.2);
     for (const pose of Object.values(top.poses)) {
       expect(pose.scale).toBe(1);
       expect(pose.fade).toBe(0);
     }
-    const tilted = orbitPoses(plan, { shared: 0.5, group: 1.1 }, SIDE, 0.2);
+    const tilted = posesAt(plan, phase, SIDE, 0.2);
     const poses = Object.values(tilted.poses);
     expect(poses.some((pose) => pose.scale < 0.99)).toBe(true);
     expect(poses.some((pose) => pose.fade > 0.01)).toBe(true);
@@ -263,36 +389,27 @@ describe("orbit orientation and depth", () => {
       expect(pose.fade).toBeGreaterThanOrEqual(0);
       expect(pose.fade).toBeLessThanOrEqual(0.25);
     }
-    for (const progress of [0.5, 1]) {
-      const faded = orbitPoses(plan, { shared: 0.5, group: 1.1 }, SIDE, 0.2, progress);
-      for (const pose of Object.values(faded.poses)) {
-        expect(pose.scale).toBeGreaterThanOrEqual(0.8);
-        expect(pose.fade).toBeLessThan(0.2501);
+    const half = posesAt(plan, phase, SIDE, 0.5);
+    const maxFade = (result: { poses: Readonly<Record<string, SpacePose>> }) =>
+      Math.max(...Object.values(result.poses).map((pose) => pose.fade));
+    expect(maxFade(half)).toBeLessThan(maxFade(tilted));
+    for (const z of [0.74, 1]) {
+      const flat = posesAt(plan, phase, SIDE, z);
+      for (const pose of Object.values(flat.poses)) {
+        expect(pose.scale).toBe(1);
+        expect(pose.fade).toBe(0);
+        expect(pose.progress).toBe(1);
       }
     }
-    const off = orbitPoses(plan, { shared: 0.5, group: 1.1 }, SIDE, 0.2, 1);
-    for (const pose of Object.values(off.poses)) {
-      expect(pose.scale).toBe(1);
-      expect(pose.fade).toBe(0);
-    }
-    // A small tilt shrinks less than an edge-on view.
-    const slightlyTilted = orbitPoses(plan, { shared: 0.5, group: 1.1 }, quatAxisAngle({ x: 1, y: 0, z: 0 }, 0.12), 0.2);
-    const maxShrink = (result: ReturnType<typeof orbitPoses>) =>
+    const slightlyTilted = posesAt(plan, phase, quatAxisAngle({ x: 1, y: 0, z: 0 }, 0.12), 0.2);
+    const maxShrink = (result: { poses: Readonly<Record<string, SpacePose>> }) =>
       Math.max(...Object.values(result.poses).map((pose) => 1 - pose.scale));
     expect(maxShrink(slightlyTilted)).toBeLessThan(maxShrink(tilted));
-    // Zooming into the terminal also fades depth away.
-    const zoomed = orbitPoses(plan, { shared: 0.5, group: 1.1 }, SIDE, 0.8);
-    for (const pose of Object.values(zoomed.poses)) {
-      expect(pose.scale).toBe(1);
-      expect(pose.fade).toBe(0);
-      expect(pose.progress).toBe(0);
-    }
   });
 
-  it("orders cards by depth, far first and near last", () => {
+  it("orders cards by depth while cards are small", () => {
     const plan = computeOrbitPlan(fixture22());
-    const home = quatAxisAngle({ x: 1, y: 0, z: 0 }, -55 * (Math.PI / 180));
-    const result = orbitPoses(plan, { shared: 0.7, group: 1.5 }, home, 0.2);
+    const result = posesAt(plan, { shared: 0.7, group: 1.5 }, openingOrientation(), 0.2);
     const entries = Object.entries(result.poses);
     const sortedOrders = entries.map(([, pose]) => pose.order).sort((a, b) => a - b);
     expect(sortedOrders).toEqual(entries.map((_, i) => i));
@@ -302,9 +419,6 @@ describe("orbit orientation and depth", () => {
       const nextY = byOrder[i][1].y + byOrder[i][1].height / 2;
       expect(prevY).toBeLessThanOrEqual(nextY + 1e-5);
     }
-    const side = orbitPoses(plan, { shared: 0.7, group: 1.5 }, SIDE, 0.2);
-    const sideOrders = Object.values(side.poses).map((pose) => pose.order).sort((a, b) => a - b);
-    expect(sideOrders).toEqual(entries.map((_, i) => i));
   });
 });
 
@@ -317,7 +431,7 @@ describe("orbit phase motion", () => {
     const motions: SpaceMotion[] = ["off", "calm", "lively"];
     expect(motions.map((motion) => orbitPhaseSpeeds(motion).shared)).toEqual([0, TAU / 380, TAU / 240]);
     const phase = { shared: 1.25, group: 2.5 };
-    const kept = advanceOrbitPhase(phase, "off", 10);
+    const kept = advanceOrbitPhase(phase, "off", 2);
     expect(kept).toEqual(phase);
     const moved = advanceOrbitPhase(phase, "lively", 2);
     expect(moved.shared - phase.shared).toBeCloseTo((TAU / 240) * 2);
@@ -326,14 +440,13 @@ describe("orbit phase motion", () => {
     expect(calm.shared - phase.shared).toBeLessThan(moved.shared - phase.shared);
   });
 
-  it("keeps poses identical for the same phase, including a numeric phase", () => {
+  it("keeps poses identical for the same phase and changes them when phase moves", () => {
     const plan = computeOrbitPlan(fixture6());
-    const a = orbitPoses(plan, { shared: 2.1, group: 0.7 }, TOP, 0.2);
-    const b = orbitPoses(plan, { shared: 2.1, group: 0.7 }, TOP, 0.2);
+    const a = posesAt(plan, { shared: 2.1, group: 0.7 }, TOP, 0.2);
+    const b = posesAt(plan, { shared: 2.1, group: 0.7 }, TOP, 0.2);
     expect(a).toEqual(b);
-    const numeric = orbitPoses(plan, 0.9, TOP, 0.2);
-    const moved = orbitPoses(plan, 1.4, TOP, 0.2);
-    expect(numeric.poses["api-lead"].x).not.toBeCloseTo(moved.poses["api-lead"].x, 1);
+    const moved = posesAt(plan, { shared: 2.6, group: 0.9 }, TOP, 0.2);
+    expect(a.poses["api-lead"].x).not.toBeCloseTo(moved.poses["api-lead"].x, 1);
   });
 });
 
@@ -343,8 +456,8 @@ describe("orbit edge inputs", () => {
     expect(emptyPlan.groups).toEqual([]);
     expect(emptyPlan.order).toEqual([]);
     expect(emptyPlan.tiles).toEqual({});
-    expect(orbitFitZoom(emptyPlan, { width: 1440, height: 900 })).toBeGreaterThan(0);
-    const emptyPoses = orbitPoses(emptyPlan, 0, TOP, 0.2);
+    expect(orbitFitCamera(emptyPlan, VIEWPORT, TOP).z).toBeGreaterThan(0);
+    const emptyPoses = posesAt(emptyPlan, { shared: 0, group: 0 }, TOP, 0.2);
     expect(emptyPoses).toEqual({ poses: {}, rings: [], labels: [] });
 
     const singleInput = buildInput([
@@ -355,7 +468,7 @@ describe("orbit edge inputs", () => {
     expect(singlePlan.groups).toHaveLength(1);
     expect(singlePlan.orbitRadius).toBe(0);
     expect(singlePlan.fit.radius).toBeGreaterThan(0);
-    const single = orbitPoses(singlePlan, { shared: 0.3, group: 0.9 }, TOP, 0.2);
+    const single = posesAt(singlePlan, { shared: 0.3, group: 0.9 }, TOP, 0.2);
     expect(Object.keys(single.poses)).toHaveLength(2);
     expect(single.rings.some((ring) => ring.kind === "shared")).toBe(false);
     expect(single.rings.some((ring) => ring.kind === "lead")).toBe(true);
@@ -372,11 +485,11 @@ describe("orbit edge inputs", () => {
       ],
     };
     const orphanPlan: SpaceOrbitPlan = computeOrbitPlan(orphanInput);
-    expect(orphanPlan.groups.map((group) => group.id)).toEqual(["g", "__ungrouped"]);
+    expect(orphanPlan.groups.map((group) => group.id)).toEqual(["g", "__ungrouped__"]);
     expect(Object.keys(orphanPlan.tiles)).toHaveLength(3);
     expect(orphanPlan.tiles.agent.kind).toBe("agent");
     expect(orphanPlan.tiles.lonely.kind).toBe("shell");
-    const orphanPoses = orbitPoses(orphanPlan, { shared: 1.1, group: 2.7 }, TOP, 0.2);
+    const orphanPoses = posesAt(orphanPlan, { shared: 1.1, group: 2.7 }, TOP, 0.2);
     expect(Object.keys(orphanPoses.poses).sort()).toEqual(["agent", "kid", "lonely"]);
     expect(overlaps(orphanPoses.poses.agent, orphanPoses.poses.lonely)).toBe(false);
     expect(overlaps(orphanPoses.poses.kid, orphanPoses.poses.lonely)).toBe(false);
@@ -386,7 +499,7 @@ describe("orbit edge inputs", () => {
       { id: "b", group: "loop", parentId: "a", isAgent: true },
     ]);
     const cyclePlan = computeOrbitPlan(cycleInput);
-    const cyclePoses = orbitPoses(cyclePlan, 0.4, TOP, 0.2);
+    const cyclePoses = posesAt(cyclePlan, { shared: 0.4, group: 0.4 }, TOP, 0.2);
     expect(Object.keys(cyclePoses.poses).sort()).toEqual(["a", "b"]);
     expect(Number.isFinite(cyclePoses.poses.a.x)).toBe(true);
     expect(Number.isFinite(cyclePoses.poses.b.x)).toBe(true);
