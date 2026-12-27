@@ -1,6 +1,6 @@
-import type { SpaceMotion, SpacePose, SpaceQuat, SpaceTileInput, SpaceTileKind, SpaceTileTerminal } from "./spaceModel";
+import type { SpaceMotion, SpacePose, SpaceTileInput, SpaceTileKind, SpaceTileTerminal } from "./spaceModel";
 import type { SpacePoint, SpaceRect } from "./spaceTypes";
-import { quatNormalize, quatRotatePoint } from "./spaceTrackball";
+import { DEFAULT_WINDOW_SIZE, MORPH_SPREAD_X, MORPH_SPREAD_Y } from "./spaceMorph";
 
 export type SpaceOrbitTile = {
   id: string; groupId: string; parentId?: string; depth: number; kind: SpaceTileKind;
@@ -21,7 +21,6 @@ export type SpaceOrbitPlan = {
 };
 export type SpaceOrbitPhase = { shared: number; group: number };
 export type SpaceOrbitSpeeds = { shared: number; group: number };
-export type SpaceOrbitPhaseInput = number | Partial<SpaceOrbitPhase>;
 export type SpaceOrbitRing = { id: string; kind: "shared" | "lead"; groupId?: string; points: readonly SpacePoint[] };
 export type SpaceOrbitLabel = { groupId: string; x: number; y: number; count: number };
 export type SpaceOrbitPoseResult = {
@@ -31,21 +30,17 @@ export type SpaceOrbitPoseResult = {
 };
 
 export const ORBIT_TILE_SIZES: Readonly<Record<SpaceTileKind, { width: number; height: number }>> = {
-  lead: { width: 960, height: 296 }, shell: { width: 726, height: 194 },
-  agent: { width: 748, height: 214 }, grand: { width: 690, height: 178 },
+  lead: { width: 720, height: 288 }, shell: { width: 620, height: 224 },
+  agent: { width: 660, height: 244 }, grand: { width: 620, height: 224 },
 };
 export const ORBIT_TURN_SECONDS = {
   shared: { calm: 380, lively: 240 }, group: { calm: 170, lively: 105 },
 } as const;
-export const ORBIT_MAX_SHRINK = 0.2;
-export const ORBIT_MAX_FADE = 0.25;
-export const ORBIT_FIT_MAX_ZOOM = 0.354;
-export const ORBIT_FIT_MIN_ZOOM = 0.08;
-export const ORBIT_FIT_PADDING = { side: 14, top: 22, bottom: 10 } as const;
-export const ORBIT_Z0 = 0.36;
-export const ORBIT_Z1 = 0.74;
-const TAU = Math.PI * 2, CARD_GAP = 6, GROUP_GAP = 20, GROUP_ANGLE_STEP = 0.37;
-const SHARED_SEGMENTS = 128, RING_SEGMENTS = 96;
+const TAU = Math.PI * 2, CARD_GAP = 6, GROUP_GAP = 48, GROUP_ANGLE_STEP = 0.37;
+const FLAT_MIN_CENTER_DIST = Math.hypot(
+  DEFAULT_WINDOW_SIZE.width / MORPH_SPREAD_X,
+  DEFAULT_WINDOW_SIZE.height / MORPH_SPREAD_Y,
+) + 1;
 
 function clamp(value: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, value));
@@ -55,7 +50,8 @@ function mod(value: number, period: number): number {
 }
 
 function pairNeed(a: SpaceOrbitTile, b: SpaceOrbitTile): number {
-  return Math.hypot((a.width + b.width) / 2, (a.height + b.height) / 2) + CARD_GAP;
+  const tileNeed = Math.hypot((a.width + b.width) / 2, (a.height + b.height) / 2) + CARD_GAP;
+  return Math.max(tileNeed, FLAT_MIN_CENTER_DIST);
 }
 
 function computeDepths(byId: Map<string, SpaceTileTerminal>): Map<string, number> {
@@ -64,26 +60,21 @@ function computeDepths(byId: Map<string, SpaceTileTerminal>): Map<string, number
     const seen = new Set<string>([id]);
     let current = byId.get(id);
     let depth = 0;
-    let guard = 0;
-    while (current?.parentId && guard++ < 32) {
-      const parentId = current.parentId;
-      if (seen.has(parentId)) break;
-      seen.add(parentId);
-      depth++;
-      const parent = byId.get(parentId);
-      if (!parent) break;
-      current = parent;
+    while (current?.parentId && byId.has(current.parentId) && !seen.has(current.parentId)) {
+      seen.add(current.parentId);
+      current = byId.get(current.parentId);
+      depth += 1;
     }
     depths.set(id, depth);
   }
   return depths;
 }
 
-function kindFor(term: SpaceTileTerminal, depth: number, hasChildren: boolean): SpaceTileKind {
-  const hasParent = Boolean(term.parentId && term.parentId !== term.id);
-  if (!hasParent && !term.isAgent && hasChildren) return "lead";
-  if (hasParent || term.isAgent) return depth >= 2 ? "grand" : "agent";
-  return "shell";
+function kindFor(term: SpaceTileTerminal, depth: number, hasParentInGroup: boolean, hasChildren: boolean): SpaceTileKind {
+  const topLevel = !hasParentInGroup;
+  if (hasChildren && topLevel) return "lead";
+  if (topLevel && !term.isAgent) return "shell";
+  return depth >= 2 ? "grand" : "agent";
 }
 
 function orderInner(inner: SpaceTileTerminal[], outer: SpaceTileTerminal[]): SpaceTileTerminal[] {
@@ -118,7 +109,7 @@ type BuiltGroup = {
 
 function buildGroupShape(
   id: string, groupIndex: number, terms: SpaceTileTerminal[],
-  byId: Map<string, SpaceTileTerminal>, depths: Map<string, number>, parentIds: Set<string>,
+  byId: Map<string, SpaceTileTerminal>, depths: Map<string, number>,
 ): BuiltGroup {
   const idSet = new Set(terms.map((tile) => tile.id));
   const childrenInGroup = new Map<string, number>();
@@ -133,7 +124,8 @@ function buildGroupShape(
   const tiles = new Map<string, SpaceOrbitTile>();
   for (const term of terms) {
     const depth = depths.get(term.id) ?? 0;
-    const kind = kindFor(term, depth, parentIds.has(term.id));
+    const parentInGroup = Boolean(term.parentId && term.parentId !== term.id && idSet.has(term.parentId));
+    const kind = kindFor(term, depth, parentInGroup, childrenInGroup.has(term.id));
     const size = ORBIT_TILE_SIZES[kind];
     tiles.set(term.id, {
       id: term.id, groupId: id, parentId: term.parentId, depth, kind,
@@ -263,10 +255,6 @@ export function computeOrbitPlan(input: SpaceTileInput): SpaceOrbitPlan {
   const byId = new Map<string, SpaceTileTerminal>();
   for (const terminal of input.terminals) if (!byId.has(terminal.id)) byId.set(terminal.id, terminal);
   const depths = computeDepths(byId);
-  const parentIds = new Set<string>();
-  for (const terminal of byId.values()) {
-    if (terminal.parentId && terminal.parentId !== terminal.id) parentIds.add(terminal.parentId);
-  }
   const assigned = new Set<string>();
   const groups: Array<{ id: string; terms: SpaceTileTerminal[] }> = [];
   const usedGroupIds = new Set<string>();
@@ -283,15 +271,15 @@ export function computeOrbitPlan(input: SpaceTileInput): SpaceOrbitPlan {
   }
   const ungrouped = input.terminals.filter((term) => byId.get(term.id) === term && !assigned.has(term.id));
   if (ungrouped.length > 0) {
-    let orphanId = "__ungrouped";
-    let suffix = 1;
-    while (usedGroupIds.has(orphanId)) orphanId = `__ungrouped-${suffix++}`;
+    let orphanId = "__ungrouped__";
+    let suffix = 2;
+    while (usedGroupIds.has(orphanId)) orphanId = `__ungrouped__-${suffix++}`;
     for (const term of ungrouped) assigned.add(term.id);
     groups.push({ id: orphanId, terms: ungrouped });
   }
 
   const built = groups.map((entry, index) =>
-    buildGroupShape(entry.id, index, entry.terms, byId, depths, parentIds),
+    buildGroupShape(entry.id, index, entry.terms, byId, depths),
   );
   const tiles: Record<string, SpaceOrbitTile> = {};
   const order: string[] = [];
@@ -344,106 +332,8 @@ export function advanceOrbitPhase(phase: SpaceOrbitPhase, motion: SpaceMotion, d
   return { shared: phase.shared + speeds.shared * dt, group: phase.group + speeds.group * dt };
 }
 
-function progressForZoom(z: number): number {
-  if (!Number.isFinite(z) || z <= ORBIT_Z0) return 0;
-  if (z >= ORBIT_Z1) return 1;
-  return clamp(Math.log(z / ORBIT_Z0) / Math.log(ORBIT_Z1 / ORBIT_Z0), 0, 1);
-}
-
-function projectPlane(q: SpaceQuat, x: number, yDown: number): { x: number; y: number; depth: number } {
-  const rotated = quatRotatePoint(q, { x, y: -yDown, z: 0 });
-  return { x: rotated.x, y: -rotated.y, depth: rotated.z };
-}
-
-export function orbitPoses(
-  plan: SpaceOrbitPlan, phase: SpaceOrbitPhaseInput, orientation: SpaceQuat,
-  z: number, progress?: number,
-): SpaceOrbitPoseResult {
-  const q = quatNormalize(orientation);
-  const resolved: SpaceOrbitPhase = typeof phase === "number"
-    ? { shared: phase, group: phase * (ORBIT_TURN_SECONDS.shared.lively / ORBIT_TURN_SECONDS.group.lively) }
-    : { shared: phase.shared ?? 0, group: phase.group ?? 0 };
-  const depthProgress = progress === undefined ? progressForZoom(z) : clamp(progress, 0, 1);
-  const depthBlend = 1 - depthProgress;
-  const normal = quatRotatePoint(q, { x: 0, y: 0, z: 1 });
-  const tilt = 1 - clamp(Math.abs(normal.z), 0, 1);
-  const depthDenominator = Math.max(1e-6, plan.fit.radius);
-  const poses: Record<string, SpacePose> = {};
-  const entries: Array<{ id: string; index: number; depth: number; pose: SpacePose }> = [];
-  let index = 0;
-  const groupCentres = new Map<string, { x: number; y: number }>();
-
-  for (const group of plan.groups) {
-    const psi = group.offset + resolved.shared;
-    const cx = plan.orbitRadius * Math.cos(psi);
-    const cy = plan.orbitRadius * Math.sin(psi);
-    groupCentres.set(group.id, { x: cx, y: cy });
-    const wheel = group.theta + resolved.group;
-    for (const id of group.tileIds) {
-      const tile = plan.tiles[id];
-      if (!tile) continue;
-      const angle = tile.angle + wheel;
-      const px = cx + Math.cos(angle) * tile.radius;
-      const py = cy + Math.sin(angle) * tile.radius;
-      const point = projectPlane(q, px, py);
-      const depthNorm = clamp(point.depth / depthDenominator, -1, 1);
-      const back = clamp((1 - depthNorm) * 0.5, 0, 1) * tilt;
-      const scale = 1 - ORBIT_MAX_SHRINK * back * depthBlend;
-      const fade = ORBIT_MAX_FADE * back * depthBlend;
-      const width = tile.width * scale;
-      const height = tile.height * scale;
-      const pose: SpacePose = {
-        x: point.x - width / 2, y: point.y - height / 2, width, height, scale, fade, order: 0, progress: 0,
-      };
-      entries.push({ id, index: index++, depth: point.depth, pose });
-    }
-  }
-
-  const ordered = entries.slice().sort((a, b) => a.depth - b.depth || a.index - b.index);
-  ordered.forEach((entry, rank) => { entry.pose.order = rank; });
-  for (const entry of entries) poses[entry.id] = entry.pose;
-
-  const labels: SpaceOrbitLabel[] = [];
-  for (const group of plan.groups) {
-    const lead = poses[group.leadId];
-    if (!lead) continue;
-    labels.push({ groupId: group.id, x: lead.x + lead.width / 2, y: lead.y, count: group.tileIds.length });
-  }
-
-  const rings: SpaceOrbitRing[] = [];
-  if (plan.groups.length > 1 && plan.orbitRadius > 1e-6) {
-    const points: SpacePoint[] = [];
-    for (let i = 0; i <= SHARED_SEGMENTS; i++) {
-      const angle = (TAU * i) / SHARED_SEGMENTS;
-      const point = projectPlane(q, plan.orbitRadius * Math.cos(angle), plan.orbitRadius * Math.sin(angle));
-      points.push({ x: point.x, y: point.y });
-    }
-    rings.push({ id: "shared", kind: "shared", points });
-  }
-  for (const group of plan.groups) {
-    if (group.innerRadius <= 1e-6) continue;
-    const centre = groupCentres.get(group.id);
-    if (!centre) continue;
-    const points: SpacePoint[] = [];
-    for (let i = 0; i <= RING_SEGMENTS; i++) {
-      const angle = (TAU * i) / RING_SEGMENTS;
-      const px = centre.x + group.innerRadius * Math.cos(angle);
-      const py = centre.y + group.innerRadius * Math.sin(angle);
-      const point = projectPlane(q, px, py);
-      points.push({ x: point.x, y: point.y });
-    }
-    rings.push({ id: `${group.id}:ring`, kind: "lead", groupId: group.id, points });
-  }
-
-  return { poses, rings, labels };
-}
-
-export function orbitFitZoom(plan: SpaceOrbitPlan, viewport: { width: number; height: number }): number {
-  const radius = plan.fit.radius;
-  if (!(radius > 1e-6)) return ORBIT_FIT_MAX_ZOOM;
-  const pad = ORBIT_FIT_PADDING;
-  const availWidth = Math.max(1, viewport.width - pad.side * 2);
-  const availHeight = Math.max(1, viewport.height - pad.top - pad.bottom);
-  const raw = Math.min(availWidth, availHeight) / (2 * radius);
-  return clamp(raw, ORBIT_FIT_MIN_ZOOM, ORBIT_FIT_MAX_ZOOM);
-}
+export {
+  orbitPoses, orbitFitCamera, ORBIT_MAX_SHRINK, ORBIT_MAX_FADE,
+  ORBIT_FIT_MAX_ZOOM, ORBIT_FIT_MIN_ZOOM, ORBIT_FIT_PADDING,
+  type SpaceOrbitPoseOptions,
+} from "./spaceOrbitPose";
