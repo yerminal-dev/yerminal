@@ -60,6 +60,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   const orientationRef = useRef<SpaceQuat>({ ...doc.orbit });
   const phaseRef = useRef<SpaceOrbitPhase>({ shared: 0, group: 0 });
   const glideRef = useRef<SpaceTrackballGlide | null>(null);
+  const ambientRef = useRef(false);
   const hoveredRef = useRef<string | null>(null);
 
   const viewportBox = useCallback(() => {
@@ -149,6 +150,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     onCameraCommit: applyCameraCommit,
     motion: effectiveMotion,
     resolveAnchor,
+    ambientRef,
     viewportVisible,
     pageVisible,
     onTickRef: detailTickRef,
@@ -232,7 +234,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   ].join("|");
   const { frame, refresh, liveIds } = useSpaceControllerFrame({
     spaceCamera, poseSource, snapshotRef, viewportStateRef, groups, effectiveMotionRef, interactionsRef,
-    orientationRef, phaseRef, glideRef, hoveredRef, commitOrientation: actions.commitOrientation,
+    orientationRef, phaseRef, glideRef, hoveredRef, ambientRef, commitOrientation: actions.commitOrientation,
     rectsRef, groupOfRef, revision,
   });
   refreshFrameRef.current = refresh;

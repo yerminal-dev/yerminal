@@ -174,8 +174,10 @@ export function useSpaceDocActions({
   }, [snapshotRef, effectiveMotionRef, spaceCamera, orientationRef, glideRef, commitOrientation, refreshFrameRef, viewportStateRef]);
 
   const setHoveredSession = useCallback((sessionId: string | null) => {
+    if (hoveredRef.current === sessionId) return;
     hoveredRef.current = sessionId;
-  }, [hoveredRef]);
+    spaceCamera.requestFrame();
+  }, [hoveredRef, spaceCamera]);
 
   return {
     commitOrientation,

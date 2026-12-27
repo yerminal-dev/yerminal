@@ -11,6 +11,7 @@ import { SpaceFrameOverlay } from "./space/SpaceFrameOverlay";
 import { agentStateFor } from "./space/spaceLinks";
 import { useTerminalSpace } from "./space/useTerminalSpace";
 import { useSpaceViewportHandlers } from "./space/useSpaceViewportHandlers";
+import { StableTerminalPane } from "./StableTerminalPane";
 import { TiledTerminalFrame, type SpacePaneDrag } from "./TiledTerminalFrame";
 import "./terminal-space-base.css";
 import "./terminal-space-card.css";
@@ -248,7 +249,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
           onExit={onExit}
         />
       </Suspense>;
-      if (!spaceActive) return <TiledTerminalFrame
+      return <StableTerminalPane key={terminal.id} pane={terminalPane}>{(slot) => !spaceActive ? <TiledTerminalFrame
         key={terminal.id}
         terminal={terminal}
         mode={space.mode}
@@ -276,8 +277,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
         onChangeRenameDraft={onChangeRenameDraft}
         onSaveRename={onSaveRename}
         onCancelRename={onCancelRename}
-      >{terminalPane}</TiledTerminalFrame>;
-      return <SpaceCardFrame
+      >{slot}</TiledTerminalFrame> : <SpaceCardFrame
         key={terminal.id}
         id={terminal.id}
         frame={space.frame}
@@ -308,7 +308,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
           onOpenMenu: (_id, event) => openPaneMenu(terminal, event),
           onHoverChange: (id, hovered) => space.setHoveredSession(hovered ? id : null),
         }}
-      >{terminalPane}</SpaceCardFrame>;
+      >{slot}</SpaceCardFrame>}</StableTerminalPane>;
     })}
     {spaceActive && <SpaceFrameOverlay
       frame={space.frame}

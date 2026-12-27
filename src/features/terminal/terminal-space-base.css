@@ -1,3 +1,4 @@
+.terminal-pane-slot { position: absolute; inset: 0; }
 /* Space Free mode: one zoomable world for every group of the active workspace. */
 .terminal-layout-scrollport.is-space { overflow: hidden; background: var(--theme-background, #120d07); }
 .terminal-layout-scrollport.is-space:focus-visible { outline: 1px solid color-mix(in srgb, var(--theme-accent, #ffc665) 55%, transparent); outline-offset: -2px; }

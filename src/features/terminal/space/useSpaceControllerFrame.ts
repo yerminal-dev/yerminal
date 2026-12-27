@@ -24,6 +24,7 @@ type Args = {
   phaseRef: MutableRefObject<SpaceOrbitPhase>;
   glideRef: MutableRefObject<SpaceTrackballGlide | null>;
   hoveredRef: MutableRefObject<string | null>;
+  ambientRef: MutableRefObject<boolean>;
   commitOrientation: (next: SpaceQuat) => void;
   rectsRef: MutableRefObject<Record<string, SpaceRect>>;
   groupOfRef: MutableRefObject<Record<string, string>>;
@@ -32,7 +33,7 @@ type Args = {
 
 export function useSpaceControllerFrame({
   spaceCamera, poseSource, snapshotRef, viewportStateRef, groups, effectiveMotionRef, interactionsRef,
-  orientationRef, phaseRef, glideRef, hoveredRef, commitOrientation, rectsRef, groupOfRef, revision,
+  orientationRef, phaseRef, glideRef, hoveredRef, ambientRef, commitOrientation, rectsRef, groupOfRef, revision,
 }: Args): { frame: SpaceFrameSource; refresh: () => void; liveIds: string[] } {
   const previousLiveRef = useRef<ReadonlySet<string>>(new Set());
   const liveKeyRef = useRef("");
@@ -66,6 +67,7 @@ export function useSpaceControllerFrame({
     const orbitFactor = 1 - easedProgress(morphProgress(cam.z));
     const orbitMoving = currentDoc.layout === "orbit" && effectiveMotionRef.current !== "off" && orbitFactor > 1e-6 && !paused;
     const glideMoving = currentDoc.layout === "orbit" && effectiveMotionRef.current !== "off" && Boolean(glideRef.current?.active);
+    ambientRef.current = orbitMoving || glideMoving;
     const interactionMoving = Boolean(currentInteractions.panning)
       || Boolean(currentInteractions.draggingSessionId)
       || Boolean(currentInteractions.resizingSessionId);

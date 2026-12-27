@@ -79,36 +79,44 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+type SetMode = (mode: "tiled" | "floating") => void;
+
+function renderLayout(onModeState: (mode: "tiled" | "floating", setMode: SetMode) => void = () => {}) {
+  const noop = () => {};
+  return render(<TerminalWorkspaceLayout
+    layout={null}
+    focusedTerminalId={null}
+    terminals={terminals}
+    visibleTerminalIds={["a", "b"]}
+    workspaceId="w-pane"
+    onDockToTiledLayout={noop}
+    onModeState={onModeState}
+    activeTerminalId="a"
+    onFocus={noop}
+    onExit={noop}
+    onClose={noop}
+    onMove={noop}
+    onResize={noop}
+    groups={[{ id: "g1", name: "Group 1", layout: null, activeTerminalId: "a", terminalIds: ["a", "b"] }]}
+    activeGroupId="g1"
+    editingTerminalId={null}
+    terminalNameDraft=""
+    nameInputRef={createRef<HTMLInputElement>()}
+    onBeginRename={noop}
+    onChangeRenameDraft={noop}
+    onSaveRename={noop}
+    onCancelRename={noop}
+    onMoveToGroup={noop}
+    onSplit={noop}
+    onToggleFocus={noop}
+  />);
+}
+
+const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+
 describe("space terminal pane stability", () => {
   it("keeps the same terminal DOM node and sends no resize while zooming and switching layouts", async () => {
-    const noop = () => {};
-    const { container } = render(<TerminalWorkspaceLayout
-      layout={null}
-      focusedTerminalId={null}
-      terminals={terminals}
-      visibleTerminalIds={["a", "b"]}
-      workspaceId="w-pane"
-      onDockToTiledLayout={noop}
-      onModeState={noop}
-      activeTerminalId="a"
-      onFocus={noop}
-      onExit={noop}
-      onClose={noop}
-      onMove={noop}
-      onResize={noop}
-      groups={[{ id: "g1", name: "Group 1", layout: null, activeTerminalId: "a", terminalIds: ["a", "b"] }]}
-      activeGroupId="g1"
-      editingTerminalId={null}
-      terminalNameDraft=""
-      nameInputRef={createRef<HTMLInputElement>()}
-      onBeginRename={noop}
-      onChangeRenameDraft={noop}
-      onSaveRename={noop}
-      onCancelRename={noop}
-      onMoveToGroup={noop}
-      onSplit={noop}
-      onToggleFocus={noop}
-    />);
+    const { container } = renderLayout();
     await waitFor(() => expect(container.querySelectorAll(".space-card")).toHaveLength(2));
     await waitFor(() => expect(createCalls()).toBe(2));
     const nodeA = container.querySelector<HTMLElement>('.space-card[data-card-id="a"] .terminal-instance');
@@ -140,10 +148,51 @@ describe("space terminal pane stability", () => {
     expect(createCalls()).toBe(2);
     expect(resizeCalls()).toBe(resizeBaseline);
 
-    const terminalInstance = container.querySelector<HTMLElement>('.space-card[data-card-id="a"] .terminal-instance')!;
-    expect(fireEvent.pointerDown(terminalInstance, { button: 0, pointerId: 1, clientX: 300, clientY: 300 })).toBe(false);
+    // Below 100% the terminal box has pointer-events: none, so the card itself is the hit target.
+    const cardA = container.querySelector<HTMLElement>('.space-card[data-card-id="a"]')!;
+    expect(cardA.dataset.interactive).toBeUndefined();
+    expect(fireEvent.pointerDown(cardA, { button: 0, pointerId: 1, clientX: 300, clientY: 300 })).toBe(false);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "100%" })); });
     await waitFor(() => expect(container.querySelector<HTMLElement>('.space-card[data-card-id="a"]')?.dataset.interactive).toBe("true"));
     expect(fireEvent.pointerDown(container.querySelector<HTMLElement>('.space-card[data-card-id="a"] .terminal-instance')!, { button: 0, pointerId: 2, clientX: 300, clientY: 300 })).toBe(true);
+  });
+
+  it("keeps the same terminal DOM node when switching between Split and Space", async () => {
+    let setMode: SetMode = () => {};
+    const { container } = renderLayout((_mode, set) => { setMode = set; });
+    await waitFor(() => expect(createCalls()).toBe(2));
+    const node = container.querySelector(".terminal-instance");
+    await act(async () => { setMode("tiled"); });
+    await waitFor(() => expect(container.querySelectorAll(".space-card")).toHaveLength(0));
+    expect(container.querySelector(".terminal-pane-body .terminal-instance")).toBe(node);
+    await act(async () => { setMode("floating"); });
+    await waitFor(() => expect(container.querySelectorAll(".space-card")).toHaveLength(2));
+    expect(container.querySelector(".space-card-terminal .terminal-instance")).toBe(node);
+    await wait(50);
+    expect(createCalls()).toBe(2);
+  });
+
+  it("sleeps while nothing moves, runs in Orbit and adds up quick wheel steps", async () => {
+    const { container } = renderLayout();
+    await waitFor(() => expect(createCalls()).toBe(2));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "100%" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Lively" })); });
+    await wait(150);
+    const card = container.querySelector<HTMLElement>(".space-card")!;
+    const paint = vi.spyOn(card.style, "setProperty");
+    await wait(200);
+    expect(paint).not.toHaveBeenCalled();
+
+    const scrollport = container.querySelector(".terminal-layout-scrollport")!;
+    await act(async () => {
+      for (let step = 0; step < 5; step += 1) fireEvent.wheel(scrollport, { deltaY: 100, clientX: 400, clientY: 300, ctrlKey: true });
+    });
+    await waitFor(() => expect(Number(card.style.getPropertyValue("--space-z"))).toBeCloseTo(Math.exp(-0.00135 * 500), 3), { timeout: 3000 });
+
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Orbit" })); });
+    await wait(900);
+    paint.mockClear();
+    await wait(200);
+    expect(paint).toHaveBeenCalled();
   });
 });
