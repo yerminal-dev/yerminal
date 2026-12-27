@@ -75,6 +75,7 @@ export function paintSpaceCard(
   root.dataset.fullZoom = Math.abs(zoom - 1) <= 1e-6 ? "true" : "false";
   root.dataset.showOutput = metrics.showOutput ? "true" : "false";
   root.dataset.showSeparator = metrics.showSeparator ? "true" : "false";
+  root.dataset.showPath = metrics.alphas.path > 0.001 ? "true" : "false";
   root.dataset.toolAllowed = metrics.showToolAllowed ? "true" : "false";
   root.dataset.dashed = metrics.dashed ? "true" : "false";
 

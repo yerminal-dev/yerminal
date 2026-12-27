@@ -140,7 +140,7 @@
   display: block;
   width: calc(var(--card-mark-r, 5px) * 2);
   height: calc(var(--card-mark-r, 5px) * 2);
-  color: var(--theme-muted, #a29ba0);
+  color: var(--text-muted, #a29ba0);
 }
 .space-card-mark svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .space-card-mark-track { fill: none; stroke: currentColor; stroke-width: 1.8; opacity: .25; }
@@ -156,10 +156,10 @@
 .space-card-mark-hole { fill: var(--state-fill); }
 .space-card-mark[data-status="waiting"] { color: var(--card-ink); }
 .space-card-mark[data-status="running"] { color: var(--text-violet, #a99cf7); }
-.space-card-mark[data-status="reported"] { color: var(--theme-success, #22c55e); }
-.space-card-mark[data-status="exited"] { color: var(--theme-muted, #a29ba0); }
+.space-card-mark[data-status="reported"] { color: var(--text-green, #22c55e); }
+.space-card-mark[data-status="exited"] { color: var(--text-muted, #a29ba0); }
 .space-card-mark[data-status="parent"], .space-card-mark[data-kind="lead"] { color: var(--theme-accent, #ffc665); }
-.space-card-mark[data-status="shell"] { color: var(--theme-muted, #a29ba0); }
+.space-card-mark[data-status="shell"] { color: var(--text-muted, #a29ba0); }
 
 .space-card-name {
   flex: 0 1 auto;
@@ -182,9 +182,10 @@
   color: var(--card-sub);
   opacity: var(--card-path-alpha, 0);
   font-family: var(--font-mono-ui, ui-monospace, monospace);
-  font-size: var(--card-path-size, 10.5px);
+  font-size: var(--card-path-size, 11px);
   font-weight: var(--card-path-weight, 400);
 }
+.space-card[data-show-path="false"] .space-card-path { display: none; }
 .space-card-row-spacer { flex: 1 1 auto; min-width: 2px; }
 .space-card-wait-child {
   flex: none;
@@ -204,7 +205,7 @@
   border-radius: var(--card-tool-r, 4px);
   background: color-mix(in srgb, var(--card-ink) var(--card-tool-fill-pct, 6.5%), transparent);
   color: color-mix(in srgb, var(--card-sub) 88%, transparent);
-  font-size: var(--card-tool-size, 9.8px);
+  font-size: var(--card-tool-size, 11px);
   font-weight: var(--card-tool-weight, 580);
   line-height: 1;
   white-space: nowrap;
@@ -239,7 +240,7 @@
   overflow: hidden;
   color: var(--card-sub);
   font-family: var(--font-mono-ui, ui-monospace, monospace);
-  font-size: var(--card-output-size, 10px);
+  font-size: var(--card-output-size, 11px);
   font-weight: var(--card-output-weight, 400);
   line-height: 1.1;
   white-space: nowrap;

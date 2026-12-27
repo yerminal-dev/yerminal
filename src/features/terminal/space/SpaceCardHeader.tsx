@@ -104,7 +104,11 @@ export function SpaceCardHeader({
       const toolFont = fontOf(toolTextRef.current ?? toolRef.current);
       const markWidth = markRef.current?.offsetWidth ?? 0;
       const actionsWidth = actionsRef.current?.offsetWidth ?? 0;
-      const availableWidth = Math.max(0, row.clientWidth - markWidth - 7 - (actionsWidth > 0 ? actionsWidth + 4 : 0));
+      const waitChild = row.querySelector<HTMLElement>(".space-card-wait-child");
+      const waitChildWidth = waitChild && waitChild.offsetWidth > 0 ? waitChild.offsetWidth + 6 : 0;
+      const pathElement = row.querySelector<HTMLElement>(".space-card-path");
+      const pathWidth = pathElement && pathElement.offsetWidth > 0 ? pathElement.offsetWidth + 6 : 0;
+      const availableWidth = Math.max(0, row.clientWidth - markWidth - 20 - waitChildWidth - pathWidth - (actionsWidth > 0 ? actionsWidth + 8 : 0));
       const layout = layoutCardHeaderText({
         name,
         tool,
