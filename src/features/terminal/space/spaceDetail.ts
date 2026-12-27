@@ -1,6 +1,8 @@
 import { rectVisibleOnScreen, screenCenterDistanceSq } from "./spaceCamera";
 import type { SpaceCamera, SpaceDetail, SpaceRect, SpaceSize } from "./spaceTypes";
 
+export const LIVE_PROGRESS = 0.37;
+export const LIVE_HYSTERESIS = 0.02;
 export const NEAR_ZOOM = 0.70;
 export const MID_ZOOM = 0.42;
 export const DETAIL_HYSTERESIS = 0.012;
@@ -18,6 +20,26 @@ export type DetailResult = {
 };
 
 export type DetailWindow = { id: string; rect: SpaceRect };
+export type LiveWindow = DetailWindow & { progress: number };
+
+/** Cards that show a real terminal: at most eight, on screen, past the live progress threshold, nearest the centre first. */
+export function pickLiveSet(
+  windows: readonly LiveWindow[],
+  camera: SpaceCamera,
+  viewport: SpaceSize,
+  previous: ReadonlySet<string> = new Set(),
+): string[] {
+  const candidates: Array<{ id: string; distance: number }> = [];
+  for (const window of windows) {
+    if (!rectVisibleOnScreen(window.rect, camera, viewport)) continue;
+    const wasLive = previous.has(window.id);
+    const threshold = wasLive ? LIVE_PROGRESS - LIVE_HYSTERESIS : LIVE_PROGRESS;
+    if (!(window.progress > threshold)) continue;
+    candidates.push({ id: window.id, distance: screenCenterDistanceSq(window.rect, camera, viewport) });
+  }
+  candidates.sort((first, second) => first.distance - second.distance || first.id.localeCompare(second.id));
+  return candidates.slice(0, MAX_FULL_DETAIL).map((item) => item.id);
+}
 
 export function farTierFor(screenWidth: number, screenHeight: number): number {
   if (screenWidth >= 392 && screenHeight >= 166) return 7;
