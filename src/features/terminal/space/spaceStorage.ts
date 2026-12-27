@@ -1,32 +1,63 @@
 import { clampWindowRect, clampZoom, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from "./spaceCamera";
-import type { SpaceCamera, SpaceFilter, SpaceLayoutKind, SpaceRect, TerminalLayoutMode } from "./spaceTypes";
+import type { SpaceMotion, SpaceQuat } from "./spaceModel";
+import type { SpaceCamera, SpaceFilter, SpaceLayoutKind, SpacePoint, SpaceRect, SpaceSize, TerminalLayoutMode } from "./spaceTypes";
 
-export const SPACE_LAYOUT_STORAGE_PREFIX = "yerminal:space-layout:v1:";
+export const SPACE_LAYOUT_STORAGE_PREFIX = "yerminal:space-layout:v2:";
+export const SPACE_LAYOUT_STORAGE_PREFIX_V1 = "yerminal:space-layout:v1:";
 export const LEGACY_FLOATING_STORAGE_PREFIX = "yerminal:floating-terminal-layout:v1:";
-export const SPACE_STORAGE_VERSION = 1;
+export const SPACE_STORAGE_VERSION = 2;
 export const LEGACY_CANVAS_WIDTH = 1440;
 export const LEGACY_CANVAS_HEIGHT = 900;
 export const LEGACY_GROUP_STRIDE = 1600;
 
+const SPACE_LAYOUTS: readonly SpaceLayoutKind[] = ["constellations", "lanes", "orbit"];
+
 export type SpaceWindow = SpaceRect & { manual?: boolean };
 export type SpaceManualByLayout = Record<SpaceLayoutKind, Record<string, SpaceWindow>>;
+export type SpaceWindowSizes = Record<string, SpaceSize>;
+export type SpaceTileOffsets = Record<SpaceLayoutKind, Record<string, SpacePoint>>;
 export type SpaceDoc = {
   version: number;
   layout: SpaceLayoutKind;
   mode: TerminalLayoutMode;
   camera: SpaceCamera;
   cameraSet: boolean;
+  /** Old v1 window rects; the current controller still reads these. */
   windows: Record<string, SpaceWindow>;
+  /** Old per-layout window rects; the current controller still reads these. */
   manualByLayout: SpaceManualByLayout;
   awaiting: Record<string, SpaceRect>;
   filter: SpaceFilter;
+  /** Old animation toggle; the current controller still sets this instead of motion. */
   animation?: boolean;
+  /** Per terminal window size at 100% zoom. */
+  windowSizes: SpaceWindowSizes;
+  /** Manual tile offsets in tile space, per layout. */
+  tileOffsets: SpaceTileOffsets;
+  /** Orbit trackball orientation. */
+  orbit: SpaceQuat;
+  /** Motion setting (off / calm / lively). */
+  motion: SpaceMotion;
 };
 
 export type SpaceStorage = Pick<Storage, "getItem"> & Partial<Pick<Storage, "setItem" | "key" | "length">>;
 
+export const IDENTITY_SPACE_QUAT: SpaceQuat = { x: 0, y: 0, z: 0, w: 1 };
+
+function emptyByLayout<T>(): Record<SpaceLayoutKind, Record<string, T>> {
+  return { constellations: {}, lanes: {}, orbit: {} };
+}
+
+function emptyManualByLayout(): SpaceManualByLayout {
+  return { constellations: {}, lanes: {}, orbit: {} };
+}
+
 export function spaceStorageKey(workspaceId: string): string {
   return `${SPACE_LAYOUT_STORAGE_PREFIX}${workspaceId}`;
+}
+
+export function spaceStorageKeyV1(workspaceId: string): string {
+  return `${SPACE_LAYOUT_STORAGE_PREFIX_V1}${workspaceId}`;
 }
 
 export function legacyFloatingStorageKey(workspaceId: string, groupId: string): string {
@@ -41,9 +72,13 @@ export function defaultSpaceDoc(): SpaceDoc {
     camera: { x: 0, y: 0, z: 1 },
     cameraSet: false,
     windows: {},
-    manualByLayout: { constellations: {}, lanes: {} },
+    manualByLayout: emptyManualByLayout(),
     awaiting: {},
     filter: "all",
+    windowSizes: {},
+    tileOffsets: emptyByLayout<SpacePoint>(),
+    orbit: { ...IDENTITY_SPACE_QUAT },
+    motion: "lively",
   };
 }
 
@@ -70,6 +105,48 @@ function safeGet(storage: SpaceStorage, key: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function sanitizeSpaceQuat(value: unknown): SpaceQuat {
+  if (!isRecord(value)) return { ...IDENTITY_SPACE_QUAT };
+  const { x, y, z, w } = value;
+  if (!finite(x) || !finite(y) || !finite(z) || !finite(w)) return { ...IDENTITY_SPACE_QUAT };
+  const length = Math.hypot(x, y, z, w);
+  if (!Number.isFinite(length) || length <= 1e-6) return { ...IDENTITY_SPACE_QUAT };
+  return { x: x / length, y: y / length, z: z / length, w: w / length };
+}
+
+export function sanitizeWindowSize(value: unknown): SpaceSize | null {
+  if (!isRecord(value)) return null;
+  const width = finite(value.width) && value.width > 0 ? Math.max(MIN_WINDOW_WIDTH, value.width) : MIN_WINDOW_WIDTH;
+  const height = finite(value.height) && value.height > 0 ? Math.max(MIN_WINDOW_HEIGHT, value.height) : MIN_WINDOW_HEIGHT;
+  return { width, height };
+}
+
+function sanitizeWindowSizes(value: unknown): SpaceWindowSizes {
+  const result: SpaceWindowSizes = {};
+  if (!isRecord(value)) return result;
+  for (const [id, entry] of Object.entries(value)) {
+    if (!id || id.length > 128 || !isRecord(entry)) continue;
+    const size = sanitizeWindowSize(entry);
+    if (size) result[id] = size;
+  }
+  return result;
+}
+
+function sanitizeTileOffsets(value: unknown): SpaceTileOffsets {
+  const result = emptyByLayout<SpacePoint>();
+  if (!isRecord(value)) return result;
+  for (const layout of SPACE_LAYOUTS) {
+    const entries = value[layout];
+    if (!isRecord(entries)) continue;
+    for (const [id, offset] of Object.entries(entries)) {
+      if (!id || id.length > 128 || !isRecord(offset)) continue;
+      if (!finite(offset.x) || !finite(offset.y)) continue;
+      result[layout][id] = { x: offset.x, y: offset.y };
+    }
+  }
+  return result;
 }
 
 export function sanitizeSpaceRect(value: unknown): SpaceRect | null {
@@ -117,22 +194,62 @@ function sanitizeCamera(value: unknown): { camera: SpaceCamera; present: boolean
   };
 }
 
+function sanitizeLayout(value: unknown): SpaceLayoutKind {
+  return value === "lanes" || value === "orbit" ? value : "constellations";
+}
+
+function sanitizeMotion(value: unknown, animation: unknown, legacy: boolean): SpaceMotion {
+  if (value === "off" || value === "calm" || value === "lively") return value;
+  if (typeof animation === "boolean" && (legacy || value === undefined)) return animation ? "lively" : "off";
+  return "lively";
+}
+
+function sanitizeManualByLayout(value: unknown): SpaceManualByLayout {
+  const raw = isRecord(value) ? value : null;
+  return {
+    constellations: raw ? sanitizeWindows(raw.constellations) : {},
+    lanes: raw ? sanitizeWindows(raw.lanes) : {},
+    orbit: raw ? sanitizeWindows(raw.orbit) : {},
+  };
+}
+
+function rememberSize(sizes: SpaceWindowSizes, id: string, value: SpaceRect): void {
+  if (sizes[id]) return;
+  const size = sanitizeWindowSize(value);
+  if (size) sizes[id] = size;
+}
+
 export function sanitizeSpaceDoc(value: unknown): SpaceDoc | null {
   if (!isRecord(value)) return null;
+  const legacy = value.version !== SPACE_STORAGE_VERSION;
   const camera = sanitizeCamera(value.camera);
-  const layout: SpaceLayoutKind = value.layout === "lanes" ? "lanes" : "constellations";
+  const layout = sanitizeLayout(value.layout);
   const mode: TerminalLayoutMode = value.mode === "floating" ? "floating" : "tiled";
   const filter = typeof value.filter === "string" && value.filter.length > 0 ? value.filter : "all";
-  const rawByLayout = isRecord(value.manualByLayout) ? value.manualByLayout : null;
-  const manualByLayout: SpaceManualByLayout = {
-    constellations: rawByLayout ? sanitizeWindows(rawByLayout.constellations) : {},
-    lanes: rawByLayout ? sanitizeWindows(rawByLayout.lanes) : {},
-  };
-  let windows = sanitizeWindows(value.windows);
-  if (Object.keys(windows).length === 0 && Object.keys(manualByLayout[layout]).length > 0) {
-    windows = manualByLayout[layout];
+  const oldWindows = sanitizeWindows(value.windows);
+  const oldManual = sanitizeManualByLayout(value.manualByLayout);
+  const awaiting = sanitizeAwaiting(value.awaiting);
+  const windowSizes = sanitizeWindowSizes(value.windowSizes);
+  for (const [id, rect] of Object.entries(oldWindows)) rememberSize(windowSizes, id, rect);
+  for (const layoutEntries of Object.values(oldManual)) {
+    for (const [id, rect] of Object.entries(layoutEntries)) rememberSize(windowSizes, id, rect);
+  }
+  for (const [id, rect] of Object.entries(awaiting)) rememberSize(windowSizes, id, rect);
+
+  let windows: Record<string, SpaceWindow>;
+  let manualByLayout: SpaceManualByLayout;
+  if (legacy) {
+    // Old v1/legacy hand-placed positions are dropped; window sizes above are kept.
+    windows = {};
+    manualByLayout = emptyManualByLayout();
   } else {
-    manualByLayout[layout] = windows;
+    windows = oldWindows;
+    manualByLayout = oldManual;
+    if (Object.keys(windows).length === 0 && Object.keys(manualByLayout[layout]).length > 0) {
+      windows = manualByLayout[layout];
+    } else {
+      manualByLayout[layout] = windows;
+    }
   }
   return {
     version: SPACE_STORAGE_VERSION,
@@ -142,9 +259,13 @@ export function sanitizeSpaceDoc(value: unknown): SpaceDoc | null {
     cameraSet: value.cameraSet === true || (camera.present && value.cameraSet !== false),
     windows,
     manualByLayout,
-    awaiting: sanitizeAwaiting(value.awaiting),
+    awaiting,
     filter,
     ...(typeof value.animation === "boolean" ? { animation: value.animation } : {}),
+    windowSizes,
+    tileOffsets: legacy ? emptyByLayout<SpacePoint>() : sanitizeTileOffsets(value.tileOffsets),
+    orbit: sanitizeSpaceQuat(value.orbit),
+    motion: sanitizeMotion(value.motion, value.animation, legacy),
   };
 }
 
@@ -184,7 +305,7 @@ function legacyGroupIds(workspaceId: string, groups: readonly { id: string }[], 
 
 export function readLegacySpaceDoc(workspaceId: string, groups: readonly { id: string }[], activeGroupId: string, storage: SpaceStorage = localStorage): SpaceDoc | null {
   const groupIds = legacyGroupIds(workspaceId, groups, storage);
-  const windows: Record<string, SpaceWindow> = {};
+  const windowSizes: SpaceWindowSizes = {};
   let found = false;
   let mode: TerminalLayoutMode = "tiled";
   for (let index = 0; index < groupIds.length; index += 1) {
@@ -198,7 +319,7 @@ export function readLegacySpaceDoc(workspaceId: string, groups: readonly { id: s
       if (!id || id.length > 128) continue;
       const converted = convertLegacyRect(rect, index);
       if (!converted) continue;
-      windows[id] = { ...converted, manual: true };
+      rememberSize(windowSizes, id, converted);
       groupHasPosition = true;
       found = true;
     }
@@ -207,13 +328,14 @@ export function readLegacySpaceDoc(workspaceId: string, groups: readonly { id: s
   }
   if (!found) return null;
   const base = defaultSpaceDoc();
-  return { ...base, mode, windows, manualByLayout: { constellations: windows, lanes: {} } };
+  return { ...base, mode, windowSizes };
 }
 
 export function readSpaceDoc(workspaceId: string, groups: readonly { id: string }[], activeGroupId: string, storage: SpaceStorage = localStorage): SpaceDoc {
-  const raw = parseJson(safeGet(storage, spaceStorageKey(workspaceId)));
-  const current = sanitizeSpaceDoc(raw);
+  const current = sanitizeSpaceDoc(parseJson(safeGet(storage, spaceStorageKey(workspaceId))));
   if (current) return current;
+  const v1 = sanitizeSpaceDoc(parseJson(safeGet(storage, spaceStorageKeyV1(workspaceId))));
+  if (v1) return v1;
   try {
     return readLegacySpaceDoc(workspaceId, groups, activeGroupId, storage) ?? defaultSpaceDoc();
   } catch {
