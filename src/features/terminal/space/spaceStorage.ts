@@ -1,5 +1,6 @@
 import { clampWindowRect, clampZoom, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from "./spaceCamera";
 import type { SpaceMotion, SpaceQuat } from "./spaceModel";
+import { openingOrientation } from "./spaceTrackball";
 import type { SpaceCamera, SpaceFilter, SpaceLayoutKind, SpacePoint, SpaceRect, SpaceSize, TerminalLayoutMode } from "./spaceTypes";
 
 export const SPACE_LAYOUT_STORAGE_PREFIX = "yerminal:space-layout:v2:";
@@ -77,7 +78,7 @@ export function defaultSpaceDoc(): SpaceDoc {
     filter: "all",
     windowSizes: {},
     tileOffsets: emptyByLayout<SpacePoint>(),
-    orbit: { ...IDENTITY_SPACE_QUAT },
+    orbit: openingOrientation(),
     motion: "lively",
   };
 }
@@ -108,11 +109,11 @@ function safeGet(storage: SpaceStorage, key: string): string | null {
 }
 
 export function sanitizeSpaceQuat(value: unknown): SpaceQuat {
-  if (!isRecord(value)) return { ...IDENTITY_SPACE_QUAT };
+  if (!isRecord(value)) return openingOrientation();
   const { x, y, z, w } = value;
-  if (!finite(x) || !finite(y) || !finite(z) || !finite(w)) return { ...IDENTITY_SPACE_QUAT };
+  if (!finite(x) || !finite(y) || !finite(z) || !finite(w)) return openingOrientation();
   const length = Math.hypot(x, y, z, w);
-  if (!Number.isFinite(length) || length <= 1e-6) return { ...IDENTITY_SPACE_QUAT };
+  if (!Number.isFinite(length) || length <= 1e-6) return openingOrientation();
   return { x: x / length, y: y / length, z: z / length, w: w / length };
 }
 
@@ -185,6 +186,17 @@ function sanitizeAwaiting(value: unknown): Record<string, SpaceRect> {
   return result;
 }
 
+function sanitizeLegacyAwaiting(value: unknown): Record<string, SpaceRect> {
+  const result: Record<string, SpaceRect> = {};
+  if (!isRecord(value)) return result;
+  for (const [id, entry] of Object.entries(value)) {
+    if (!id || id.length > 128 || !isRecord(entry)) continue;
+    const size = sanitizeWindowSize(entry);
+    if (size) result[id] = { x: 0, y: 0, width: size.width, height: size.height };
+  }
+  return result;
+}
+
 function sanitizeCamera(value: unknown): { camera: SpaceCamera; present: boolean } {
   if (!isRecord(value)) return { camera: { x: 0, y: 0, z: 1 }, present: false };
   if (!finite(value.x) || !finite(value.y) || !finite(value.z)) return { camera: { x: 0, y: 0, z: 1 }, present: false };
@@ -228,7 +240,7 @@ export function sanitizeSpaceDoc(value: unknown): SpaceDoc | null {
   const filter = typeof value.filter === "string" && value.filter.length > 0 ? value.filter : "all";
   const oldWindows = sanitizeWindows(value.windows);
   const oldManual = sanitizeManualByLayout(value.manualByLayout);
-  const awaiting = sanitizeAwaiting(value.awaiting);
+  const awaiting = legacy ? sanitizeLegacyAwaiting(value.awaiting) : sanitizeAwaiting(value.awaiting);
   const windowSizes = sanitizeWindowSizes(value.windowSizes);
   for (const [id, rect] of Object.entries(oldWindows)) rememberSize(windowSizes, id, rect);
   for (const layoutEntries of Object.values(oldManual)) {

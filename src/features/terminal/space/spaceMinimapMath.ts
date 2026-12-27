@@ -2,6 +2,43 @@ export type MiniBox = { x: number; y: number; width: number; height: number };
 export type MiniLabel = { id: string; box: MiniBox; text: string };
 
 
+export type MiniPose = { x: number; y: number; width: number; height: number };
+
+/** Union of the given pose rects (all poses when ids is omitted); null when none are valid. */
+export function minimapPoseBounds(
+  poses: Readonly<Record<string, MiniPose>>,
+  ids?: readonly string[],
+): MiniBox | null {
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  const keys = ids ?? Object.keys(poses);
+  for (const id of keys) {
+    const pose = poses[id];
+    if (!pose) continue;
+    if (![pose.x, pose.y, pose.width, pose.height].every(Number.isFinite)) continue;
+    minX = Math.min(minX, pose.x);
+    minY = Math.min(minY, pose.y);
+    maxX = Math.max(maxX, pose.x + pose.width);
+    maxY = Math.max(maxY, pose.y + pose.height);
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
+}
+
+/** Group frames are the union of the projected cards that belong to each group. */
+export function minimapGroupBounds(
+  groups: readonly { id: string; terminalIds?: readonly string[] }[],
+  poses: Readonly<Record<string, MiniPose>>,
+): Record<string, MiniBox> {
+  const result: Record<string, MiniBox> = {};
+  for (const group of groups) {
+    const box = minimapPoseBounds(poses, group.terminalIds);
+    if (box) result[group.id] = box;
+  }
+  return result;
+}
 
 export type MinimapProjection = {
   minX: number;

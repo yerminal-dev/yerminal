@@ -29,14 +29,18 @@ describe("saved space windows while terminals restore one by one", () => {
     expect(splitSavedWindows(withManual, ["a"], false)).toEqual({ windows: { a: withManual.a }, awaiting: {} });
   });
 
-  it("promotes an awaiting legacy position to a manual window only when its terminal arrives", () => {
+  it("keeps legacy window sizes without promoting old positions to manual or awaiting windows", () => {
     const storage = memoryStorage({
       [legacyFloatingStorageKey("w", "g1")]: JSON.stringify({ workspaceId: "w:g1", mode: "floating", positions: { a: { x: 61, y: 7, width: 30, height: 30 }, late: { x: 5, y: 63, width: 30, height: 30 }, gone: { x: 33, y: 33, width: 30, height: 30 } } }),
     });
     const doc = readSpaceDoc("w", [{ id: "g1" }], "g1", storage);
     expect(doc.mode).toBe("floating");
+    expect(doc.windows).toEqual({});
+    expect(doc.awaiting).toEqual({});
+    expect(Object.keys(doc.windowSizes).sort()).toEqual(["a", "gone", "late"]);
+    expect(doc.windowSizes.late).toEqual({ width: 432, height: 270 });
     const splice = splitSavedWindows(doc.windows, [], true);
-    expect(Object.keys(splice.awaiting).sort()).toEqual(["a", "gone", "late"]);
+    expect(splice.awaiting).toEqual({});
   });
 
   it("keeps workspaces separate and never deletes the old keys when writing", () => {
@@ -46,9 +50,11 @@ describe("saved space windows while terminals restore one by one", () => {
     });
     const w = readSpaceDoc("w", [{ id: "g1" }], "g1", storage);
     const v = readSpaceDoc("v", [{ id: "g2" }], "g2", storage);
-    expect(Object.keys(w.windows)).toEqual(["a"]);
-    expect(Object.keys(v.windows)).toEqual(["z"]);
-    writeSpaceDoc("w", { ...defaultSpaceDoc(), windows: w.windows }, storage);
+    expect(Object.keys(w.windowSizes)).toEqual(["a"]);
+    expect(Object.keys(v.windowSizes)).toEqual(["z"]);
+    expect(w.windows).toEqual({});
+    expect(v.windows).toEqual({});
+    writeSpaceDoc("w", { ...defaultSpaceDoc(), windowSizes: w.windowSizes }, storage);
     expect(storage.raw.has(spaceStorageKey("w"))).toBe(true);
     expect(storage.raw.has(legacyFloatingStorageKey("w", "g1"))).toBe(true);
     expect(storage.raw.has(legacyFloatingStorageKey("v", "g2"))).toBe(true);
@@ -234,12 +240,13 @@ describe("useTerminalSpace hook: camera lifecycle and closed slots", () => {
     writeSpaceDoc("w-interrupt", { ...savedDoc({ a: rect(10, 10), b: rect(1200, 10) }), animation: true, camera: { x: 0, y: 0, z: 1 }, cameraSet: true });
     const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: propsFor("w-interrupt", ["a", "b"], false) });
     const flightCamera = { x: -180, y: -96, z: 0.625 };
+    const snappedCamera = { x: -179.2, y: -96, z: 0.625 };
     hook.result.current.cameraRef.current = flightCamera;
     act(() => hook.result.current.startDrag("a", pointer(200, 200)));
     act(() => hook.result.current.cancelDrag("a", pointer(200, 200)));
-    expect(hook.result.current.camera).toEqual(flightCamera);
+    expect(hook.result.current.camera).toEqual(snappedCamera);
     await wait(200);
     const stored = JSON.parse(localStorage.getItem(spaceStorageKey("w-interrupt")) ?? "{}") as { camera?: { x: number; y: number; z: number } };
-    expect(stored.camera).toEqual(flightCamera);
+    expect(stored.camera).toEqual(snappedCamera);
   });
 });
