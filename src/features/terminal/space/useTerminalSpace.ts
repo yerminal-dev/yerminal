@@ -39,6 +39,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     height: typeof window !== "undefined" ? window.innerHeight : 800,
   }));
   const [viewportVisible, setViewportVisible] = useState(false);
+  const [viewportMeasured, setViewportMeasured] = useState(false);
   const viewportVisibleRef = useRef(viewportVisible);
   viewportVisibleRef.current = viewportVisible;
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -84,6 +85,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
       const measuredWidth = element.clientWidth || rect.width;
       const measuredHeight = element.clientHeight || rect.height;
       setViewportVisible(measuredWidth > 0 && measuredHeight > 0);
+      setViewportMeasured(true);
       const width = measuredWidth > 0 ? measuredWidth : Math.max(1, window.innerWidth || 1200);
       const height = measuredHeight > 0 ? measuredHeight : Math.max(1, window.innerHeight || 800);
       setViewport((current) => current.width === width && current.height === height ? current : { width, height });
@@ -379,6 +381,8 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   useEffect(() => {
     if (!ready || doc.mode !== "floating" || restoring) return;
     if (viewport.width <= 0 || viewport.height <= 0) return;
+    // The first size is only a guess from the window; fitting to it would push cards off the real, smaller view.
+    if (viewportRef.current && !viewportMeasured) return;
     if (cameraCheckDoneRef.current === workspaceId) return;
     if (Object.keys(rectsRef.current).length === 0) return;
     cameraCheckDoneRef.current = workspaceId;
@@ -388,7 +392,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     if (doc.cameraSet && bounds && rectIntersectsViewport(bounds, live, viewport)) return;
     spaceCamera.cancelFlight();
     spaceCamera.setLiveCamera(fitCameraForSource(poseSource(live.z), viewport, topReserveRef.current), { commit: true });
-  }, [ready, doc.mode, doc.cameraSet, doc.layout, restoring, viewport, workspaceId, spaceCamera, poseSource]);
+  }, [ready, doc.mode, doc.cameraSet, doc.layout, restoring, viewport, viewportMeasured, workspaceId, spaceCamera, poseSource]);
 
   return {
     ready,

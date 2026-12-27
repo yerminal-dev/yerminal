@@ -68,6 +68,16 @@ function readScreenTop(container: HTMLElement): number {
 }
 
 describe("space fit reserves the measured toolbar height", () => {
+  it("opens fitted to the measured view, not to the larger window", async () => {
+    writeSpaceDoc("w-fit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: false });
+    vi.stubGlobal("innerWidth", 4000);
+    vi.stubGlobal("innerHeight", 3000);
+    const { container } = render(<TerminalWorkspaceLayout {...layoutProps()} />);
+    await waitFor(() => expect(container.querySelector<HTMLElement>(".space-card")!.dataset.fullZoom).toBe("false"));
+    expect(readScreenTop(container)).toBeLessThan(768);
+    vi.unstubAllGlobals();
+  });
+
   it("keeps cards below a two-line toolbar after Fit all", async () => {
     const { container } = render(<TerminalWorkspaceLayout {...layoutProps()} />);
     await waitFor(() => expect(container.querySelectorAll(".space-card")).toHaveLength(2));
