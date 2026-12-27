@@ -1,6 +1,8 @@
 import type { DetailResult } from "./spaceDetail";
+import type { SpaceFrameSource } from "./spaceFrame";
 import type { SpaceLink } from "./spaceLinks";
 import type { SpaceGroupInfo } from "./spaceLayouts";
+import type { SpaceMotion } from "./spaceModel";
 import type { SpaceCamera, SpaceDetail, SpaceFilter, SpaceLayoutKind, SpacePoint, SpaceRect, SpaceSize, TerminalDockEdge, TerminalLayoutMode } from "./spaceTypes";
 import type { MutableRefObject } from "react";
 import type { TerminalSession } from "../terminalTypes";
@@ -17,6 +19,13 @@ export type TerminalSpaceController = {
   animationOn: boolean;
   reducedMotion: boolean;
   toggleAnimation: () => void;
+  motion: SpaceMotion;
+  setMotion: (motion: SpaceMotion) => void;
+  frame: SpaceFrameSource;
+  resetView: () => void;
+  turnScene: (dx: number, dy: number) => void;
+  endTurn: (dx: number, dy: number, dt: number) => void;
+  setHoveredSession: (sessionId: string | null) => void;
   camera: SpaceCamera;
   cameraRef: MutableRefObject<SpaceCamera>;
   getCamera: () => SpaceCamera;

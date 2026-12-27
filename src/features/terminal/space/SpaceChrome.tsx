@@ -33,9 +33,9 @@ export function SpaceChrome({ space, groups, terminals, groupNames }: Props) {
         else space.fitGroup(value);
       }}
       groups={groups.map((group) => ({ id: group.id, name: group.name }))}
-      animationOn={space.animationOn}
+      motion={space.motion}
+      onMotion={space.setMotion}
       reducedMotion={space.reducedMotion}
-      onToggleAnimation={space.toggleAnimation}
       nearCount={space.nearCount}
       waitingCount={space.waitingIds.length}
       onFitAll={space.fitAll}

@@ -79,7 +79,12 @@ const propsFor = (workspaceId: string, ids: string[], restoring: boolean, groupI
   activeTerminalId: ids[0] ?? null,
   restoring,
 });
-const storedDocs = (workspaceId: string) => JSON.parse(localStorage.getItem(spaceStorageKey(workspaceId)) ?? "{}") as { windows?: Record<string, unknown>; awaiting?: Record<string, unknown> };
+const storedDocs = (workspaceId: string) => JSON.parse(localStorage.getItem(spaceStorageKey(workspaceId)) ?? "{}") as {
+  windows?: Record<string, unknown>;
+  awaiting?: Record<string, unknown>;
+  windowSizes?: Record<string, { width: number; height: number }>;
+  tileOffsets?: { constellations?: Record<string, { x: number; y: number }> };
+};
 const wait = (ms = 160) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 const pointer = (clientX: number, clientY: number, pointerId = 1) => {
   const currentTarget = { setPointerCapture: () => {}, hasPointerCapture: () => false, releasePointerCapture: () => {} };
@@ -105,8 +110,9 @@ describe("useTerminalSpace hook: late restore lifecycle", () => {
     await wait();
     expect(Object.keys(storedDocs("w-restore").windows ?? {}).sort()).toEqual(["a", "late"]);
     expect(storedDocs("w-restore").awaiting).toEqual({});
-    expect(hook.result.current.rects.late).toMatchObject({ x: 400, y: 300 });
-    expect(hook.result.current.rects.a).toMatchObject({ x: 10, y: 20 });
+    expect(hook.result.current.rects.late).toMatchObject({ width: 320, height: 220 });
+    expect(hook.result.current.rects.a).toMatchObject({ width: 320, height: 220 });
+    expect(storedDocs("w-restore").windowSizes?.late).toEqual({ width: 320, height: 220 });
   });
 
   it("flushes the old workspace before debounce when switching workspace mid-restore", async () => {
@@ -119,11 +125,11 @@ describe("useTerminalSpace hook: late restore lifecycle", () => {
     await wait();
     expect(Object.keys(storedDocs("w-old").awaiting ?? {})).toEqual(["late"]);
     expect(storedDocs("w-old").windows).toEqual({});
-    expect(hook.result.current.rects.z).toMatchObject({ x: 700, y: 600 });
+    expect(hook.result.current.rects.z).toMatchObject({ width: 320, height: 220 });
     expect(hook.result.current.mode).toBe("floating");
   });
 
-  it("keeps a drag made during restore and still attaches saved positions to late terminals", async () => {
+  it("keeps a drag made during restore and still attaches saved sizes to late terminals", async () => {
     localStorage.clear();
     writeSpaceDoc("w-drag", savedDoc({ a: rect(100, 100), late: rect(1200, 700) }));
     const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: propsFor("w-drag", ["a"], true) });
@@ -136,10 +142,11 @@ describe("useTerminalSpace hook: late restore lifecycle", () => {
     expect(moved.y).toBeGreaterThan(initial.y);
     hook.rerender(propsFor("w-drag", ["a", "late"], true));
     await wait();
-    const stored = JSON.parse(localStorage.getItem(spaceStorageKey("w-drag")) ?? "{}") as { windows?: Record<string, { x: number; y: number }> };
-    expect(stored.windows?.a.x).toBeCloseTo(moved.x, 3);
-    expect(stored.windows?.a.y).toBeCloseTo(moved.y, 3);
-    expect(stored.windows?.late).toMatchObject({ x: 1200, y: 700 });
+    const stored = storedDocs("w-drag");
+    expect(stored.tileOffsets?.constellations?.a.x).toBeGreaterThan(0);
+    expect(stored.tileOffsets?.constellations?.a.y).toBeGreaterThan(0);
+    expect(stored.windowSizes?.a).toEqual({ width: 320, height: 220 });
+    expect(stored.windowSizes?.late).toEqual({ width: 320, height: 220 });
   });
 
   it("forgets a terminal that fails during restore, keeps the awaiting ones, then drops missing entries", async () => {
@@ -179,7 +186,8 @@ describe("useTerminalSpace hook: late restore lifecycle", () => {
     const b = hook.result.current.rects.b;
     const overlaps = added.x < b.x + b.width && b.x < added.x + added.width && added.y < b.y + b.height && b.y < added.y + added.height;
     expect(overlaps).toBe(false);
-    expect(b).toMatchObject({ x: 1000, y: 700 });
+    expect(b).toMatchObject({ width: 320, height: 220 });
+    expect(storedDocs("w-slot").windowSizes?.b).toEqual({ width: 320, height: 220 });
   });
 });
 

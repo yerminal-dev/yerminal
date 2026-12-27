@@ -1,3 +1,4 @@
+import type { SpaceMotion } from "./spaceModel";
 import type { SpaceFilter, SpaceLayoutKind } from "./spaceTypes";
 
 type Props = {
@@ -6,9 +7,9 @@ type Props = {
   filter: SpaceFilter;
   onFilter: (filter: SpaceFilter) => void;
   groups: Array<{ id: string; name: string }>;
-  animationOn: boolean;
+  motion: SpaceMotion;
+  onMotion: (motion: SpaceMotion) => void;
   reducedMotion: boolean;
-  onToggleAnimation: () => void;
   nearCount: number;
   waitingCount: number;
   onFitAll: () => void;
@@ -24,6 +25,7 @@ export function SpaceToolbar(props: Props) {
     <div className="space-toolbar-group" role="group" aria-label="Space layout">
       <button type="button" aria-pressed={props.layout === "constellations"} onClick={() => props.onLayout("constellations")} title="Arrange groups and sub-agents as constellations">Constellations</button>
       <button type="button" aria-pressed={props.layout === "lanes"} onClick={() => props.onLayout("lanes")} title="Arrange each group in a horizontal lane">Lanes</button>
+      <button type="button" aria-pressed={props.layout === "orbit"} onClick={() => props.onLayout("orbit")} title="Arrange groups on one shared orbit">Orbit</button>
     </div>
     <label className="space-filter-label">
       <span>Group</span>
@@ -39,7 +41,11 @@ export function SpaceToolbar(props: Props) {
       <button type="button" onClick={props.onZoomOut} aria-label="Zoom out" title="Zoom out (-)">−</button>
       <button type="button" onClick={props.onZoomIn} aria-label="Zoom in" title="Zoom in (+)">+</button>
     </div>
-    <button type="button" aria-pressed={props.animationOn} disabled={props.reducedMotion} onClick={props.onToggleAnimation} title={props.reducedMotion ? "Reduced motion is on" : "Pause or resume drift and link animation"}>{props.animationOn ? "Animation: on" : "Animation: off"}</button>
+    <div className="space-toolbar-group" role="group" aria-label="Motion" title={props.reducedMotion ? "Reduced motion is on" : "Space and orbit motion"}>
+      <button type="button" aria-pressed={props.motion === "off"} disabled={props.reducedMotion} onClick={() => props.onMotion("off")} title={props.reducedMotion ? "Reduced motion is on" : "No orbiting, flights or smoothing"}>Off</button>
+      <button type="button" aria-pressed={props.motion === "calm"} disabled={props.reducedMotion} onClick={() => props.onMotion("calm")} title={props.reducedMotion ? "Reduced motion is on" : "Calm motion"}>Calm</button>
+      <button type="button" aria-pressed={props.motion === "lively"} disabled={props.reducedMotion} onClick={() => props.onMotion("lively")} title={props.reducedMotion ? "Reduced motion is on" : "Lively motion"}>Lively</button>
+    </div>
     <button type="button" disabled={props.waitingCount === 0} onClick={props.onNextWaiting} title={props.waitingCount ? `Fly to the next waiting terminal (${props.waitingCount} waiting) (N)` : "No terminal is waiting"}>Next waiting</button>
     <span className="space-detail-count" aria-label="Terminals at full detail">Full detail {props.nearCount}/8</span>
     <span className="space-hint" title="At 100% the wheel scrolls this terminal; Ctrl+wheel zooms">At 100%: wheel scrolls · Ctrl+wheel zooms</span>
