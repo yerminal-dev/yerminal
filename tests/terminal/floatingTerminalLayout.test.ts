@@ -1,178 +1,137 @@
 import { act, renderHook } from "@testing-library/react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useFloatingTerminalLayout } from "../../src/features/terminal/floatingTerminalLayout";
+import { edgeAtPoint, fitPadding, resizeRect } from "../../src/features/terminal/space/spaceInteraction";
+import { useTerminalSpace, type UseTerminalSpaceArgs } from "../../src/features/terminal/space/useTerminalSpace";
+import { spaceStorageKey, writeSpaceDoc, defaultSpaceDoc } from "../../src/features/terminal/space/spaceStorage";
 
-const SURFACE = { left: 0, top: 0, width: 1000, height: 800 };
+const box = { left: 0, top: 0, width: 1000, height: 800 };
 
-function createSurface() {
-  const surface = document.createElement("div");
-  surface.getBoundingClientRect = () => ({
-    ...SURFACE, x: SURFACE.left, y: SURFACE.top, right: SURFACE.left + SURFACE.width, bottom: SURFACE.top + SURFACE.height, toJSON: () => ({}),
+describe("space window interaction geometry", () => {
+  it("detects a dock edge only inside the edge snap distance", () => {
+    expect(edgeAtPoint(500, 10, box)).toBe("top");
+    expect(edgeAtPoint(5, 400, box)).toBe("left");
+    expect(edgeAtPoint(995, 400, box)).toBe("right");
+    expect(edgeAtPoint(500, 795, box)).toBe("bottom");
+    expect(edgeAtPoint(500, 400, box)).toBeNull();
+    expect(edgeAtPoint(500, 10, { left: 0, top: 0, width: 0, height: 0 })).toBeNull();
   });
-  for (const [key, value] of Object.entries({ clientWidth: SURFACE.width, clientHeight: SURFACE.height, offsetWidth: SURFACE.width, offsetHeight: SURFACE.height })) {
-    Object.defineProperty(surface, key, { configurable: true, value });
-  }
-  return surface;
-}
 
-function pointer(clientX: number, clientY: number) {
-  const pane = document.createElement("div");
-  pane.getBoundingClientRect = () => ({ left: 100, top: 100, width: 400, height: 300, x: 100, y: 100, right: 500, bottom: 400, toJSON: () => ({}) });
+  it("resizes from each named edge in world pixels with a pixel minimum", () => {
+    const start = { x: 100, y: 100, width: 400, height: 300 };
+    expect(resizeRect(start, "right", 80, 0)).toEqual({ x: 100, y: 100, width: 480, height: 300 });
+    expect(resizeRect(start, "bottom", 0, -40)).toEqual({ x: 100, y: 100, width: 400, height: 260 });
+    expect(resizeRect(start, "left", 50, 0)).toEqual({ x: 150, y: 100, width: 350, height: 300 });
+    expect(resizeRect(start, "top", 0, 60)).toEqual({ x: 100, y: 160, width: 400, height: 240 });
+    expect(resizeRect(start, "right", -1000, 0).width).toBe(240);
+    expect(resizeRect(start, "bottom", 0, -1000).height).toBe(160);
+    expect(resizeRect(start, "top-left", 50, 30)).toEqual({ x: 150, y: 130, width: 350, height: 270 });
+  });
+
+  it("clamps fit padding for small and large viewports", () => {
+    expect(fitPadding(100, 100)).toBe(36);
+    expect(fitPadding(3840, 2160)).toBe(90);
+    expect(fitPadding(1000, 800)).toBe(40);
+  });
+});
+
+
+const session = (id: string) => ({ id, name: id, shell: "bash" as const, shellLabel: "bash", workingDirectory: null, exited: false });
+const defaultArgs = (overrides: Partial<UseTerminalSpaceArgs> = {}): UseTerminalSpaceArgs => ({
+  workspaceId: "w-hook",
+  groups: [{ id: "g1", terminalIds: ["a", "b"] }],
+  terminals: [session("a"), session("b")],
+  activeGroupId: "g1",
+  activeTerminalId: "a",
+  restoring: false,
+  ...overrides,
+});
+
+function pointerEvent(clientX: number, clientY: number, pointerId = 1) {
   const currentTarget = {
-    closest: () => pane,
     setPointerCapture: vi.fn(),
     hasPointerCapture: () => false,
     releasePointerCapture: vi.fn(),
   };
-  return { button: 0, pointerId: 1, clientX, clientY, preventDefault: vi.fn(), stopPropagation: vi.fn(), currentTarget } as unknown as ReactPointerEvent<HTMLElement>;
+  return { button: 0, pointerId, clientX, clientY, preventDefault: vi.fn(), stopPropagation: vi.fn(), currentTarget } as unknown as ReactPointerEvent<HTMLElement>;
 }
 
-function renderFloatingLayout(onDock = vi.fn(), workspaceId = "workspace-1", sessionIds = ["one", "two"]) {
-  const hook = renderHook(() => useFloatingTerminalLayout(workspaceId, sessionIds, onDock));
-  hook.result.current.surfaceRef.current = createSurface();
-  act(() => hook.result.current.setMode("floating"));
-  return { ...hook, onDock };
+type Space = ReturnType<typeof useTerminalSpace>;
+/** A press on the card's title bar: from there a drag moves the card, from its body it moves the view. */
+function pressTitle(space: Space, id: string, clientY: number) {
+  const { poses, camera } = space.frame.get();
+  space.cameraRef.current = { ...camera, y: poses[id].y + 12 - clientY };
+  return pointerEvent(300, clientY);
 }
 
-beforeEach(() => localStorage.clear());
-afterEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  writeSpaceDoc("w-hook", { ...defaultSpaceDoc(), mode: "floating", cameraSet: true, animation: false });
+});
+afterEach(() => { localStorage.clear(); });
 
-describe("floating terminal drag docking", () => {
-  it("does not dock when the header is clicked near an edge without moving", () => {
-    const { result, onDock } = renderFloatingLayout();
-    act(() => result.current.startDrag("one", pointer(500, 10)));
-    act(() => result.current.endDrag("one", pointer(500, 10)));
+describe("useTerminalSpace hook interactions", () => {
+  it("does not dock when the header is clicked near an edge without moving, but docks on a real drag to the edge", () => {
+    const onDock = vi.fn();
+    const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: defaultArgs({ onDockToTiledLayout: onDock }) });
+    act(() => hook.result.current.startDrag("a", pointerEvent(500, 10)));
+    act(() => hook.result.current.endDrag("a", pointerEvent(500, 10)));
     expect(onDock).not.toHaveBeenCalled();
-    expect(result.current.mode).toBe("floating");
+    expect(hook.result.current.mode).toBe("floating");
+
+    act(() => hook.result.current.startDrag("a", pressTitle(hook.result.current, "a", 300)));
+    act(() => hook.result.current.moveDrag("a", pointerEvent(500, 10)));
+    act(() => hook.result.current.endDrag("a", pointerEvent(500, 10)));
+    expect(onDock).toHaveBeenCalledWith("a", "top");
+    expect(hook.result.current.mode).toBe("tiled");
   });
 
-  it("docks when a real drag ends at an edge", () => {
-    const { result, onDock } = renderFloatingLayout();
-    act(() => result.current.startDrag("one", pointer(500, 300)));
-    act(() => result.current.moveDrag("one", pointer(500, 10)));
-    act(() => result.current.endDrag("one", pointer(500, 10)));
-    expect(onDock).toHaveBeenCalledWith("one", "top");
-    expect(result.current.mode).toBe("tiled");
-  });
-});
-
-const STORAGE_KEY = "yerminal:floating-terminal-layout:v1:workspace-1";
-// Two sessions lay out as two columns with a 3% gap: (100 - 3 * 3) / 2 = 45.5% wide, height capped at 58%.
-const DEFAULTS = {
-  one: { x: 3, y: 3, width: 45.5, height: 58 },
-  two: { x: 51.5, y: 3, width: 45.5, height: 58 },
-};
-
-describe("floating terminal persistence", () => {
-  it("falls back to tiled defaults when stored data is corrupt", () => {
-    localStorage.setItem(STORAGE_KEY, "{not json");
-    const { result } = renderHook(() => useFloatingTerminalLayout("workspace-1", ["one", "two"]));
-    expect(result.current.mode).toBe("tiled");
-    expect(result.current.positions).toEqual(DEFAULTS);
-  });
-
-  it("ignores a snapshot that belongs to another workspace", () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ workspaceId: "workspace-2", mode: "floating", positions: { one: { x: 10, y: 10, width: 30, height: 30 } } }));
-    const { result } = renderHook(() => useFloatingTerminalLayout("workspace-1", ["one", "two"]));
-    expect(result.current.mode).toBe("tiled");
-    expect(result.current.positions).toEqual(DEFAULTS);
-  });
-
-  it("clamps stored rects into the canvas with a 14% minimum size", () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      workspaceId: "workspace-1",
-      mode: "floating",
-      positions: {
-        one: { x: -20, y: 150, width: 5, height: 300 },
-        two: { x: 95, y: 90, width: 30, height: 20 },
-      },
-    }));
-    const { result } = renderHook(() => useFloatingTerminalLayout("workspace-1", ["one", "two"]));
-    expect(result.current.mode).toBe("floating");
-    expect(result.current.getRect("one")).toEqual({ x: 0, y: 0, width: 14, height: 100 });
-    expect(result.current.getRect("two")).toEqual({ x: 70, y: 80, width: 30, height: 20 });
-  });
-
-  it("uses defaults for stored rects with non-numeric parts", () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ workspaceId: "workspace-1", mode: "floating", positions: { one: { x: "1", y: 2, width: 30, height: 30 } } }));
-    const { result } = renderHook(() => useFloatingTerminalLayout("workspace-1", ["one", "two"]));
-    expect(result.current.getRect("one")).toEqual(DEFAULTS.one);
-  });
-});
-
-describe("floating terminal default positions", () => {
-  const start = (sessionIds: string[]) => renderHook(({ ids }) => useFloatingTerminalLayout("workspace-1", ids), { initialProps: { ids: sessionIds } });
-  const corners = (positions: Record<string, { x: number; y: number }>) => new Set(Object.values(positions).map(({ x, y }) => `${x},${y}`));
-
-  it("does not put a terminal on the one that took the only slot before it", () => {
-    const { result, rerender } = start(["two"]);
-    const before = result.current.positions.two;
-    rerender({ ids: ["one", "two"] });
-    expect(result.current.positions.two).toEqual(before);
-    expect(corners(result.current.positions).size).toBe(2);
-  });
-
-  it("reuses the free slot after a terminal closes", () => {
-    const { result, rerender } = start(["one", "two"]);
-    rerender({ ids: ["two"] });
-    rerender({ ids: ["two", "three"] });
-    expect(result.current.positions.two).toEqual(DEFAULTS.two);
-    expect(result.current.positions.three).toEqual(DEFAULTS.one);
-  });
-
-  it("does not open on a stored position", () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ workspaceId: "workspace-1", mode: "floating", positions: { one: { x: 52, y: 4, width: 40, height: 40 } } }));
-    const { result } = start(["one", "two"]);
-    expect(result.current.positions.one).toEqual({ x: 52, y: 4, width: 40, height: 40 });
-    expect(result.current.positions.two).toEqual(DEFAULTS.one);
-  });
-
-  it("cascades when every slot is taken, and stays inside the canvas", () => {
-    const stored = { one: { x: 3, y: 3, width: 40, height: 40 }, two: { x: 51.5, y: 3, width: 40, height: 40 }, three: { x: 3, y: 51.5, width: 40, height: 40 }, four: { x: 51.5, y: 51.5, width: 40, height: 40 } };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ workspaceId: "workspace-1", mode: "floating", positions: stored }));
-    const { result, rerender } = start(["one", "two", "three", "four"]);
-    rerender({ ids: ["one", "two", "three"] });
-    rerender({ ids: ["one", "two", "three", "five"] });
-    expect(corners(result.current.positions).size).toBe(4);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ workspaceId: "workspace-1", mode: "floating", positions: { one: stored.one, two: stored.two } }));
-    const both = start(["one", "two"]);
-    both.rerender({ ids: ["two", "one", "three", "four", "five", "six", "seven"] });
-    expect(corners(both.result.current.positions).size).toBe(7);
-    for (const rect of Object.values(both.result.current.positions)) {
-      expect(rect.x + rect.width).toBeLessThanOrEqual(100);
-      expect(rect.y + rect.height).toBeLessThanOrEqual(100);
-    }
-  });
-});
-
-describe("floating terminal keyboard resize", () => {
-  it("nudges the edge named by the handle in 4% steps", () => {
-    const { result } = renderFloatingLayout();
+  it("nudges only the axis named by the handle, respects the minimum size and ignores tiled mode", () => {
+    const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: defaultArgs() });
+    const initial = hook.result.current.frame.get().poses.a;
     let handled = false;
-    act(() => { handled = result.current.nudgeResize("one", "right", "ArrowRight"); });
+    act(() => { handled = hook.result.current.nudgeResize("a", "right", "ArrowRight"); });
     expect(handled).toBe(true);
-    expect(result.current.getRect("one")).toEqual({ ...DEFAULTS.one, width: 49.5 });
+    expect(hook.result.current.frame.get().poses.a.width).toBe(initial.width + 24);
+    expect(hook.result.current.frame.get().poses.a.height).toBe(initial.height);
 
-    act(() => { result.current.nudgeResize("one", "top", "ArrowDown"); });
-    expect(result.current.getRect("one")).toEqual({ x: 3, y: 7, width: 49.5, height: 54 });
+    act(() => { hook.result.current.nudgeResize("a", "top", "ArrowDown"); });
+    expect(hook.result.current.frame.get().poses.a.height).toBe(initial.height - 24);
+    expect(hook.result.current.frame.get().poses.a.y).toBe(initial.y + 24);
+    expect(hook.result.current.nudgeResize("a", "bottom", "ArrowLeft")).toBe(false);
+    expect(hook.result.current.nudgeResize("a", "left", "ArrowUp")).toBe(false);
 
-    act(() => { result.current.nudgeResize("one", "left", "ArrowLeft"); });
-    expect(result.current.getRect("one")).toEqual({ x: 0, y: 7, width: 52.5, height: 54 });
+    act(() => hook.result.current.setMode("tiled"));
+    expect(hook.result.current.nudgeResize("a", "right", "ArrowRight")).toBe(false);
   });
 
-  it("keeps the pixel minimum width of the canvas (240px of 1000px = 24%)", () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ workspaceId: "workspace-1", mode: "floating", positions: { one: { x: 10, y: 10, width: 26, height: 30 } } }));
-    const { result } = renderFloatingLayout();
-    act(() => { result.current.nudgeResize("one", "right", "ArrowLeft"); });
-    expect(result.current.getRect("one").width).toBe(24);
+  it("keeps manual positions per layout and restores them when switching back", () => {
+    const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: defaultArgs() });
+    act(() => hook.result.current.startDrag("a", pressTitle(hook.result.current, "a", 300)));
+    act(() => hook.result.current.moveDrag("a", pointerEvent(390, 345)));
+    act(() => hook.result.current.endDrag("a", pointerEvent(390, 345)));
+    act(() => hook.result.current.setMotion("off"));
+    act(() => hook.result.current.zoom100());
+    const moved = hook.result.current.frame.get().poses.a;
+    expect(moved.x).not.toBe(hook.result.current.frame.get().poses.b.x);
+    act(() => hook.result.current.setLayout("lanes"));
+    expect(hook.result.current.layout).toBe("lanes");
+    const lanesRect = hook.result.current.frame.get().poses.a;
+    expect({ x: lanesRect.x, y: lanesRect.y }).not.toEqual({ x: moved.x, y: moved.y });
+    act(() => hook.result.current.setLayout("constellations"));
+    act(() => hook.result.current.zoom100());
+    expect(hook.result.current.frame.get().poses.a).toMatchObject({ x: moved.x, y: moved.y, width: moved.width, height: moved.height });
   });
 
-  it("ignores keys that do not match the handle and tiled mode", () => {
-    const { result } = renderFloatingLayout();
-    expect(result.current.nudgeResize("one", "bottom", "ArrowLeft")).toBe(false);
-    act(() => result.current.setMode("tiled"));
-    expect(result.current.nudgeResize("one", "right", "ArrowRight")).toBe(false);
-    expect(result.current.getRect("one")).toEqual(DEFAULTS.one);
+  it("syncs selection when activeTerminalId changes and clears it when the terminal closes", () => {
+    const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: defaultArgs() });
+    expect(hook.result.current.selectedId).toBe("a");
+    hook.rerender(defaultArgs({ activeTerminalId: "b" }));
+    expect(hook.result.current.selectedId).toBe("b");
+    hook.rerender(defaultArgs({ activeTerminalId: "b", terminals: [session("b")], groups: [{ id: "g1", terminalIds: ["b"] }] }));
+    expect(hook.result.current.selectedId).toBe("b");
+    hook.rerender(defaultArgs({ activeTerminalId: null, terminals: [], groups: [{ id: "g1", terminalIds: [] }] }));
+    expect(hook.result.current.selectedId).toBeNull();
+    void spaceStorageKey;
   });
 });

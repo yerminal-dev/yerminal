@@ -75,6 +75,15 @@ describe("useTerminalAttention", () => {
     expect(terminalAttentionIds().has("b")).toBe(false);
   });
 
+  it("keeps badges while the view is empty during a workspace switch", async () => {
+    const view = render(<Harness {...base} visibleTerminalIds={[]} />);
+    await act(async () => undefined);
+    await emit("terminal-attention", { sessionId: "b", source: "signal", title: "x", body: null });
+    expect(terminalAttentionIds().has("b")).toBe(true);
+    await act(async () => { view.rerender(<Harness {...base} visibleTerminalIds={["a"]} />); });
+    expect(terminalAttentionIds().has("b")).toBe(true);
+  });
+
   it("reveals the terminal when its toast is clicked", async () => {
     const onReveal = vi.fn();
     await act(async () => { render(<Harness {...base} onReveal={onReveal} />); });

@@ -1,0 +1,97 @@
+/* Input layer of a card. The scene canvas paints everything except the real terminal and the controls. */
+.space-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  transform-origin: 0 0;
+  will-change: transform;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+.space-card:focus { outline: none; }
+.space-card:focus-visible { outline: 2px solid var(--theme-accent, #ffc665); }
+.space-card[data-filtered="true"] { visibility: hidden; pointer-events: none; }
+.space-card:not([data-interactive="true"]) { cursor: pointer; }
+
+/* A terminal that is not shown keeps its size but leaves the card, so xterm pauses its own drawing. */
+.space-card-terminal {
+  position: absolute;
+  top: 40px;
+  left: 0;
+  overflow: hidden;
+  background: var(--theme-terminal, #101114);
+  clip-path: inset(0 1px 1px 1px);
+  opacity: 0;
+  transform: translateX(-200vw);
+  pointer-events: none;
+}
+.space-card-terminal > * { width: 100%; height: 100%; }
+.space-card[data-live="true"] .space-card-terminal { opacity: 1; transform: none; transition: opacity 140ms linear; }
+.space-card[data-live="true"][data-status="exited"] .space-card-terminal { opacity: .62; }
+.space-card[data-full-zoom="true"][data-interactive="true"] .space-card-terminal { pointer-events: auto; }
+
+.space-card-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  transform-origin: 0 0;
+}
+.space-card[data-full-zoom="true"] .space-card-row { cursor: grab; }
+.space-card-name { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; white-space: nowrap; color: transparent; font-size: 12px; line-height: 24px; }
+.space-card-name-editor { display: inline-flex; flex: 0 1 200px; min-width: 0; max-width: 100%; }
+.app-shell[data-theme] .space-card-name-editor .pane-rename { flex: 1 1 auto; min-width: 0; width: 100%; max-width: 100%; height: 22px; }
+.space-card-actions { display: none; flex: none; align-items: center; gap: 2px; }
+.space-card[data-full-zoom="true"]:is(:hover, :focus-within, [data-selected="true"]) .space-card-actions { display: inline-flex; }
+.space-card-action {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--theme-border, #3d3333);
+  border-radius: 5px;
+  background: var(--theme-surface, #19171a);
+  color: var(--theme-text, #f2eee8);
+  cursor: pointer;
+}
+.space-card-action:hover { border-color: var(--theme-accent, #ffc665); background: var(--theme-hover, var(--theme-raised, #211e22)); }
+.space-card-action svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.space-card-resize {
+  display: none;
+  position: absolute;
+  z-index: 8;
+  border: 0;
+  touch-action: none;
+  pointer-events: auto;
+}
+.space-card[data-full-zoom="true"] .space-card-resize { display: block; }
+.space-card-resize.left, .space-card-resize.right { top: 40px; bottom: 8px; width: 8px; cursor: ew-resize; }
+.space-card-resize.left { left: 0; }
+.space-card-resize.right { right: 0; }
+.space-card-resize.top, .space-card-resize.bottom { right: 8px; left: 8px; height: 8px; cursor: ns-resize; }
+.space-card-resize.top { top: 0; }
+.space-card-resize.bottom { bottom: 0; }
+.space-card-resize.corner {
+  width: 14px;
+  height: 14px;
+  border: 1px solid color-mix(in srgb, var(--theme-accent, #ffc665) 60%, transparent);
+  border-radius: 4px;
+  background: var(--theme-raised, #211e22);
+  opacity: .75;
+}
+.space-card-resize.top-left { top: 44px; left: 4px; cursor: nwse-resize; }
+.space-card-resize.top-right { top: 44px; right: 4px; cursor: nesw-resize; }
+.space-card-resize.bottom-left { bottom: 4px; left: 4px; cursor: nesw-resize; }
+.space-card-resize.bottom-right { right: 4px; bottom: 4px; cursor: nwse-resize; }

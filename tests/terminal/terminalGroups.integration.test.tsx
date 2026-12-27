@@ -306,6 +306,26 @@ describe("terminal right-click menus", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu", { name: /actions$/ })).not.toBeInTheDocument());
   });
+
+  it("renames a terminal inline in its Free mode card header from the sidebar menu", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("create_terminal", expect.anything()));
+    await screen.findByTestId("mock-terminal");
+    fireEvent.click([...document.querySelectorAll<HTMLButtonElement>(".floating-terminal-mode-toggle button")].find((button) => button.textContent?.trim() === "Free")!);
+    await waitFor(() => expect(document.querySelectorAll(".space-card")).toHaveLength(1));
+    const entry = document.querySelector<HTMLElement>(".ts-card")!;
+    fireEvent.contextMenu(entry);
+    const menu = await screen.findByRole("menu", { name: /actions$/ });
+    await user.click(within(menu).getByRole("menuitem", { name: "Rename" }));
+    const input = await screen.findByRole("textbox", { name: /^New name for / }) as HTMLInputElement;
+    expect(input.closest(".space-card")).toBeTruthy();
+    expect(input).toHaveFocus();
+    await user.clear(input);
+    await user.type(input, "Release build{Enter}");
+    await waitFor(() => expect(document.querySelector(".space-card-name")?.textContent).toBe("Release build"));
+    expect(document.querySelector(".ts-card .workspace-terminal-name")?.textContent).toBe("Release build");
+  });
 });
 
 describe("remembered terminal view per group", () => {
@@ -343,6 +363,42 @@ describe("remembered terminal view per group", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(visiblePanes()).toHaveLength(2));
     expect(screen.queryByText("Focused")).not.toBeInTheDocument();
+  });
+
+  it("focuses a terminal from another group on its own group and makes it active when Focus is clicked", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("create_terminal", expect.anything()));
+    await addTerminal(user, 2);
+    const [targetId, otherId] = [...document.querySelectorAll<HTMLElement>("[data-testid='mock-terminal']")].map((terminal) => terminal.dataset.sessionId!);
+    await groupAction(user, "New group");
+    await addTerminal(user, 3);
+    fireEvent.click([...document.querySelectorAll<HTMLButtonElement>(".floating-terminal-mode-toggle button")].find((button) => button.textContent?.trim() === "Free")!);
+    await waitFor(() => expect(document.querySelectorAll(".space-card")).toHaveLength(3));
+    const targetWindow = document.querySelector<HTMLElement>(`.space-card[data-card-id="${targetId}"]`)!;
+    const targetName = targetWindow.querySelector(".space-card-name")?.textContent ?? "";
+    await user.click(within(targetWindow).getByRole("button", { name: /^Focus / }));
+    await waitFor(() => expect(document.querySelector(".terminal-layout-scrollport.is-space")).toBeNull());
+    expect(selectorName()).toBe("Terminal 1");
+    expect(screen.getByText("Focused")).toBeInTheDocument();
+    const visible = visiblePanes();
+    expect(visible).toHaveLength(1);
+    expect(within(visible[0]).getByTestId("mock-terminal").dataset.sessionId).toBe(targetId);
+    expect(visible[0]).toHaveAttribute("data-active", "true");
+    expect(document.querySelector(".pane-live-status")?.textContent).toContain(targetName);
+    expect(document.querySelector(".ts-card.selected, .ts-tree-row.selected")?.textContent).toContain(targetName);
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(visiblePanes()).toHaveLength(2));
+    const otherPane = document.querySelector<HTMLElement>(`.terminal-pane-frame[data-terminal-id="${otherId}"]`)!;
+    const otherName = otherPane.querySelector(".terminal-pane-title")?.textContent ?? "";
+    await user.click(within(otherPane).getByRole("button", { name: /^Focus / }));
+    await waitFor(() => expect(visiblePanes()).toHaveLength(1));
+    const otherShown = visiblePanes()[0];
+    expect(otherShown.dataset.terminalId).toBe(otherId);
+    expect(otherShown).toHaveAttribute("data-active", "true");
+    expect(document.querySelector(".pane-live-status")?.textContent).toContain(otherName);
+    expect(document.querySelector(".ts-card.selected, .ts-tree-row.selected")?.textContent).toContain(otherName);
   });
 
   it("remembers a group's focused terminal and restores it when coming back", async () => {
