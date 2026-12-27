@@ -30,13 +30,6 @@ export function SpaceLinksLayer({
   onSelectGroup: (id: string) => void;
 }) {
   return <>
-    {groups.map((group) => <div
-      key={`region-${group.id}`}
-      className="space-group-region"
-      data-group={group.id}
-      data-dim={filter !== "all" && group.id !== filter ? "true" : undefined}
-      style={{ left: group.bounds.x, top: group.bounds.y, width: group.bounds.width, height: group.bounds.height }}
-    />)}
     <svg
       className="space-links"
       viewBox={`${worldBounds.x} ${worldBounds.y} ${worldBounds.width} ${worldBounds.height}`}

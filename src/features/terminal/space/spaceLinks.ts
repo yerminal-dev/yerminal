@@ -8,6 +8,10 @@ export type SpaceTerminalRef = {
   exited?: boolean;
 };
 
+export const LINK_OPACITY: Readonly<Record<SpaceAgentState, number>> = {
+  running: 0.75, waiting: 1, reported: 0.9, exited: 0.45,
+};
+
 export type SpaceLink = {
   id: string;
   parentId: string;
@@ -71,4 +75,10 @@ export function spaceLinkPath(parent: SpaceRect, child: SpaceRect, layout: Space
   const x2 = x0 + (dx * 2) / 3 + normalX * bow;
   const y2 = y0 + (dy * 2) / 3 + normalY * bow;
   return `M ${x0.toFixed(1)} ${y0.toFixed(1)} C ${x1.toFixed(1)} ${y1.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}, ${x3.toFixed(1)} ${y3.toFixed(1)}`;
+}
+
+/** Links fade out as the card grows into the terminal (1 until progress 0, 0 from 0.45). */
+export function spaceLinkFade(progress: number): number {
+  const t = Math.min(1, Math.max(0, (Number.isFinite(progress) ? progress : 0) / 0.45));
+  return 1 - t * t * (3 - 2 * t);
 }

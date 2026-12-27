@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentStateFor, buildSpaceLinks, spaceLinkPath, waitingTerminals } from "../../../src/features/terminal/space/spaceLinks";
+import { agentStateFor, buildSpaceLinks, LINK_OPACITY, spaceLinkFade, spaceLinkPath, waitingTerminals } from "../../../src/features/terminal/space/spaceLinks";
 
 describe("space links and agent states", () => {
   it("derives running, waiting, reported and exited states", () => {
@@ -35,5 +35,14 @@ describe("space links and agent states", () => {
     const child = { x: 500, y: 0, width: 200, height: 100 };
     expect(spaceLinkPath(parent, child, "constellations")).toMatch(/^M .* C .*$/);
     expect(spaceLinkPath(parent, child, "lanes", -40)).toContain("-40.0");
+  });
+
+  it("fades links out as the card grows to the terminal", () => {
+    expect(spaceLinkFade(0)).toBe(1);
+    expect(spaceLinkFade(0.225)).toBeCloseTo(0.5);
+    expect(spaceLinkFade(0.45)).toBe(0);
+    expect(spaceLinkFade(1)).toBe(0);
+    expect(spaceLinkFade(Number.NaN)).toBe(1);
+    expect(LINK_OPACITY).toEqual({ running: 0.75, waiting: 1, reported: 0.9, exited: 0.45 });
   });
 });
