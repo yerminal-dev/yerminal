@@ -31,14 +31,6 @@ export function setSpaceLook(next: SpaceLook | null): void {
   notify();
 }
 
-export function clearSpaceLook(workspaceId?: string): void {
-  if (!active) return;
-  if (workspaceId && look.workspaceId !== workspaceId) return;
-  active = false;
-  look = EMPTY;
-  notify();
-}
-
 export function getSpaceLook(): SpaceLook {
   return active ? look : EMPTY;
 }

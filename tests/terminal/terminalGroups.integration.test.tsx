@@ -354,9 +354,9 @@ describe("remembered terminal view per group", () => {
     await groupAction(user, "New group");
     await addTerminal(user, 3);
     fireEvent.click([...document.querySelectorAll<HTMLButtonElement>(".floating-terminal-mode-toggle button")].find((button) => button.textContent?.trim() === "Free")!);
-    await waitFor(() => expect(document.querySelectorAll(".space-window")).toHaveLength(3));
-    const targetWindow = document.querySelector<HTMLElement>(`.space-window[data-space-terminal-id="${targetId}"]`)!;
-    const targetName = targetWindow.querySelector(".terminal-pane-title")?.textContent ?? "";
+    await waitFor(() => expect(document.querySelectorAll(".space-card")).toHaveLength(3));
+    const targetWindow = document.querySelector<HTMLElement>(`.space-card[data-card-id="${targetId}"]`)!;
+    const targetName = targetWindow.querySelector(".space-card-name")?.textContent ?? "";
     await user.click(within(targetWindow).getByRole("button", { name: /^Focus / }));
     await waitFor(() => expect(document.querySelector(".terminal-layout-scrollport.is-space")).toBeNull());
     expect(selectorName()).toBe("Terminal 1");

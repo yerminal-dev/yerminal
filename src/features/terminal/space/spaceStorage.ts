@@ -43,8 +43,6 @@ export type SpaceDoc = {
 
 export type SpaceStorage = Pick<Storage, "getItem"> & Partial<Pick<Storage, "setItem" | "key" | "length">>;
 
-export const IDENTITY_SPACE_QUAT: SpaceQuat = { x: 0, y: 0, z: 0, w: 1 };
-
 function emptyByLayout<T>(): Record<SpaceLayoutKind, Record<string, T>> {
   return { constellations: {}, lanes: {}, orbit: {} };
 }

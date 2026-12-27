@@ -116,8 +116,8 @@ describe("useTerminalSpace hook: late restore lifecycle", () => {
     await wait();
     expect(Object.keys(storedDocs("w-restore").windows ?? {}).sort()).toEqual(["a", "late"]);
     expect(storedDocs("w-restore").awaiting).toEqual({});
-    expect(hook.result.current.rects.late).toMatchObject({ width: 320, height: 220 });
-    expect(hook.result.current.rects.a).toMatchObject({ width: 320, height: 220 });
+    expect(hook.result.current.frame.get().poses.late).toMatchObject({ width: 320, height: 220 });
+    expect(hook.result.current.frame.get().poses.a).toMatchObject({ width: 320, height: 220 });
     expect(storedDocs("w-restore").windowSizes?.late).toEqual({ width: 320, height: 220 });
   });
 
@@ -131,7 +131,7 @@ describe("useTerminalSpace hook: late restore lifecycle", () => {
     await wait();
     expect(Object.keys(storedDocs("w-old").awaiting ?? {})).toEqual(["late"]);
     expect(storedDocs("w-old").windows).toEqual({});
-    expect(hook.result.current.rects.z).toMatchObject({ width: 320, height: 220 });
+    expect(hook.result.current.frame.get().poses.z).toMatchObject({ width: 320, height: 220 });
     expect(hook.result.current.mode).toBe("floating");
   });
 
@@ -139,11 +139,11 @@ describe("useTerminalSpace hook: late restore lifecycle", () => {
     localStorage.clear();
     writeSpaceDoc("w-drag", savedDoc({ a: rect(100, 100), late: rect(1200, 700) }));
     const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: propsFor("w-drag", ["a"], true) });
-    const initial = hook.result.current.rects.a;
+    const initial = hook.result.current.frame.get().poses.a;
     act(() => hook.result.current.startDrag("a", pointer(200, 200)));
     act(() => hook.result.current.moveDrag("a", pointer(320, 260)));
     act(() => hook.result.current.endDrag("a", pointer(320, 260)));
-    const moved = hook.result.current.rects.a;
+    const moved = hook.result.current.frame.get().poses.a;
     expect(moved.x).toBeGreaterThan(initial.x);
     expect(moved.y).toBeGreaterThan(initial.y);
     hook.rerender(propsFor("w-drag", ["a", "late"], true));
@@ -188,8 +188,8 @@ describe("useTerminalSpace hook: late restore lifecycle", () => {
     hook.rerender(propsFor("w-slot", ["new", "a"], true));
     hook.rerender(propsFor("w-slot", ["new", "a", "b"], false));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
-    const added = hook.result.current.rects.new;
-    const b = hook.result.current.rects.b;
+    const added = hook.result.current.frame.get().poses.new;
+    const b = hook.result.current.frame.get().poses.b;
     const overlaps = added.x < b.x + b.width && b.x < added.x + added.width && added.y < b.y + b.height && b.y < added.y + added.height;
     expect(overlaps).toBe(false);
     expect(b).toMatchObject({ width: 320, height: 220 });

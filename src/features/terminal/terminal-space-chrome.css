@@ -35,11 +35,9 @@
 .terminal-layout-scrollport.is-space .floating-terminal-dock-guide { transition: opacity 100ms ease; }
 
 @media (prefers-reduced-motion: reduce) {
-  .space-link, .space-window[data-waiting="true"]::after, .space-window[data-status="waiting"]::after { animation: none !important; }
-  .space-window, .space-resize-handle, .space-toolbar button, .space-group-label { transition: none !important; }
+  .space-link { animation: none !important; }
+  .space-toolbar button, .space-group-label { transition: none !important; }
 }
-.terminal-layout-scrollport[data-space-animation="off"] .space-window,
-.terminal-layout-scrollport[data-space-animation="off"] .space-resize-handle,
 .terminal-layout-scrollport[data-space-animation="off"] .space-group-label { transition: none; }
 
 @media (max-width: 1180px) {

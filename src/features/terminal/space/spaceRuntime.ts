@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { defaultSpaceDoc, readSpaceDoc, splitSavedWindows, type SpaceDoc, type SpaceManualByLayout, type SpaceWindow } from "./spaceStorage";
+import { readSpaceDoc, splitSavedWindows, type SpaceDoc, type SpaceManualByLayout, type SpaceWindow } from "./spaceStorage";
 import type { SpaceCamera } from "./spaceTypes";
 
 export const FLIGHT_MS = 460;
@@ -52,6 +52,3 @@ export function sameCamera(first: SpaceCamera, second: SpaceCamera): boolean {
   return first.x === second.x && first.y === second.y && first.z === second.z;
 }
 
-export function emptySnapshot(workspaceId: string): SpaceSnapshot {
-  return { workspaceId, doc: defaultSpaceDoc() };
-}

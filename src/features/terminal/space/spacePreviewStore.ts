@@ -67,9 +67,6 @@ export function getTerminalPreviewLines(sessionId: string): readonly string[] {
   return previews.get(sessionId)?.lines ?? EMPTY_LINES;
 }
 
-export function getTerminalPreviewUpdatedAt(sessionId: string): number {
-  return previews.get(sessionId)?.updatedAt ?? 0;
-}
 
 export function subscribeTerminalPreview(listener: () => void): () => void {
   listeners.add(listener);

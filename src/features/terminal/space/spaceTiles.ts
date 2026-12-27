@@ -209,10 +209,3 @@ export function computeSpaceTiles(input: SpaceTileInput, layout: SpaceTileLayout
   const bounds = unionRect(order.map((id) => tiles[id].rect));
   return { tiles, order, groupBounds, bounds };
 }
-
-/** Returns the layout rects shifted by the original tile-space manual offsets. */
-export function offsetTileRect(tile: SpaceTile, tileOffset?: { x: number; y: number }): SpaceRect {
-  const dx = tileOffset && Number.isFinite(tileOffset.x) ? tileOffset.x : 0;
-  const dy = tileOffset && Number.isFinite(tileOffset.y) ? tileOffset.y : 0;
-  return { x: tile.rect.x + dx, y: tile.rect.y + dy, width: tile.rect.width, height: tile.rect.height };
-}

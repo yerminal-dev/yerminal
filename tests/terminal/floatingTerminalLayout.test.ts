@@ -80,16 +80,16 @@ describe("useTerminalSpace hook interactions", () => {
 
   it("nudges only the axis named by the handle, respects the minimum size and ignores tiled mode", () => {
     const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: defaultArgs() });
-    const initial = hook.result.current.rects.a;
+    const initial = hook.result.current.frame.get().poses.a;
     let handled = false;
     act(() => { handled = hook.result.current.nudgeResize("a", "right", "ArrowRight"); });
     expect(handled).toBe(true);
-    expect(hook.result.current.rects.a.width).toBe(initial.width + 24);
-    expect(hook.result.current.rects.a.height).toBe(initial.height);
+    expect(hook.result.current.frame.get().poses.a.width).toBe(initial.width + 24);
+    expect(hook.result.current.frame.get().poses.a.height).toBe(initial.height);
 
     act(() => { hook.result.current.nudgeResize("a", "top", "ArrowDown"); });
-    expect(hook.result.current.rects.a.height).toBe(initial.height - 24);
-    expect(hook.result.current.rects.a.y).toBe(initial.y + 24);
+    expect(hook.result.current.frame.get().poses.a.height).toBe(initial.height - 24);
+    expect(hook.result.current.frame.get().poses.a.y).toBe(initial.y + 24);
     expect(hook.result.current.nudgeResize("a", "bottom", "ArrowLeft")).toBe(false);
     expect(hook.result.current.nudgeResize("a", "left", "ArrowUp")).toBe(false);
 
@@ -102,14 +102,14 @@ describe("useTerminalSpace hook interactions", () => {
     act(() => hook.result.current.startDrag("a", pointerEvent(300, 300)));
     act(() => hook.result.current.moveDrag("a", pointerEvent(390, 345)));
     act(() => hook.result.current.endDrag("a", pointerEvent(390, 345)));
-    const moved = hook.result.current.rects.a;
-    expect(moved.x).not.toBe(hook.result.current.rects.b.x);
+    const moved = hook.result.current.frame.get().poses.a;
+    expect(moved.x).not.toBe(hook.result.current.frame.get().poses.b.x);
     act(() => hook.result.current.setLayout("lanes"));
     expect(hook.result.current.layout).toBe("lanes");
-    const lanesRect = hook.result.current.rects.a;
+    const lanesRect = hook.result.current.frame.get().poses.a;
     expect({ x: lanesRect.x, y: lanesRect.y }).not.toEqual({ x: moved.x, y: moved.y });
     act(() => hook.result.current.setLayout("constellations"));
-    expect(hook.result.current.rects.a).toMatchObject({ x: moved.x, y: moved.y, width: moved.width, height: moved.height });
+    expect(hook.result.current.frame.get().poses.a).toMatchObject({ x: moved.x, y: moved.y, width: moved.width, height: moved.height });
   });
 
   it("syncs selection when activeTerminalId changes and clears it when the terminal closes", () => {

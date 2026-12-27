@@ -1,12 +1,12 @@
-import type { DetailResult } from "./spaceDetail";
 import type { SpaceFrameSource } from "./spaceFrame";
 import type { SpaceLink } from "./spaceLinks";
-import type { SpaceGroupInfo } from "./spaceLayouts";
-import type { SpaceMotion } from "./spaceModel";
-import type { SpaceCamera, SpaceDetail, SpaceFilter, SpaceLayoutKind, SpacePoint, SpaceRect, SpaceSize, TerminalDockEdge, TerminalLayoutMode } from "./spaceTypes";
+import type { SpaceMotion, SpaceTileKind } from "./spaceModel";
+import type { SpaceCamera, SpaceDetail, SpaceFilter, SpaceLayoutKind, SpacePoint, SpaceSize, TerminalDockEdge, TerminalLayoutMode } from "./spaceTypes";
 import type { MutableRefObject } from "react";
 import type { TerminalSession } from "../terminalTypes";
 import type { SpaceInteractionControls } from "./useSpaceInteractions";
+
+export type SpaceCardMeta = { kind: SpaceTileKind; tileSize: SpaceSize };
 
 export type TerminalSpaceController = {
   mode: TerminalLayoutMode;
@@ -18,10 +18,11 @@ export type TerminalSpaceController = {
   setFilter: (filter: SpaceFilter) => void;
   animationOn: boolean;
   reducedMotion: boolean;
-  toggleAnimation: () => void;
   motion: SpaceMotion;
   setMotion: (motion: SpaceMotion) => void;
   frame: SpaceFrameSource;
+  windowSizes: Readonly<Record<string, SpaceSize>>;
+  cardMeta: Readonly<Record<string, SpaceCardMeta>>;
   resetView: () => void;
   turnScene: (dx: number, dy: number) => void;
   endTurn: (dx: number, dy: number, dt: number) => void;
@@ -33,13 +34,8 @@ export type TerminalSpaceController = {
   viewportVisible: boolean;
   selectedId: string | null;
   selectTerminal: (sessionId: string | null, focusTerminal?: boolean) => void;
-  rects: Record<string, SpaceRect>;
-  groupBounds: Record<string, SpaceRect>;
-  groups: SpaceGroupInfo[];
   groupOf: Record<string, string>;
-  worldBounds: SpaceRect;
   links: SpaceLink[];
-  detail: DetailResult;
   detailFor: (sessionId: string) => SpaceDetail;
   interactiveFor: (sessionId: string) => boolean;
   isFiltered: (sessionId: string) => boolean;

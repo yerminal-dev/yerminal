@@ -47,11 +47,6 @@ export function buildSpaceLinks(terminals: readonly SpaceTerminalRef[]): SpaceLi
   return links;
 }
 
-export function linkStateOf(link: SpaceLink, terminals: readonly SpaceTerminalRef[]): SpaceAgentState {
-  const child = terminals.find((terminal) => terminal.id === link.childId);
-  return child ? agentStateFor(child) ?? link.state : link.state;
-}
-
 export function spaceLinkPath(parent: SpaceRect, child: SpaceRect, layout: SpaceLayoutKind, corridorY?: number): string {
   const parentCenter = { x: parent.x + parent.width / 2, y: parent.y + parent.height / 2 };
   const childCenter = { x: child.x + child.width / 2, y: child.y + child.height / 2 };

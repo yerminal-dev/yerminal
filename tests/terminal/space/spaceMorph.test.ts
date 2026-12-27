@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  anchoredWorldPoint, DEFAULT_WINDOW_SIZE, easedProgress, findSpaceAnchor, fitSpaceCamera, morphEase, morphPhaseAlphas,
-  morphProgress, MORPH_END_ZOOM, MORPH_SPREAD_X, MORPH_SPREAD_Y, MORPH_START_ZOOM, spaceCameraAt, spacePose, spreadPoint,
+  DEFAULT_WINDOW_SIZE, easedProgress, fitSpaceCamera, morphEase, morphPhaseAlphas,
+  morphProgress, MORPH_END_ZOOM, MORPH_SPREAD_X, MORPH_SPREAD_Y, MORPH_START_ZOOM, spacePose, spreadPoint,
   tileBoundsCenter, unspreadPoint,
 } from "../../../src/features/terminal/space/spaceMorph";
 import type { SpaceTileInput } from "../../../src/features/terminal/space/spaceModel";
@@ -160,38 +160,6 @@ describe("space morph", () => {
       expect(pose.x + pose.width / 2).toBeCloseTo(spreadCenter.x, 6);
       expect(pose.y + pose.height / 2).toBeCloseTo(spreadCenter.y, 6);
     }
-  });
-
-  it("keeps the anchored card spot under the pointer while zooming", () => {
-    const layout = computeSpaceTiles(sampleInput(), "constellations");
-    const pointer = { x: 320, y: 240 };
-    const tile = layout.tiles[layout.order[0]];
-    const startZ = 0.45;
-    const startPose = spacePose(tile, layout, startZ);
-    const world: SpacePoint = {
-      x: startPose.x + startPose.width * 0.25,
-      y: startPose.y + startPose.height * 0.3,
-    };
-    const anchor = findSpaceAnchor(layout, startZ, world);
-    expect(anchor).not.toBeNull();
-    expect(anchor?.tileId).toBe(tile.id);
-    expect(anchor?.fx).toBeCloseTo(0.25, 8);
-    expect(anchor?.fy).toBeCloseTo(0.3, 8);
-    const nextZ = 0.88;
-    const camera = spaceCameraAt(pointer, { x: 0, y: 0 }, nextZ, anchor, layout);
-    const expected = anchoredWorldPoint(anchor!, layout, nextZ)!;
-    expect(camera.z).toBe(nextZ);
-    expect(camera.x + pointer.x / nextZ).toBeCloseTo(expected.x, 8);
-    expect(camera.y + pointer.y / nextZ).toBeCloseTo(expected.y, 8);
-    const nextPose = spacePose(tile, layout, nextZ);
-    expect((camera.x + pointer.x / nextZ) - nextPose.x).toBeCloseTo(nextPose.width * 0.25, 8);
-    expect((camera.y + pointer.y / nextZ) - nextPose.y).toBeCloseTo(nextPose.height * 0.3, 8);
-    const offsetCamera = spaceCameraAt(pointer, { x: 99, y: 99 }, nextZ, null, layout);
-    expect(offsetCamera).toEqual({ x: 99 - pointer.x / nextZ, y: 99 - pointer.y / nextZ, z: nextZ });
-    expect(findSpaceAnchor({ ...layout, order: [], tiles: {} }, startZ, world)).toBeNull();
-    expect(anchoredWorldPoint({ tileId: tile.id, fx: 0, fy: 0, ox: 0, oy: 0 }, layout, 0.5, undefined, {
-      [tile.id]: { x: 30, y: -20 },
-    })).not.toBeNull();
   });
 
   it("fits the tile view at or below 0.354 and keeps tiles clear of the minimap", () => {

@@ -70,11 +70,11 @@ describe("useTerminalSpace controller", () => {
     expect(hook.result.current.motion).toBe("calm");
     act(() => { hook.result.current.setMotion("off"); });
     expect(hook.result.current.motion).toBe("off");
-    const beforeWidth = hook.result.current.rects.t1.width;
+    const beforeWidth = hook.result.current.frame.get().poses.t1.width;
     let handled = false;
     act(() => { handled = hook.result.current.nudgeResize("t1", "right", "ArrowRight"); });
     expect(handled).toBe(false);
-    expect(hook.result.current.rects.t1.width).toBe(beforeWidth);
+    expect(hook.result.current.frame.get().poses.t1.width).toBe(beforeWidth);
 
     act(() => { hook.result.current.setMotion("lively"); });
     hook.unmount();
@@ -90,16 +90,16 @@ describe("useTerminalSpace controller", () => {
     };
     writeSpaceDoc(args.workspaceId, { ...doc, camera });
     const fullHook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: args });
-    const fullBeforeWidth = fullHook.result.current.rects.t1.width;
+    const fullBeforeWidth = fullHook.result.current.frame.get().poses.t1.width;
     act(() => { expect(fullHook.result.current.nudgeResize("t1", "right", "ArrowRight")).toBe(true); });
-    expect(fullHook.result.current.rects.t1.width).toBeCloseTo(fullBeforeWidth + 24, 5);
+    expect(fullHook.result.current.frame.get().poses.t1.width).toBeCloseTo(fullBeforeWidth + 24, 5);
     fullHook.unmount();
     expect(storedDoc().windowSizes.t1.width).toBeCloseTo(960 + 24, 5);
   });
 
   it("turns the orbit scene and saves the orientation in the doc", () => {
     const args = hooksArgs(4);
-    const doc = { ...defaultSpaceDoc(), layout: "orbit" as const, mode: "floating" as const, motion: "off" as const, cameraSet: true };
+    const doc = { ...defaultSpaceDoc(), layout: "orbit" as const, mode: "floating" as const, motion: "off" as const, cameraSet: true, camera: { x: 0, y: 0, z: 0.2 } };
     writeSpaceDoc(args.workspaceId, doc);
     const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: args });
     const opening = openingOrientation();

@@ -5,10 +5,6 @@ import { setSpaceLook } from "./spaceViewStore";
 import { setSpaceNavigation } from "./spaceNavigation";
 import type { TerminalSpaceController } from "./spaceController";
 
-function isFullZoom(z: number): boolean {
-  return Math.abs(z - 1) <= 1e-6;
-}
-
 export function useSpaceViewportHandlers(space: TerminalSpaceController, spaceActive: boolean, workspaceId: string) {
   const spaceRef = useRef(space);
   spaceRef.current = space;
@@ -29,12 +25,13 @@ export function useSpaceViewportHandlers(space: TerminalSpaceController, spaceAc
     }
     const current = spaceRef.current;
     const selectedId = current.selectedId;
-    const rect = selectedId ? current.rects[selectedId] : undefined;
-    const selectedNearOnScreen = Boolean(selectedId && rect && current.viewportVisible
+    const snapshot = current.frame.get();
+    const pose = selectedId ? snapshot.poses[selectedId] : undefined;
+    const selectedNearOnScreen = Boolean(selectedId && pose && current.viewportVisible
       && current.detailFor(selectedId) === "near"
-      && rectVisibleOnScreen(rect, current.getCamera(), current.viewport));
+      && rectVisibleOnScreen(pose, snapshot.camera, snapshot.viewport));
     setSpaceLook({ workspaceId, selectedId, selectedNearOnScreen });
-  }, [spaceActive, workspaceId, space.selectedId, space.rects, space.detail, space.viewportVisible, space.viewport, space.camera]);
+  }, [spaceActive, workspaceId, space.selectedId, space.viewportVisible, space.viewport, space.camera, space.frame]);
   useEffect(() => () => setSpaceLook(null), []);
 
   useEffect(() => {
@@ -51,8 +48,8 @@ export function useSpaceViewportHandlers(space: TerminalSpaceController, spaceAc
         current.zoomAtPointer(event.clientX, event.clientY, event.deltaY, event.deltaMode);
         return;
       }
-      const windowElement = target?.closest<HTMLElement>("[data-space-terminal-id]");
-      const id = windowElement?.dataset.spaceTerminalId;
+      const windowElement = target?.closest<HTMLElement>(".space-card");
+      const id = windowElement?.dataset.cardId;
       const atFullZoom = Math.abs(current.getCamera().z - 1) <= 1e-6;
       if (id && atFullZoom && current.detailFor(id) === "near") return;
       event.preventDefault();
@@ -61,31 +58,20 @@ export function useSpaceViewportHandlers(space: TerminalSpaceController, spaceAc
     };
     const onPointerMove = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      const card = target?.closest<HTMLElement>("[data-space-terminal-id]");
-      spaceRef.current.setHoveredSession(card?.dataset.spaceTerminalId ?? null);
+      const card = target?.closest<HTMLElement>(".space-card");
+      spaceRef.current.setHoveredSession(card?.dataset.cardId ?? null);
     };
     const onPointerLeave = () => spaceRef.current.setHoveredSession(null);
     const onDoubleClick = (event: MouseEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("[data-space-chrome], .space-minimap, .space-edge-marker, .space-group-label, button, input, select, textarea, [contenteditable=true], .pane-rename, .terminal-pane-title")) return;
-      const current = spaceRef.current;
-      const card = target?.closest<HTMLElement>("[data-space-terminal-id]");
-      if (card) {
-        const id = card.dataset.spaceTerminalId;
-        if (id && !isFullZoom(current.getCamera().z)) {
-          event.preventDefault();
-          current.flyToTerminal(id);
-        }
-        return;
-      }
-      if (target?.closest(".space-window")) return;
+      if (target?.closest(".space-card, [data-space-chrome], .space-minimap, .space-edge-marker, .space-group-label, button, input, select, textarea, [contenteditable=true]")) return;
       event.preventDefault();
-      current.resetView();
+      spaceRef.current.resetView();
     };
     const onContextMenu = (event: MouseEvent) => {
       if (spaceRef.current.layout !== "orbit") return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(".space-window, [data-space-chrome], .space-minimap, .space-group-label")) return;
+      if (target?.closest(".space-card, [data-space-chrome], .space-minimap, .space-group-label")) return;
       event.preventDefault();
     };
     element.addEventListener("wheel", onWheel, { capture: true, passive: false });
@@ -142,7 +128,7 @@ export function useSpaceViewportHandlers(space: TerminalSpaceController, spaceAc
     if (current.layout !== "orbit" && event.button !== 0) return;
     if (current.layout === "orbit" && event.button !== 0 && event.button !== 1 && event.button !== 2) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("[data-space-chrome], .space-minimap, .space-edge-marker, .space-window, .space-group-label, .floating-terminal-dock-guides")) return;
+    if (target?.closest("[data-space-chrome], .space-minimap, .space-edge-marker, .space-card, .space-group-label, .floating-terminal-dock-guides")) return;
     if (event.button === 2) event.preventDefault();
     current.startPan(event);
   }, [spaceActive]);

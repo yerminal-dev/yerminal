@@ -11,4 +11,3 @@ export type SpaceCamera = { x: number; y: number; z: number };
 
 export type SpaceTerminalGroup = { id: string; terminalIds: readonly string[] };
 export type SpaceTerminalRef = { id: string; parentId?: string };
-export type SpaceDockEdge = TerminalDockEdge;

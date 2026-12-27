@@ -2,18 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePageVisible } from "../../../shell/usePageVisible";
 import { useTerminalAttentionIds } from "../terminalAttentionStore";
 import { isAtFullZoom, makeSpaceZoomAnchor, rectIntersectsViewport, screenToWorld, type SpaceAnchorResolver } from "./spaceCamera";
-import type { TerminalSpaceController, UseTerminalSpaceArgs } from "./spaceController";
+import type { SpaceCardMeta, TerminalSpaceController, UseTerminalSpaceArgs } from "./spaceController";
 import { buildSpaceLinks, waitingTerminals } from "./spaceLinks";
 import type { SpaceMotion, SpacePose, SpaceQuat } from "./spaceModel";
 import { computeOrbitPlan, type SpaceOrbitPhase } from "./spaceOrbit";
-import { buildSpaceGroupInfo, buildSpacePoseForId, buildSpacePoses, fitCameraForSource, makeSpaceTileLayout, rectsFromPoses, spaceTileInput, type SpacePoseSource } from "./spacePoses";
+import { buildSpacePoseForId, buildSpacePoses, fitCameraForSource, makeSpaceTileLayout, spaceTileInput, type SpacePoseSource } from "./spacePoses";
 import { FLIGHT_MS, initSpaceSnapshot, sameCamera, SAVE_DEBOUNCE_MS, useReducedMotion, type SpaceSnapshot } from "./spaceRuntime";
 import { writeSpaceDoc } from "./spaceStorage";
 import type { SpaceTrackballGlide } from "./spaceTrackball";
 import type { SpaceCamera, SpaceDetail, SpaceRect, SpaceSize } from "./spaceTypes";
 import { useSpaceCamera } from "./useSpaceCamera";
 import { useSpaceControllerFrame } from "./useSpaceControllerFrame";
-import { useSpaceDetailState } from "./useSpaceDetailState";
 import { useSpaceDocActions } from "./useSpaceDocActions";
 import { useSpaceInteractions } from "./useSpaceInteractions";
 import { useSpaceNavigation } from "./useSpaceNavigation";
@@ -42,7 +41,6 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   const viewportStateRef = useRef(viewport);
   viewportStateRef.current = viewport;
   const detailTickRef = useRef<(() => void) | null>(null);
-  const refreshDetailRef = useRef<() => void>(() => {});
   const refreshFrameRef = useRef<() => void>(() => {});
   const cameraCheckDoneRef = useRef<string | null>(null);
   const previousLayoutRef = useRef<string | null>(null);
@@ -139,7 +137,6 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   }, [poseSource]);
 
   const applyCameraCommit = useCallback((next: SpaceCamera) => {
-    refreshDetailRef.current();
     setSnapshot((current) => {
       if (current.workspaceId !== workspaceId || (current.doc.camera.x === next.x && current.doc.camera.y === next.y && current.doc.camera.z === next.z)) return current;
       return { ...current, doc: { ...current.doc, camera: next, cameraSet: true } };
@@ -158,16 +155,9 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   });
 
   const renderPoseResult = buildSpacePoses(poseSource(spaceCamera.getCamera().z));
-  const rects = rectsFromPoses(renderPoseResult.poses);
-  rectsRef.current = rects;
   groupOfRef.current = renderPoseResult.groupOf;
   const effectiveFilter = doc.filter === "all" || groups.some((group) => group.id === doc.filter) ? doc.filter : "all";
   const isFiltered = useCallback((sessionId: string) => effectiveFilter !== "all" && renderPoseResult.groupOf[sessionId] !== effectiveFilter, [effectiveFilter, renderPoseResult]);
-  const detailWindows = useMemo(() => Object.entries(rects)
-    .filter(([id]) => !isFiltered(id))
-    .map(([id, rect]) => ({ id, rect })), [rects, isFiltered]);
-  const detailState = useSpaceDetailState(detailWindows, viewport, spaceCamera.getCamera);
-  refreshDetailRef.current = detailState.refresh;
 
   const [fullZoom, setFullZoom] = useState(() => isAtFullZoom(camera.z));
   const fullZoomRef = useRef(fullZoom);
@@ -178,15 +168,26 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     setFullZoom(next);
   }, [spaceCamera]);
   fullZoomRef.current = fullZoom;
-  detailTickRef.current = () => { detailState.tick(); updateFullZoom(); };
-  const detail = detailState.detail;
+  detailTickRef.current = updateFullZoom;
   const links = useMemo(() => buildSpaceLinks(terminals), [terminals]);
   const waitingIds = useMemo(() => waitingTerminals(terminals, attentionIds).map((terminal) => terminal.id), [terminals, attentionIds]);
   waitingRef.current = waitingIds;
-  const grouping = useMemo(
-    () => buildSpaceGroupInfo(groups, sessionIds, renderPoseResult.groupOf, renderPoseResult.poses),
-    [groups, sessionIds, parentKey, sessionIdsKey, renderPoseResult],
-  );
+  const cardMeta = useMemo(() => {
+    const meta: Record<string, SpaceCardMeta> = {};
+    if (doc.layout === "orbit") {
+      if (orbitPlan) {
+        for (const tile of Object.values(orbitPlan.tiles)) {
+          meta[tile.id] = { kind: tile.kind, tileSize: { width: tile.width, height: tile.height } };
+        }
+      }
+    } else if (tileLayout) {
+      for (const id of tileLayout.order) {
+        const tile = tileLayout.tiles[id];
+        if (tile) meta[id] = { kind: tile.kind, tileSize: { width: tile.rect.width, height: tile.rect.height } };
+      }
+    }
+    return meta;
+  }, [doc.layout, tileLayout, orbitPlan]);
 
   const selectTerminal = useCallback((sessionId: string | null, focusTerminal = true) => {
     setSelectedId(sessionId);
@@ -245,10 +246,8 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   const liveSet = useMemo(() => new Set(liveIds), [liveIds]);
   const detailFor = useCallback((sessionId: string): SpaceDetail => {
     if (isFiltered(sessionId)) return "far";
-    if (liveSet.has(sessionId)) return "near";
-    const level = detail.levels[sessionId] ?? "far";
-    return level === "near" ? "mid" : level;
-  }, [detail, isFiltered, liveSet]);
+    return liveSet.has(sessionId) ? "near" : "mid";
+  }, [isFiltered, liveSet]);
   const interactiveFor = useCallback((sessionId: string) => fullZoom && detailFor(sessionId) === "near", [detailFor, fullZoom]);
 
   useEffect(() => {
@@ -360,10 +359,11 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     setFilter: actions.setFilter,
     animationOn,
     reducedMotion,
-    toggleAnimation: actions.toggleAnimation,
     motion: effectiveMotion,
     setMotion: actions.setMotion,
     frame,
+    windowSizes: doc.windowSizes,
+    cardMeta,
     resetView: navigation.resetView,
     turnScene: actions.turnScene,
     endTurn: actions.endTurn,
@@ -375,13 +375,8 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     viewportVisible,
     selectedId,
     selectTerminal,
-    rects,
-    groupBounds: grouping.groupBounds,
-    groups: grouping.groups,
     groupOf: renderPoseResult.groupOf,
-    worldBounds: grouping.worldBounds,
     links,
-    detail,
     detailFor,
     interactiveFor,
     isFiltered,

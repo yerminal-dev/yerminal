@@ -109,7 +109,7 @@ export function useSpaceWindowSync({
       }
       for (const id of Object.keys(windowSizes)) {
         if (present.has(id) || awaiting[id]) continue;
-        if (seenIdsRef.current.has(id) || !restoring) {
+        if (seenIdsRef.current.has(id)) {
           windowSizes = { ...windowSizes };
           delete windowSizes[id];
           changed = true;
@@ -134,7 +134,6 @@ export function useSpaceWindowSync({
           promoteAwaiting(id);
         } else if (!restoring) {
           delete awaiting[id];
-          removeEverywhere(id);
           changed = true;
         }
       }

@@ -63,14 +63,6 @@ export function boundsOfRects(rects: Iterable<SpaceRect>): SpaceRect {
   return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
 }
 
-export function unionRects(first: SpaceRect, second: SpaceRect): SpaceRect {
-  const minX = Math.min(first.x, second.x);
-  const minY = Math.min(first.y, second.y);
-  const maxX = Math.max(first.x + first.width, second.x + second.width);
-  const maxY = Math.max(first.y + first.height, second.y + second.height);
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-}
-
 export function centerOnPoint(point: SpacePoint, viewport: SpaceSize, zoom: number): SpaceCamera {
   const z = clampZoom(zoom);
   return { x: point.x - viewport.width / (2 * z), y: point.y - viewport.height / (2 * z), z };
@@ -94,11 +86,6 @@ export function fitRectInViewport(rect: SpaceRect, viewport: SpaceSize, padding:
 export function smoothstep(t: number): number {
   const clamped = Math.min(1, Math.max(0, t));
   return clamped * clamped * (3 - 2 * clamped);
-}
-
-export function easeInOutCubic(t: number): number {
-  const clamped = Math.min(1, Math.max(0, t));
-  return clamped < 0.5 ? 4 * clamped * clamped * clamped : 1 - Math.pow(-2 * clamped + 2, 3) / 2;
 }
 
 /** Flights ease with smoothstep; zoom interpolates in log space so equal steps feel equal. */

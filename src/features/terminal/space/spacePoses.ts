@@ -3,10 +3,9 @@ import { DEFAULT_WINDOW_SIZE, MORPH_SPREAD_X, MORPH_SPREAD_Y, easedProgress, fit
 import type { SpacePose, SpaceQuat, SpaceTileInput, SpaceTileLayout } from "./spaceModel";
 import { orbitFitCamera, orbitPoses, type SpaceOrbitLabel, type SpaceOrbitPhase, type SpaceOrbitPlan, type SpaceOrbitRing } from "./spaceOrbit";
 import { computeSpaceTiles } from "./spaceTiles";
-import type { SpaceGroupInfo } from "./spaceLayouts";
 import type { SpaceCamera, SpaceLayoutKind, SpacePoint, SpaceRect, SpaceSize } from "./spaceTypes";
 
-export const UNGROUPED_GROUP_ID = "__ungrouped__";
+const UNGROUPED_GROUP_ID = "__ungrouped__";
 
 export type SpacePoseSource = {
   layout: SpaceLayoutKind;
@@ -19,7 +18,7 @@ export type SpacePoseSource = {
   phase?: SpaceOrbitPhase;
 };
 
-export type SpacePoseResult = {
+type SpacePoseResult = {
   poses: Record<string, SpacePose>;
   rings: readonly SpaceOrbitRing[];
   labels: readonly SpaceOrbitLabel[];
@@ -105,37 +104,6 @@ export function rectsFromPoses(poses: Readonly<Record<string, SpacePose>>): Reco
   return rects;
 }
 
-export function buildSpaceGroupInfo(
-  groups: readonly { id: string; terminalIds: readonly string[] }[],
-  terminalIds: readonly string[],
-  groupOf: Readonly<Record<string, string>>,
-  poses: Readonly<Record<string, SpacePose>>,
-): { groupBounds: Record<string, SpaceRect>; groups: SpaceGroupInfo[]; worldBounds: SpaceRect } {
-  const order: string[] = [];
-  for (const group of groups) {
-    const id = normalizeGroupId(group.id);
-    if (!order.includes(id)) order.push(id);
-  }
-  if (terminalIds.some((id) => poses[id] && groupOf[id] === UNGROUPED_GROUP_ID) && !order.includes(UNGROUPED_GROUP_ID)) {
-    order.push(UNGROUPED_GROUP_ID);
-  }
-  for (const id of terminalIds) {
-    const groupId = groupOf[id];
-    if (groupId && poses[id] && !order.includes(groupId)) order.push(groupId);
-  }
-  const groupBounds: Record<string, SpaceRect> = {};
-  const info: SpaceGroupInfo[] = [];
-  for (const id of order) {
-    const members = terminalIds.filter((terminalId) => poses[terminalId] && groupOf[terminalId] === id);
-    if (members.length === 0) continue;
-    const bounds = boundsOfRects(members.map((terminalId) => poses[terminalId]));
-    groupBounds[id] = bounds;
-    info.push({ id, bounds, label: { x: bounds.x, y: bounds.y }, terminalIds: members });
-  }
-  const worldBounds = boundsOfRects(Object.values(poses));
-  return { groupBounds, groups: info, worldBounds };
-}
-
 /** Screen/world drag deltas map into tile-space offsets through the same spread as the poses. */
 export function worldDeltaToTileOffset(layout: SpaceLayoutKind, z: number, dx: number, dy: number): SpacePoint {
   if (layout === "orbit") return { x: dx, y: dy };
@@ -145,7 +113,7 @@ export function worldDeltaToTileOffset(layout: SpaceLayoutKind, z: number, dx: n
   return { x: dx / factorX, y: dy / factorY };
 }
 
-export function minimapRect(viewport: SpaceSize): SpaceRect {
+function minimapRect(viewport: SpaceSize): SpaceRect {
   const width = Math.min(180, Math.max(100, viewport.width * 0.2));
   const height = Math.min(134, Math.max(86, viewport.height * 0.18));
   return { x: viewport.width - width - 10, y: viewport.height - height - 10, width, height };

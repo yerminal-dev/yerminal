@@ -1,17 +1,22 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { PointerMenu, type PointerMenuTarget } from "../workspace/PointerMenu";
 import type { TerminalExitOptions } from "./TerminalPane";
 import type { TerminalGroup } from "./terminalWorkspaceActions";
 import type { LayoutNode, TerminalSession } from "./terminalTypes";
 import { getLayoutGeometry, getMinimumTerminalLayoutWidth, terminalMenuItems, type LayoutDividerInfo, type LayoutRect } from "./terminalLayoutTree";
-import { SpaceLinksLayer } from "./space/SpaceOverlay";
 import { SpaceChrome } from "./space/SpaceChrome";
-import { SpaceWindowFrame, type SpacePaneDrag } from "./space/SpaceWindowFrame";
+import { SpaceCardFrame } from "./space/SpaceCardFrame";
+import { SpaceFrameMinimap } from "./space/SpaceFrameMinimap";
+import { SpaceFrameOverlay } from "./space/SpaceFrameOverlay";
+import { agentStateFor } from "./space/spaceLinks";
 import { useTerminalSpace } from "./space/useTerminalSpace";
 import { useSpaceViewportHandlers } from "./space/useSpaceViewportHandlers";
+import { TiledTerminalFrame, type SpacePaneDrag } from "./TiledTerminalFrame";
 import "./terminal-space-base.css";
 import "./terminal-space-card.css";
 import "./terminal-space-chrome.css";
+
+const TerminalPane = lazy(() => import("./TerminalPane"));
 
 type TerminalWorkspaceLayoutProps = {
   layout: LayoutNode | null;
@@ -172,6 +177,34 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
   };
 
   const groupNames = useMemo(() => Object.fromEntries(groups.map((group) => [group.id, group.name])), [groups]);
+  const spaceGroups = useMemo(() => {
+    const assigned = new Set<string>();
+    const list: Array<{ id: string; terminalIds: readonly string[] }> = [];
+    for (const group of groups) {
+      const ids = group.terminalIds.filter((id) => terminals.some((terminal) => terminal.id === id) && !assigned.has(id));
+      if (ids.length === 0) continue;
+      for (const id of ids) assigned.add(id);
+      list.push({ id: group.id, terminalIds: ids });
+    }
+    const ungrouped = terminals.filter((terminal) => !assigned.has(terminal.id)).map((terminal) => terminal.id);
+    if (ungrouped.length > 0) list.push({ id: "__ungrouped__", terminalIds: ungrouped });
+    return list;
+  }, [groups, terminals]);
+  const waitingSet = useMemo(() => new Set(space.waitingIds), [space.waitingIds]);
+  const waitingParentIds = useMemo(() => {
+    const parents = new Set<string>();
+    for (const terminal of terminals) {
+      if (terminal.parentId && waitingSet.has(terminal.id)) parents.add(terminal.parentId);
+    }
+    return parents;
+  }, [terminals, waitingSet]);
+  const terminalState = (id: string) => {
+    const terminal = terminals.find((item) => item.id === id);
+    if (!terminal) return "shell";
+    const state = agentStateFor(terminal);
+    if (state) return state;
+    return terminal.parentId ? "running" : "shell";
+  };
 
   return <div
     className={`terminal-layout-scrollport${tiledAllTerminals ? " is-tiled" : ""}${spaceActive ? " is-space" : ""}`}
@@ -193,56 +226,112 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
     data-mode={space.mode}
     data-pane-dragging={draggingPaneId || space.draggingSessionId ? "true" : undefined}
   >
-    {spaceActive && <SpaceLinksLayer
+    {terminals.map((terminal) => {
+      const paneRect = geometry.panes.get(terminal.id);
+      const meta = space.cardMeta[terminal.id];
+      const groupName = groupNames[space.groupOf[terminal.id]];
+      const waiting = waitingSet.has(terminal.id);
+      const terminalPane = <Suspense key={terminal.id} fallback={<div className="terminal-placeholder">Loading terminal…</div>}>
+        <TerminalPane
+          sessionId={terminal.id}
+          shell={terminal.shell}
+          profileId={terminal.profileId}
+          workingDirectory={terminal.workingDirectory}
+          startCommand={terminal.startCommand}
+          focusOnStart={terminal.focusOnStart}
+          active={spaceActive ? terminal.id === space.selectedId : terminal.id === activeTerminalId}
+          visible={spaceActive ? true : Boolean(paneRect)}
+          detail={spaceActive ? space.detailFor(terminal.id) : undefined}
+          interactive={spaceActive ? space.interactiveFor(terminal.id) : undefined}
+          onLinkHint={onLinkHint}
+          onFocus={focusTerminalInSpace}
+          onExit={onExit}
+        />
+      </Suspense>;
+      if (!spaceActive) return <TiledTerminalFrame
+        key={terminal.id}
+        terminal={terminal}
+        mode={space.mode}
+        paneRect={paneRect}
+        hasLayout={Boolean(layout)}
+        focusedTerminalId={focusedTerminalId}
+        activeTerminalId={activeTerminalId}
+        visibleTerminalIds={visibleTerminalIds}
+        editingTerminalId={editingTerminalId}
+        terminalNameDraft={terminalNameDraft}
+        nameInputRef={nameInputRef}
+        paneRefs={paneRefs}
+        paneDragRef={paneDragRef}
+        draggingPaneId={draggingPaneId}
+        dropTargetPaneId={dropTargetPaneId}
+        setDraggingPaneId={setDraggingPaneId}
+        setDropTargetPaneId={setDropTargetPaneId}
+        findPaneAtPoint={findPaneAtPoint}
+        finishPaneDrag={finishPaneDrag}
+        onOpenPaneMenu={openPaneMenu}
+        onFocus={onFocus}
+        onClose={onClose}
+        onToggleFocus={onToggleFocus}
+        onBeginRename={onBeginRename}
+        onChangeRenameDraft={onChangeRenameDraft}
+        onSaveRename={onSaveRename}
+        onCancelRename={onCancelRename}
+      >{terminalPane}</TiledTerminalFrame>;
+      return <SpaceCardFrame
+        key={terminal.id}
+        id={terminal.id}
+        frame={space.frame}
+        terminal={terminal}
+        selected={terminal.id === space.selectedId}
+        attention={waiting}
+        kind={meta?.kind}
+        tileSize={meta?.tileSize}
+        groupName={groupName}
+        waitingChild={waitingParentIds.has(terminal.id)}
+        windowSize={space.windowSizes[terminal.id]}
+        interactive={space.interactiveFor(terminal.id)}
+        filtered={space.isFiltered(terminal.id)}
+        callbacks={{
+          onSelect: (id) => space.selectTerminal(id),
+          onActivate: (id) => space.flyToTerminal(id),
+          onFocus: () => onToggleFocus(terminal.id),
+          onClose: (id) => onClose(id),
+          onStartDrag: (id, event) => space.startDrag(id, event),
+          onMoveDrag: (id, event) => space.moveDrag(id, event),
+          onEndDrag: (id, event) => space.endDrag(id, event),
+          onCancelDrag: (id, event) => space.cancelDrag(id, event),
+          onStartResize: (id, direction, event) => space.startResize(id, direction, event),
+          onMoveResize: (id, event) => space.moveResize(id, event),
+          onEndResize: (id, event) => space.endResize(id, event),
+          onCancelResize: (id, event) => space.cancelResize(id, event),
+          onNudgeResize: (id, direction, key) => space.nudgeResize(id, direction, key),
+          onOpenMenu: (_id, event) => openPaneMenu(terminal, event),
+          onHoverChange: (id, hovered) => space.setHoveredSession(hovered ? id : null),
+        }}
+      >{terminalPane}</SpaceCardFrame>;
+    })}
+    {spaceActive && <SpaceFrameOverlay
+      frame={space.frame}
       links={space.links}
-      rects={space.rects}
-      groupOf={space.groupOf}
-      groupBounds={space.groupBounds}
-      groups={space.groups}
-      worldBounds={space.worldBounds}
-      layout={space.layout}
+      groups={spaceGroups}
+      groupNames={groupNames}
       filter={space.filter}
       isFiltered={space.isFiltered}
-      groupNames={groupNames}
       onSelectGroup={(groupId) => { space.setFilter(groupId); space.fitGroup(groupId); }}
     />}
-    {terminals.map((terminal) => <SpaceWindowFrame
-      key={terminal.id}
-      terminal={terminal}
-      space={space}
-      spaceActive={spaceActive}
-      paneRect={geometry.panes.get(terminal.id)}
-      hasLayout={Boolean(layout)}
-      focusedTerminalId={focusedTerminalId}
-      activeTerminalId={activeTerminalId}
-      visibleTerminalIds={visibleTerminalIds}
-      terminalCount={terminals.length}
-      editingTerminalId={editingTerminalId}
-      terminalNameDraft={terminalNameDraft}
-      nameInputRef={nameInputRef}
-      paneRefs={paneRefs}
-      paneDragRef={paneDragRef}
-      draggingPaneId={draggingPaneId}
-      dropTargetPaneId={dropTargetPaneId}
-      setDraggingPaneId={setDraggingPaneId}
-      setDropTargetPaneId={setDropTargetPaneId}
-      findPaneAtPoint={findPaneAtPoint}
-      finishPaneDrag={finishPaneDrag}
-      focusTerminalInSpace={focusTerminalInSpace}
-      onOpenPaneMenu={openPaneMenu}
-      onFocus={onFocus}
-      onClose={onClose}
-      onToggleFocus={onToggleFocus}
-      onBeginRename={onBeginRename}
-      onChangeRenameDraft={onChangeRenameDraft}
-      onSaveRename={onSaveRename}
-      onCancelRename={onCancelRename}
-      onExit={onExit}
-      onLinkHint={onLinkHint}
-    />)}
     {!spaceActive && geometry.dividers.map((divider) => <LayoutDivider key={divider.id} divider={divider} surfaceRef={surfaceRef} onResize={onResize} />)}
   </div>
-  {spaceActive && <SpaceChrome space={space} groups={groups} terminals={terminals} groupNames={groupNames} />}
+  {spaceActive && <SpaceChrome space={space} groups={groups} terminals={terminals} />}
+  {spaceActive && <SpaceFrameMinimap
+    frame={space.frame}
+    groups={spaceGroups}
+    groupNames={groupNames}
+    waitingIds={space.waitingIds}
+    selectedId={space.selectedId}
+    filter={space.filter}
+    terminalState={terminalState}
+    onCenter={space.centerOn}
+  />}
   </div>;
 }
 
