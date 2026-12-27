@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import type { TerminalSession } from "../terminalTypes";
 import type { SpaceFrameSource } from "./spaceFrame";
 import type { SpaceTileKind } from "./spaceModel";
@@ -43,6 +43,13 @@ export type SpaceCardFrameProps = {
   interactive?: boolean;
   filtered?: boolean;
   tileSize?: SpaceSize;
+  editing?: boolean;
+  nameDraft?: string;
+  nameInputRef?: RefObject<HTMLInputElement | null>;
+  onBeginRename?: () => void;
+  onChangeNameDraft?: (value: string) => void;
+  onSaveRename?: () => void;
+  onCancelRename?: () => void;
 };
 
 const DEFAULT_WINDOW_SIZE: SpaceSize = { width: 960, height: 540 };
@@ -64,6 +71,13 @@ export function SpaceCardFrame({
   interactive = false,
   filtered = false,
   tileSize,
+  editing = false,
+  nameDraft,
+  nameInputRef,
+  onBeginRename,
+  onChangeNameDraft,
+  onSaveRename,
+  onCancelRename,
 }: SpaceCardFrameProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const cardKind: SpaceTileKind = kind ?? (terminal.parentId ? "agent" : "shell");
@@ -150,6 +164,13 @@ export function SpaceCardFrame({
         kind={cardKind}
         state={state}
         waitingChild={waitingChild}
+        editing={editing}
+        nameDraft={nameDraft}
+        nameInputRef={nameInputRef}
+        onBeginRename={onBeginRename}
+        onChangeNameDraft={onChangeNameDraft}
+        onSaveRename={onSaveRename}
+        onCancelRename={onCancelRename}
         onFocusClick={() => callbacks.onFocus?.(id)}
         onCloseClick={() => callbacks.onClose?.(id)}
       />

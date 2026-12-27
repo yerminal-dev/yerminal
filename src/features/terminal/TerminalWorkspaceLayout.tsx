@@ -291,6 +291,13 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
         windowSize={space.windowSizes[terminal.id]}
         interactive={space.interactiveFor(terminal.id)}
         filtered={space.isFiltered(terminal.id)}
+        editing={editingTerminalId === terminal.id}
+        nameDraft={terminalNameDraft}
+        nameInputRef={nameInputRef}
+        onBeginRename={() => onBeginRename(terminal)}
+        onChangeNameDraft={onChangeRenameDraft}
+        onSaveRename={onSaveRename}
+        onCancelRename={onCancelRename}
         callbacks={{
           onSelect: (id) => space.selectTerminal(id),
           onActivate: (id) => space.flyToTerminal(id),

@@ -173,6 +173,8 @@
   line-height: 1.15;
   letter-spacing: 0;
 }
+.space-card-name-editor { display: inline-flex; flex: 0 1 200px; min-width: 0; max-width: 100%; }
+.app-shell[data-theme] .space-card-name-editor .pane-rename { flex: 1 1 auto; min-width: 0; width: 100%; max-width: 100%; height: 22px; }
 .space-card-path {
   flex: 0 1 auto;
   min-width: 0;
@@ -297,7 +299,7 @@
   background: var(--theme-raised, #211e22);
   opacity: .75;
 }
-.space-card-resize.top-left { top: 4px; left: 4px; cursor: nwse-resize; }
-.space-card-resize.top-right { top: 4px; right: 4px; cursor: nesw-resize; }
+.space-card-resize.top-left { top: 44px; left: 4px; cursor: nwse-resize; }
+.space-card-resize.top-right { top: 44px; right: 4px; cursor: nesw-resize; }
 .space-card-resize.bottom-left { bottom: 4px; left: 4px; cursor: nesw-resize; }
 .space-card-resize.bottom-right { right: 4px; bottom: 4px; cursor: nwse-resize; }

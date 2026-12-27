@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { displayPath } from "../displayPath";
+import { PaneRenameInput } from "../TerminalPaneMenu";
 import type { SpaceTileKind } from "./spaceModel";
 import { layoutCardHeaderText, type SpaceCardState } from "./spaceCardText";
 
@@ -12,6 +13,13 @@ export type SpaceCardHeaderProps = {
   state: SpaceCardState;
   waitingChild?: boolean;
   allowTool?: boolean;
+  editing?: boolean;
+  nameDraft?: string;
+  nameInputRef?: RefObject<HTMLInputElement | null>;
+  onBeginRename?: () => void;
+  onChangeNameDraft?: (value: string) => void;
+  onSaveRename?: () => void;
+  onCancelRename?: () => void;
   onFocusClick?: () => void;
   onCloseClick?: () => void;
 };
@@ -83,11 +91,19 @@ export function SpaceCardHeader({
   state,
   waitingChild,
   allowTool = true,
+  editing = false,
+  nameDraft,
+  nameInputRef,
+  onBeginRename,
+  onChangeNameDraft,
+  onSaveRename,
+  onCancelRename,
   onFocusClick,
   onCloseClick,
 }: SpaceCardHeaderProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const markRef = useRef<HTMLSpanElement>(null);
+  const fallbackInputRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLSpanElement>(null);
   const toolRef = useRef<HTMLSpanElement>(null);
   const toolTextRef = useRef<HTMLSpanElement>(null);
@@ -99,7 +115,7 @@ export function SpaceCardHeader({
     const nameEl = nameRef.current;
     if (!row || !nameEl) return;
     const sync = () => {
-      if (!rowRef.current || !nameRef.current) return;
+      if (!rowRef.current || !nameRef.current || rowRef.current.clientWidth <= 0) return;
       const nameFont = fontOf(nameRef.current);
       const toolFont = fontOf(toolTextRef.current ?? toolRef.current);
       const markWidth = markRef.current?.offsetWidth ?? 0;
@@ -108,7 +124,7 @@ export function SpaceCardHeader({
       const waitChildWidth = waitChild && waitChild.offsetWidth > 0 ? waitChild.offsetWidth + 6 : 0;
       const pathElement = row.querySelector<HTMLElement>(".space-card-path");
       const pathWidth = pathElement && pathElement.offsetWidth > 0 ? pathElement.offsetWidth + 6 : 0;
-      const availableWidth = Math.max(0, row.clientWidth - markWidth - 20 - waitChildWidth - pathWidth - (actionsWidth > 0 ? actionsWidth + 8 : 0));
+      const availableWidth = Math.max(0, rowRef.current.clientWidth - markWidth - 20 - waitChildWidth - pathWidth - (actionsWidth > 0 ? actionsWidth + 8 : 0));
       const layout = layoutCardHeaderText({
         name,
         tool,
@@ -136,14 +152,35 @@ export function SpaceCardHeader({
       observer?.disconnect();
       window.removeEventListener("resize", sync);
     };
-  }, [name, tool, groupName, allowTool, kind, state]);
+  }, [name, tool, groupName, allowTool, kind, state, editing]);
 
   return <div className="space-card-header">
     <div className="space-card-row1" ref={rowRef}>
       <span className="space-card-mark" ref={markRef} data-status={state} data-kind={kind} aria-hidden="true">
         <StatusMark kind={kind} state={state} />
       </span>
-      <span className="space-card-name" ref={nameRef} title={name}>{name}</span>
+      {editing
+        ? <span
+          className="space-card-name-editor"
+          onPointerDown={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <PaneRenameInput
+            terminalName={name}
+            value={nameDraft ?? name}
+            inputRef={nameInputRef ?? fallbackInputRef}
+            onChange={onChangeNameDraft ?? (() => {})}
+            onSave={onSaveRename ?? (() => {})}
+            onCancel={onCancelRename ?? (() => {})}
+          />
+        </span>
+        : <span
+          className="space-card-name"
+          ref={nameRef}
+          title={name}
+          onDoubleClick={(event) => { event.stopPropagation(); onBeginRename?.(); }}
+        >{name}</span>}
       {waitingChild && <span className="space-card-wait-child" title="Waiting child" aria-hidden="true" />}
       {pathText && <span className="space-card-path" title={pathText}>{pathText}</span>}
       <span className="space-card-row-spacer" />

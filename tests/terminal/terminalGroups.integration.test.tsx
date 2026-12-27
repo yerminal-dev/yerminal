@@ -306,6 +306,26 @@ describe("terminal right-click menus", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu", { name: /actions$/ })).not.toBeInTheDocument());
   });
+
+  it("renames a terminal inline in its Free mode card header from the sidebar menu", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("create_terminal", expect.anything()));
+    await screen.findByTestId("mock-terminal");
+    fireEvent.click([...document.querySelectorAll<HTMLButtonElement>(".floating-terminal-mode-toggle button")].find((button) => button.textContent?.trim() === "Free")!);
+    await waitFor(() => expect(document.querySelectorAll(".space-card")).toHaveLength(1));
+    const entry = document.querySelector<HTMLElement>(".ts-card")!;
+    fireEvent.contextMenu(entry);
+    const menu = await screen.findByRole("menu", { name: /actions$/ });
+    await user.click(within(menu).getByRole("menuitem", { name: "Rename" }));
+    const input = await screen.findByRole("textbox", { name: /^New name for / }) as HTMLInputElement;
+    expect(input.closest(".space-card")).toBeTruthy();
+    expect(input).toHaveFocus();
+    await user.clear(input);
+    await user.type(input, "Release build{Enter}");
+    await waitFor(() => expect(document.querySelector(".space-card-name")?.textContent).toBe("Release build"));
+    expect(document.querySelector(".ts-card .workspace-terminal-name")?.textContent).toBe("Release build");
+  });
 });
 
 describe("remembered terminal view per group", () => {
