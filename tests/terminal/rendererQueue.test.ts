@@ -23,4 +23,17 @@ describe("renderer queue", () => {
     vi.advanceTimersByTime(1);
     expect(started).toEqual(["a", "c"]);
   });
+
+  it("waits for a quiet moment while the user types or points", () => {
+    const started: string[] = [];
+    const queue = createRendererQueue(100, 300);
+    queue.add(() => started.push("a"));
+    for (let i = 0; i < 10; i += 1) {
+      queue.noteInput();
+      vi.advanceTimersByTime(90);
+    }
+    expect(started).toEqual([]);
+    vi.advanceTimersByTime(400);
+    expect(started).toEqual(["a"]);
+  });
 });

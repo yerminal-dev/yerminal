@@ -4,6 +4,8 @@ import type { Terminal } from "@xterm/xterm";
 /** Chromium and WebView2 keep about 16 live WebGL contexts and silently drop the oldest; stay well under that. */
 export const MAX_WEBGL_RENDERERS = 8;
 
+type RendererTerminal = Pick<Terminal, "loadAddon"> & Partial<Pick<Terminal, "element">>;
+
 export type TerminalRendererHandle = {
   readonly disposed: boolean;
   /** Disposes the WebGL addon and frees its slot. The terminal falls back to the DOM renderer. Safe to call twice. */
@@ -14,9 +16,9 @@ export type WebglRendererPoolOptions = { limit?: number; supported?: () => boole
 
 export type WebglRendererPool = {
   /** Loads a WebGL addon into an opened terminal. Returns null (DOM renderer stays) when over the cap, unsupported or failing. */
-  attach(terminal: Pick<Terminal, "loadAddon">): TerminalRendererHandle | null;
+  attach(terminal: RendererTerminal): TerminalRendererHandle | null;
   /** Managed slot for Space windows: only keys that request a slot compete for the cap, best (lowest) priority first. */
-  request(key: string, terminal: Pick<Terminal, "loadAddon">, priority?: number): void;
+  request(key: string, terminal: RendererTerminal, priority?: number): void;
   /** Gives up a managed slot and promotes the next waiting managed key if any. */
   release(key: string): void;
   readonly activeCount: number;
@@ -29,7 +31,7 @@ export function isWebglSupported(): boolean {
 
 type ManagedEntry = {
   key: string;
-  terminal: Pick<Terminal, "loadAddon">;
+  terminal: RendererTerminal;
   priority: number;
   sequence: number;
   handle: TerminalRendererHandle | null;
@@ -46,7 +48,14 @@ export function createWebglRendererPool(options: WebglRendererPoolOptions = {}):
   let requestRebalance: () => void = () => {};
   const managed = new Map<string, ManagedEntry>();
 
-  const loadAddon = (terminal: Pick<Terminal, "loadAddon">, onContextLost?: () => void): TerminalRendererHandle | null => {
+  /** Browsers keep a dropped context until garbage collection and count it against their limit, so give it back at once. */
+  const freeContexts = (canvases: Iterable<HTMLCanvasElement>) => {
+    for (const canvas of canvases) {
+      if (!canvas.isConnected) canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  };
+
+  const loadAddon = (terminal: RendererTerminal, onContextLost?: () => void): TerminalRendererHandle | null => {
     if (active >= limit || !supported()) return null;
     let addon: WebglAddon | undefined;
     try {
@@ -71,11 +80,13 @@ export function createWebglRendererPool(options: WebglRendererPoolOptions = {}):
       if (disposed) return;
       disposed = true;
       active -= 1;
+      const canvases = [...(terminal.element?.querySelectorAll<HTMLCanvasElement>(".xterm-screen > canvas:not(.xterm-link-layer)") ?? [])];
       try {
         loaded.dispose();
       } catch {
         // Already torn down by the browser; the slot is freed either way.
       }
+      freeContexts(canvases);
       requestRebalance();
     };
     loaded.onContextLoss(() => {
@@ -115,7 +126,8 @@ export function createWebglRendererPool(options: WebglRendererPoolOptions = {}):
         if (waitingBest) {
           const evictable = [...managed.values()]
             .filter((entry) => Boolean(entry.handle) && entry.key !== waitingBest.key)
-            .sort((first, second) => second.priority - first.priority || second.sequence - first.sequence)[0];
+            // The longest unused one goes first: it is also the one a browser drops itself when it runs out of contexts.
+            .sort((first, second) => second.priority - first.priority || first.sequence - second.sequence)[0];
           if (evictable?.handle && waitingBest.priority < evictable.priority) {
             evictable.handle.dispose();
             evictable.handle = null;
@@ -147,6 +159,7 @@ export function createWebglRendererPool(options: WebglRendererPoolOptions = {}):
     request(key, terminal, priority = 0) {
       const existing = managed.get(key);
       if (existing) {
+        if (priority < existing.priority) existing.sequence = sequence++;
         existing.priority = priority;
         existing.terminal = terminal;
       } else {
