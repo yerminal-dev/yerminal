@@ -1,14 +1,16 @@
 import { useEffect, useRef } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
+import { rendererQueue } from "./rendererQueue";
+import { readClipboard, writeClipboard } from "./terminalClipboard";
 import { createTerminalInputQueue } from "./terminalInput";
 import { registerUrlLinks } from "./terminalLinks";
 import { openTerminalOutput, type TerminalOutputAttachment } from "./terminalOutput";
 import { DEFAULT_TERMINAL_SCROLLBACK, normalizeTerminalScrollback } from "./terminalScrollback";
 import { webglRenderers, type TerminalRendererHandle } from "./terminalRenderer";
+import { registerTerminalScreen } from "./space/terminalScreens";
 import { clearTerminalPreview, PREVIEW_OFFSCREEN_INTERVAL_MS, previewPublishInterval, publishTerminalLines, terminalTailLines, type PreviewBuffer } from "./space/spacePreviewStore";
 import "@xterm/xterm/css/xterm.css";
 
@@ -31,16 +33,6 @@ type TerminalPaneProps = {
 // Run commands already written in this app run. A pane that mounts again for the same session must not run them twice.
 const startCommandSent = new Set<string>();
 /** startFailed: the shell could not start at all (not a process that ran and ended). */
-// WebKitGTK rejects navigator.clipboard.readText, so go through the Tauri clipboard plugin and fall back to the web API only if it throws.
-async function readClipboard(): Promise<string> {
-  try { return (await readText()) ?? ""; } catch {
-    try { return (await navigator.clipboard?.readText()) ?? ""; } catch { return ""; }
-  }
-}
-async function writeClipboard(text: string): Promise<void> {
-  try { await writeText(text); } catch { await navigator.clipboard?.writeText(text).catch(() => {}); }
-}
-
 /** Size of the last pane that was fitted on screen: the best guess for a terminal that starts in a hidden pane. */
 let lastVisibleSize: { cols: number; rows: number } | null = null;
 
@@ -130,6 +122,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
     terminal.open(hostRef.current);
     terminalRef.current = terminal;
     fitRef.current = fit;
+    const unregisterScreen = registerTerminalScreen(sessionId, terminal);
     const linkProvider = registerUrlLinks(terminal, {
       open: (url) => {
         if (isTauri()) {
@@ -193,7 +186,8 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
         return;
       }
       if (previewTimer !== null) return;
-      const host = hostRef.current;
+      // In Space the terminal box is parked outside its card, so the card tells whether it can be seen.
+      const host = hostRef.current?.closest(".space-card") ?? hostRef.current;
       let interval = PREVIEW_OFFSCREEN_INTERVAL_MS;
       if (host) {
         const rect = host.getBoundingClientRect();
@@ -355,8 +349,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
     let webglRequested = false;
     let legacyRenderer: TerminalRendererHandle | null = null;
     let managedSlot = false;
-    let managedReady = false;
-    let managedFrameId: number | null = null;
+    let leaveQueue: (() => void) | null = null;
     const releaseLegacy = () => {
       legacyRenderer?.dispose();
       legacyRenderer = null;
@@ -367,47 +360,36 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       managedSlot = false;
       webglRenderers.release(sessionId);
     };
-    const requestManaged = () => {
-      if (managedSlot || disposed || detailRef.current !== "near") return;
-      managedSlot = true;
-      webglRenderers.request(sessionId, terminal, 0);
-    };
     const syncRenderer = () => {
       if (disposed) return;
-      if (managedFrameId !== null) {
-        cancelAnimationFrame(managedFrameId);
-        managedFrameId = null;
-      }
+      leaveQueue?.();
+      leaveQueue = null;
       if (!gpuRenderingWanted) {
         releaseLegacy();
         releaseManaged();
-        managedReady = false;
         return;
       }
       if (detailRef.current === undefined) {
         releaseManaged();
-        managedReady = false;
         if (webglRequested) return;
         webglRequested = true;
         legacyRenderer = webglRenderers.attach(terminal);
         return;
       }
       releaseLegacy();
-      if (detailRef.current === "near") {
-        if (managedSlot) return;
-        if (managedReady) {
-          requestManaged();
-          return;
-        }
-        managedFrameId = requestAnimationFrame(() => {
-          managedFrameId = null;
-          if (disposed) return;
-          managedReady = true;
-          requestManaged();
-        });
-      } else {
-        releaseManaged();
+      if (detailRef.current !== "near") {
+        // The slot stays until another terminal needs it: flying out and back in then costs nothing.
+        if (managedSlot) webglRenderers.request(sessionId, terminal, 1);
+        return;
       }
+      if (managedSlot) {
+        webglRenderers.request(sessionId, terminal, 0);
+        return;
+      }
+      leaveQueue = rendererQueue.add(() => {
+        managedSlot = true;
+        webglRenderers.request(sessionId, terminal, 0);
+      });
     };
     rendererSyncRef.current = syncRenderer;
     syncRenderer();
@@ -435,7 +417,8 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       if (previewTimer !== null) window.clearTimeout(previewTimer);
       writeParsedListener?.dispose();
       writeParsedListener = null;
-      if (managedFrameId !== null) cancelAnimationFrame(managedFrameId);
+      leaveQueue?.();
+      unregisterScreen();
       previewFlushRef.current = () => {};
       rendererSyncRef.current = () => {};
       clearTerminalPreview(sessionId);
