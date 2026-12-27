@@ -38,9 +38,11 @@ export function useSpaceWindowSync({
         manualByLayout = {
           constellations: { ...manualByLayout.constellations },
           lanes: { ...manualByLayout.lanes },
+          orbit: { ...manualByLayout.orbit },
         };
         delete manualByLayout.constellations[id];
         delete manualByLayout.lanes[id];
+        delete manualByLayout.orbit[id];
       };
       for (const id of present) {
         if (seenIdsRef.current.has(id)) continue;
@@ -110,6 +112,7 @@ export function useSpaceWindowSync({
         const manualByLayout: SpaceManualByLayout = {
           constellations: { ...current.doc.manualByLayout.constellations },
           lanes: { ...current.doc.manualByLayout.lanes },
+          orbit: { ...current.doc.manualByLayout.orbit },
         };
         let changed = false;
         for (const id of moved) {

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
-import { clampZoom, interpolateCamera, wheelZoomFactor, zoomAtScreen } from "./spaceCamera";
-import type { SpaceCamera } from "./spaceTypes";
+import {
+  anchoredCameraAt, clampZoom, interpolateCamera, isZoomSettled, screenToWorld, snapCameraTranslation, SPACE_FLIGHT_MS,
+  SPACE_FLIGHT_SCALE, stepZoomToward, wheelZoomFactor, type SpaceAnchorResolver, type SpaceZoomAnchor,
+} from "./spaceCamera";
+import type { SpaceMotion } from "./spaceModel";
+import type { SpaceCamera, SpacePoint } from "./spaceTypes";
 import type { SpaceViewportBox } from "./spaceInteraction";
 
 export type SpaceCameraControls = {
@@ -17,12 +21,15 @@ export type SpaceCameraControls = {
 };
 
 type Flight = { from: SpaceCamera; to: SpaceCamera; start: number; duration: number };
+type ZoomSmooth = { screen: SpacePoint; world: SpacePoint; anchor: SpaceZoomAnchor | null; targetZ: number };
 
 type Args = {
   mode: "tiled" | "floating";
   camera: SpaceCamera;
   onCameraCommit: (next: SpaceCamera) => void;
-  animationOn: boolean;
+  animationOn?: boolean;
+  motion?: SpaceMotion;
+  resolveAnchor?: SpaceAnchorResolver;
   viewportVisible: boolean;
   pageVisible: boolean;
   onTickRef?: MutableRefObject<(() => void) | null>;
@@ -32,9 +39,22 @@ function sameCamera(first: SpaceCamera, second: SpaceCamera): boolean {
   return first.x === second.x && first.y === second.y && first.z === second.z;
 }
 
-export function useSpaceCamera({ mode, camera, onCameraCommit, animationOn, viewportVisible, pageVisible, onTickRef }: Args): SpaceCameraControls {
+function currentDevicePixelRatio(): number {
+  if (typeof window === "undefined") return 1;
+  const value = window.devicePixelRatio;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 1;
+}
+
+function snapCamera(camera: SpaceCamera): SpaceCamera {
+  return snapCameraTranslation(camera, currentDevicePixelRatio());
+}
+
+export function useSpaceCamera({
+  mode, camera, onCameraCommit, animationOn, motion, resolveAnchor, viewportVisible, pageVisible, onTickRef,
+}: Args): SpaceCameraControls {
   const cameraRef = useRef(camera);
   const flightRef = useRef<Flight | null>(null);
+  const zoomSmoothRef = useRef<ZoomSmooth | null>(null);
   const frameListenersRef = useRef(new Set<(now: number, dt: number) => void>());
   const cameraListenersRef = useRef(new Set<(camera: SpaceCamera) => void>());
   const rafIdRef = useRef<number | null>(null);
@@ -43,14 +63,15 @@ export function useSpaceCamera({ mode, camera, onCameraCommit, animationOn, view
   const frameRequestedRef = useRef(false);
   const commitTimerRef = useRef<number | null>(null);
   const canRunRef = useRef(false);
-  const animationOnRef = useRef(animationOn);
-  const motionRef = useRef(animationOn);
+  const motionOn = motion !== undefined ? motion !== "off" : animationOn !== false;
+  const motionOnRef = useRef(motionOn);
   const onCameraCommitRef = useRef(onCameraCommit);
+  const resolveAnchorRef = useRef(resolveAnchor);
   const tickRef = useRef<(now: number) => void>(() => {});
   const ensureScheduledRef = useRef<() => void>(() => {});
   onCameraCommitRef.current = onCameraCommit;
-  animationOnRef.current = animationOn;
-  motionRef.current = animationOn;
+  resolveAnchorRef.current = resolveAnchor;
+  motionOnRef.current = motionOn;
   canRunRef.current = mode === "floating" && viewportVisible && pageVisible;
 
   const notifyCamera = () => {
@@ -60,18 +81,26 @@ export function useSpaceCamera({ mode, camera, onCameraCommit, animationOn, view
 
   const ensureScheduled = useCallback(() => {
     if (rafIdRef.current !== null || !canRunRef.current) return;
-    if (!animationOnRef.current && !flightRef.current && !frameRequestedRef.current && !cameraDirtyRef.current) return;
+    if (!motionOnRef.current && !flightRef.current && !zoomSmoothRef.current && !frameRequestedRef.current && !cameraDirtyRef.current) return;
+    if (lastFrameRef.current === 0) lastFrameRef.current = performance.now();
     rafIdRef.current = requestAnimationFrame((now) => tickRef.current(now));
   }, []);
   ensureScheduledRef.current = ensureScheduled;
 
   tickRef.current = (now: number) => {
     rafIdRef.current = null;
-    if (!canRunRef.current) return;
+    if (!canRunRef.current) {
+      lastFrameRef.current = 0;
+      return;
+    }
     const flight = flightRef.current;
-    const fullRate = Boolean(flight) || frameRequestedRef.current || cameraDirtyRef.current;
-    if (!animationOnRef.current && !fullRate) return;
-    if (animationOnRef.current && !fullRate && now - lastFrameRef.current < 1000 / 30 - 0.6) {
+    const smoothing = zoomSmoothRef.current;
+    const fullRate = Boolean(flight) || Boolean(smoothing) || frameRequestedRef.current || cameraDirtyRef.current;
+    if (!motionOnRef.current && !fullRate) {
+      lastFrameRef.current = 0;
+      return;
+    }
+    if (motionOnRef.current && !fullRate && now - lastFrameRef.current < 1000 / 30 - 0.6) {
       ensureScheduledRef.current();
       return;
     }
@@ -81,11 +110,22 @@ export function useSpaceCamera({ mode, camera, onCameraCommit, animationOn, view
     if (flight) {
       const progress = Math.min(1, (now - flight.start) / Math.max(1, flight.duration));
       if (progress >= 1) {
-        cameraRef.current = flight.to;
+        cameraRef.current = snapCamera(flight.to);
         flightRef.current = null;
         settled = true;
       } else {
         cameraRef.current = interpolateCamera(flight.from, flight.to, progress);
+      }
+      cameraDirtyRef.current = true;
+    } else if (smoothing) {
+      const targetZ = smoothing.targetZ;
+      if (isZoomSettled(cameraRef.current.z, targetZ)) {
+        cameraRef.current = snapCamera(anchoredCameraAt(smoothing.screen, smoothing.world, smoothing.anchor, targetZ));
+        zoomSmoothRef.current = null;
+        settled = true;
+      } else {
+        const nextZ = stepZoomToward(cameraRef.current.z, targetZ, dt);
+        cameraRef.current = anchoredCameraAt(smoothing.screen, smoothing.world, smoothing.anchor, nextZ);
       }
       cameraDirtyRef.current = true;
     }
@@ -97,7 +137,9 @@ export function useSpaceCamera({ mode, camera, onCameraCommit, animationOn, view
     onTickRef?.current?.();
     for (const listener of [...frameListenersRef.current]) listener(now, dt);
     if (settled) onCameraCommitRef.current(cameraRef.current);
-    if (animationOnRef.current || flightRef.current || frameRequestedRef.current || cameraDirtyRef.current) ensureScheduledRef.current();
+    const keepGoing = Boolean(flightRef.current || zoomSmoothRef.current || frameRequestedRef.current || cameraDirtyRef.current);
+    if (motionOnRef.current || keepGoing) ensureScheduledRef.current();
+    else lastFrameRef.current = 0;
   };
 
   const requestFrame = useCallback(() => {
@@ -114,42 +156,63 @@ export function useSpaceCamera({ mode, camera, onCameraCommit, animationOn, view
 
   const commitCamera = useCallback(() => {
     clearCommitTimer();
-    onCameraCommitRef.current(cameraRef.current);
+    const snapped = snapCamera(cameraRef.current);
+    if (!sameCamera(snapped, cameraRef.current)) {
+      cameraRef.current = snapped;
+      cameraDirtyRef.current = true;
+      notifyCamera();
+    }
+    onCameraCommitRef.current(snapped);
   }, []);
 
   const setLiveCamera = useCallback((next: SpaceCamera, options?: { commit?: boolean; commitLater?: number }) => {
-    cameraRef.current = next;
+    const value = options?.commit ? snapCamera(next) : next;
+    cameraRef.current = value;
     cameraDirtyRef.current = true;
     if (options?.commit) {
       clearCommitTimer();
-      onCameraCommitRef.current(next);
+      onCameraCommitRef.current(value);
     } else if (options?.commitLater && options.commitLater > 0) {
       clearCommitTimer();
       commitTimerRef.current = window.setTimeout(() => {
         commitTimerRef.current = null;
-        onCameraCommitRef.current(cameraRef.current);
+        const snapped = snapCamera(cameraRef.current);
+        if (!sameCamera(snapped, cameraRef.current)) {
+          cameraRef.current = snapped;
+          cameraDirtyRef.current = true;
+          notifyCamera();
+        }
+        onCameraCommitRef.current(snapped);
       }, options.commitLater);
     }
     requestFrame();
   }, [requestFrame]);
 
-  const animateTo = useCallback((target: SpaceCamera, duration = 460) => {
+  const animateTo = useCallback((target: SpaceCamera, duration = SPACE_FLIGHT_MS) => {
     clearCommitTimer();
-    if (!motionRef.current || duration <= 0) {
+    zoomSmoothRef.current = null;
+    if (!motionOnRef.current || duration <= 0) {
       flightRef.current = null;
-      cameraRef.current = target;
+      const snapped = snapCamera(target);
+      cameraRef.current = snapped;
       cameraDirtyRef.current = true;
       requestFrame();
-      onCameraCommitRef.current(target);
+      onCameraCommitRef.current(snapped);
       return;
     }
-    flightRef.current = { from: cameraRef.current, to: target, start: performance.now(), duration };
+    flightRef.current = {
+      from: cameraRef.current,
+      to: target,
+      start: performance.now(),
+      duration: duration * SPACE_FLIGHT_SCALE,
+    };
     requestFrame();
   }, [requestFrame]);
 
   const cancelFlight = useCallback(() => {
     clearCommitTimer();
     flightRef.current = null;
+    zoomSmoothRef.current = null;
   }, []);
 
   const subscribeFrame = useCallback((listener: (now: number, dt: number) => void) => {
@@ -165,10 +228,19 @@ export function useSpaceCamera({ mode, camera, onCameraCommit, animationOn, view
   const zoomAtPointer = useCallback((clientX: number, clientY: number, deltaY: number, deltaMode: number, box: SpaceViewportBox) => {
     cancelFlight();
     const factor = wheelZoomFactor(deltaY, deltaMode, box.height);
-    const targetZoom = clampZoom(cameraRef.current.z * factor);
+    const base = zoomSmoothRef.current ? zoomSmoothRef.current.targetZ : cameraRef.current.z;
+    const targetZ = clampZoom(base * factor);
     const screen = { x: clientX - box.left, y: clientY - box.top };
-    setLiveCamera(zoomAtScreen(cameraRef.current, screen, targetZoom), { commitLater: 140 });
-  }, [cancelFlight, setLiveCamera]);
+    const world = screenToWorld(cameraRef.current, screen);
+    const anchor = resolveAnchorRef.current ? resolveAnchorRef.current(screen, cameraRef.current) : null;
+    if (!motionOnRef.current) {
+      zoomSmoothRef.current = null;
+      setLiveCamera(anchoredCameraAt(screen, world, anchor, targetZ), { commit: true });
+      return;
+    }
+    zoomSmoothRef.current = { screen, world, anchor, targetZ };
+    requestFrame();
+  }, [cancelFlight, setLiveCamera, requestFrame]);
 
   useEffect(() => {
     if (sameCamera(camera, cameraRef.current)) return;
@@ -186,12 +258,12 @@ export function useSpaceCamera({ mode, camera, onCameraCommit, animationOn, view
       }
       return;
     }
-    if (animationOn || flightRef.current || frameRequestedRef.current || cameraDirtyRef.current) ensureScheduledRef.current();
+    if (motionOn || flightRef.current || zoomSmoothRef.current || frameRequestedRef.current || cameraDirtyRef.current) ensureScheduledRef.current();
     else if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
     }
-  }, [mode, viewportVisible, pageVisible, animationOn, ensureScheduled]);
+  }, [mode, viewportVisible, pageVisible, motionOn, ensureScheduled]);
 
   useEffect(() => () => {
     if (rafIdRef.current !== null) cancelAnimationFrame(rafIdRef.current);
@@ -199,6 +271,7 @@ export function useSpaceCamera({ mode, camera, onCameraCommit, animationOn, view
     if (commitTimerRef.current !== null) window.clearTimeout(commitTimerRef.current);
     commitTimerRef.current = null;
     flightRef.current = null;
+    zoomSmoothRef.current = null;
   }, []);
 
   return useMemo(() => ({

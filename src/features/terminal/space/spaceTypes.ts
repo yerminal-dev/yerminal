@@ -1,6 +1,6 @@
 export type TerminalLayoutMode = "tiled" | "floating";
 export type TerminalDockEdge = "left" | "right" | "top" | "bottom";
-export type SpaceLayoutKind = "constellations" | "lanes";
+export type SpaceLayoutKind = "constellations" | "lanes" | "orbit";
 export type SpaceDetail = "near" | "mid" | "far";
 export type SpaceFilter = "all" | string;
 
