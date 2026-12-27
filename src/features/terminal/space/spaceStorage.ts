@@ -77,7 +77,7 @@ export function defaultSpaceDoc(): SpaceDoc {
     windowSizes: {},
     tileOffsets: emptyByLayout<SpacePoint>(),
     orbit: openingOrientation(),
-    motion: "lively",
+    motion: "calm",
   };
 }
 
@@ -210,8 +210,8 @@ function sanitizeLayout(value: unknown): SpaceLayoutKind {
 
 function sanitizeMotion(value: unknown, animation: unknown, legacy: boolean): SpaceMotion {
   if (value === "off" || value === "calm" || value === "lively") return value;
-  if (typeof animation === "boolean" && (legacy || value === undefined)) return animation ? "lively" : "off";
-  return "lively";
+  if (typeof animation === "boolean" && (legacy || value === undefined)) return animation ? "calm" : "off";
+  return "calm";
 }
 
 function sanitizeManualByLayout(value: unknown): SpaceManualByLayout {

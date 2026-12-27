@@ -28,7 +28,7 @@ describe("space storage", () => {
     expect(readSpaceDoc("w1", groups, "g1", memoryStorage({ [spaceStorageKey("w1")]: "{broken" }))).toEqual(defaultSpaceDoc());
     expect(readSpaceDoc("w1", groups, "g1", memoryStorage({ [legacyKey]: "not json", [legacyKeyTwo]: "[]" }))).toEqual(defaultSpaceDoc());
     expect(defaultSpaceDoc()).toMatchObject({
-      version: 2, layout: "constellations", motion: "lively", orbit: openingOrientation(),
+      version: 2, layout: "constellations", motion: "calm", orbit: openingOrientation(),
       tileOffsets: { constellations: {}, lanes: {}, orbit: {} },
     });
   });
@@ -59,7 +59,7 @@ describe("space storage", () => {
     });
     expect(doc).toMatchObject({
       version: 2, layout: "constellations", mode: "tiled", camera: { x: 0, y: 0, z: 1 },
-      motion: "lively", orbit: openingOrientation(),
+      motion: "calm", orbit: openingOrientation(),
       windowSizes: { a: { width: 240, height: 160 }, b: { width: 300, height: 200 } },
       tileOffsets: { constellations: { a: { x: 12, y: -8 } }, lanes: {}, orbit: { a: { x: -5, y: 8 } } },
     });
