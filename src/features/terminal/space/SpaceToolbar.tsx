@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import type { SpaceMotion } from "./spaceModel";
 import type { SpaceFilter, SpaceLayoutKind } from "./spaceTypes";
 
@@ -18,10 +19,34 @@ type Props = {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onNextWaiting: () => void;
+  onHeightChange?: (height: number) => void;
 };
 
 export function SpaceToolbar(props: Props) {
-  return <div className="space-toolbar" data-space-chrome="true" role="toolbar" aria-label="Space controls" title="At 100% the wheel scrolls this terminal; Ctrl+wheel zooms" onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
+  const rootRef = useRef<HTMLDivElement>(null);
+  const onHeightChangeRef = useRef(props.onHeightChange);
+  onHeightChangeRef.current = props.onHeightChange;
+  useLayoutEffect(() => {
+    const element = rootRef.current;
+    if (!element) return;
+    let last = -1;
+    const measure = () => {
+      const rect = element.getBoundingClientRect();
+      const height = rect.height > 0 ? rect.height : element.offsetHeight > 0 ? element.offsetHeight : 32;
+      if (Math.abs(height - last) < 0.01) return;
+      last = height;
+      onHeightChangeRef.current?.(height);
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+  return <div ref={rootRef} className="space-toolbar" data-space-chrome="true" role="toolbar" aria-label="Space controls" title="At 100% the wheel scrolls this terminal; Ctrl+wheel zooms" onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
     <div className="space-toolbar-group" role="group" aria-label="Space layout">
       <button type="button" aria-pressed={props.layout === "constellations"} onClick={() => props.onLayout("constellations")} title="Arrange groups and sub-agents as constellations">Constellations</button>
       <button type="button" aria-pressed={props.layout === "lanes"} onClick={() => props.onLayout("lanes")} title="Arrange each group in a horizontal lane">Lanes</button>

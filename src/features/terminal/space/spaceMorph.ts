@@ -174,13 +174,13 @@ export function fitSpaceCamera(
   viewport: SpaceSize,
   minimap?: SpaceRect | null,
   tileOffsets?: TileOffsets,
+  topReservePx = 64,
 ): SpaceCamera {
   const width = Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : 1;
   const height = Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : 1;
   const bounds = fitBounds(layout, tileOffsets);
   const padX = Math.min(44, Math.max(16, Math.round(width * 0.022)));
-  /** Toolbar (40 px) plus the group name above the top card. */
-  const headerReservePx = 64;
+  const headerReservePx = Number.isFinite(topReservePx) && topReservePx >= 0 ? topReservePx : 64;
   const padTopTiles = Math.min(42, Math.max(14, Math.round(height * 0.024))) + headerReservePx;
   const padBottom = Math.min(36, Math.max(14, Math.round(height * 0.024)));
   const availW = Math.max(60, width - padX * 2);

@@ -62,6 +62,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   const glideRef = useRef<SpaceTrackballGlide | null>(null);
   const ambientRef = useRef(false);
   const hoveredRef = useRef<string | null>(null);
+  const topReserveRef = useRef(64);
 
   const viewportBox = useCallback(() => {
     const element = viewportRef.current;
@@ -223,7 +224,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
   const navigation = useSpaceNavigation({
     spaceCamera, snapshotRef, viewportStateRef, viewportBox, poseSource, effectiveFilter, selectedId,
     activeGroupId, groupOfRef, waitingRef, waitCycleRef, setFilter: actions.setFilter, selectTerminal,
-    commitOrientation: actions.commitOrientation, orientationRef, glideRef, refreshFrameRef,
+    commitOrientation: actions.commitOrientation, orientationRef, glideRef, refreshFrameRef, topReserveRef,
   });
   flyToTerminalRef.current = navigation.flyToTerminal;
 
@@ -244,6 +245,11 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     glideRef.current = null;
     actions.commitOrientation(orientationRef.current);
   }, [effectiveMotion, actions.commitOrientation]);
+
+  const setToolbarHeight = useCallback((height: number) => {
+    const measured = Number.isFinite(height) && height > 0 ? height : 32;
+    topReserveRef.current = 8 + Math.min(160, measured) + 24;
+  }, []);
 
   const liveSet = useMemo(() => new Set(liveIds), [liveIds]);
   const detailFor = useCallback((sessionId: string): SpaceDetail => {
@@ -334,7 +340,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     previousLayoutRef.current = doc.layout;
     if (doc.mode !== "floating") return;
     const view = viewportStateRef.current;
-    spaceCamera.animateTo(fitCameraForSource(poseSource(spaceCamera.getCamera().z), view, orientationRef.current), FLIGHT_MS);
+    spaceCamera.animateTo(fitCameraForSource(poseSource(spaceCamera.getCamera().z), view, orientationRef.current, topReserveRef.current), FLIGHT_MS);
   }, [doc.layout, doc.mode, spaceCamera, poseSource]);
 
   useEffect(() => {
@@ -348,7 +354,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     const bounds = doc.layout === "orbit" ? base.orbitPlan?.bounds : base.tileLayout?.bounds;
     if (doc.cameraSet && bounds && rectIntersectsViewport(bounds, live, viewport)) return;
     spaceCamera.cancelFlight();
-    spaceCamera.setLiveCamera(fitCameraForSource(poseSource(live.z), viewport, orientationRef.current), { commit: true });
+    spaceCamera.setLiveCamera(fitCameraForSource(poseSource(live.z), viewport, orientationRef.current, topReserveRef.current), { commit: true });
   }, [ready, doc.mode, doc.cameraSet, doc.layout, restoring, viewport, workspaceId, spaceCamera, poseSource]);
 
   return {
@@ -370,6 +376,7 @@ export function useTerminalSpace(args: UseTerminalSpaceArgs): TerminalSpaceContr
     turnScene: actions.turnScene,
     endTurn: actions.endTurn,
     setHoveredSession: actions.setHoveredSession,
+    setToolbarHeight,
     camera,
     cameraRef: spaceCamera.cameraRef,
     getCamera: spaceCamera.getCamera,

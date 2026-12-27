@@ -37,6 +37,7 @@ export function SpaceChrome({ space, groups, terminals }: Props) {
       onZoomIn={() => space.zoomBy(1.25)}
       onZoomOut={() => space.zoomBy(1 / 1.25)}
       onNextWaiting={space.nextWaiting}
+      onHeightChange={space.setToolbarHeight}
     />
     <SpaceEdgeMarkers
       frame={space.frame}

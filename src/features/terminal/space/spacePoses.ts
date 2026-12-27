@@ -119,12 +119,17 @@ function minimapRect(viewport: SpaceSize): SpaceRect {
   return { x: viewport.width - width - 10, y: viewport.height - height - 10, width, height };
 }
 
-export function fitCameraForSource(source: SpacePoseSource, viewport: SpaceSize, orientation?: SpaceQuat): SpaceCamera {
+export function fitCameraForSource(
+  source: SpacePoseSource,
+  viewport: SpaceSize,
+  orientation?: SpaceQuat,
+  topReservePx?: number,
+): SpaceCamera {
   if (source.layout === "orbit" && source.orbitPlan) {
-    return orbitFitCamera(source.orbitPlan, viewport, orientation ?? source.orbit ?? IDENTITY_QUAT);
+    return orbitFitCamera(source.orbitPlan, viewport, orientation ?? source.orbit ?? IDENTITY_QUAT, topReservePx);
   }
   if (source.tiles) {
-    return fitSpaceCamera(source.tiles, viewport, minimapRect(viewport), source.tileOffsets);
+    return fitSpaceCamera(source.tiles, viewport, minimapRect(viewport), source.tileOffsets, topReservePx);
   }
   return { x: 0, y: 0, z: 1 };
 }
@@ -133,11 +138,15 @@ export function fitGroupCamera(
   source: SpacePoseSource,
   groupId: string,
   viewport: SpaceSize,
+  topReservePx = 0,
 ): SpaceCamera | null {
   // Below the morph start every layout is unspread, so the camera and the cards agree.
   const { poses, groupOf } = buildSpacePoses({ ...source, z: SPACE_FIT_MAX_ZOOM });
   const members = Object.keys(poses).filter((id) => groupOf[id] === groupId).map((id) => poses[id]);
   if (members.length === 0) return null;
   const padding = Math.min(76, Math.min(viewport.width, viewport.height) * 0.2);
-  return fitRectInViewport(boundsOfRects(members), viewport, padding, SPACE_FIT_MAX_ZOOM);
+  const reserve = Number.isFinite(topReservePx) && topReservePx > 0 ? topReservePx : 0;
+  if (reserve <= 0) return fitRectInViewport(boundsOfRects(members), viewport, padding, SPACE_FIT_MAX_ZOOM);
+  const base = fitRectInViewport(boundsOfRects(members), { width: viewport.width, height: Math.max(1, viewport.height - reserve) }, padding, SPACE_FIT_MAX_ZOOM);
+  return { ...base, y: base.y - reserve / (2 * base.z) };
 }

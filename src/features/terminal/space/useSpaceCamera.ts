@@ -7,12 +7,14 @@ import type { SpaceMotion } from "./spaceModel";
 import type { SpaceCamera, SpacePoint } from "./spaceTypes";
 import type { SpaceViewportBox } from "./spaceInteraction";
 
+export type SpaceCameraTarget = SpaceCamera | (() => SpaceCamera);
+
 export type SpaceCameraControls = {
   cameraRef: MutableRefObject<SpaceCamera>;
   getCamera: () => SpaceCamera;
   setLiveCamera: (next: SpaceCamera, options?: { commit?: boolean; commitLater?: number }) => void;
   commitCamera: () => void;
-  animateTo: (target: SpaceCamera, duration?: number) => void;
+  animateTo: (target: SpaceCameraTarget, duration?: number) => void;
   cancelFlight: () => void;
   subscribeFrame: (listener: (now: number, dt: number) => void) => () => void;
   subscribeCamera: (listener: (camera: SpaceCamera) => void) => () => void;
@@ -20,7 +22,7 @@ export type SpaceCameraControls = {
   zoomAtPointer: (clientX: number, clientY: number, deltaY: number, deltaMode: number, box: SpaceViewportBox) => void;
 };
 
-type Flight = { from: SpaceCamera; to: SpaceCamera; start: number; duration: number };
+type Flight = { from: SpaceCamera; to: SpaceCameraTarget; start: number; duration: number };
 type ZoomSmooth = { screen: SpacePoint; world: SpacePoint; anchor: SpaceZoomAnchor | null; targetZ: number };
 
 type Args = {
@@ -113,12 +115,13 @@ export function useSpaceCamera({
     let settled = false;
     if (flight) {
       const progress = Math.min(1, (now - flight.start) / Math.max(1, flight.duration));
+      const target = typeof flight.to === "function" ? flight.to() : flight.to;
       if (progress >= 1) {
-        cameraRef.current = snapCamera(flight.to);
+        cameraRef.current = snapCamera(target);
         flightRef.current = null;
         settled = true;
       } else {
-        cameraRef.current = interpolateCamera(flight.from, flight.to, progress);
+        cameraRef.current = interpolateCamera(flight.from, target, progress);
       }
       cameraDirtyRef.current = true;
     } else if (smoothing) {
@@ -192,12 +195,13 @@ export function useSpaceCamera({
     requestFrame();
   }, [requestFrame]);
 
-  const animateTo = useCallback((target: SpaceCamera, duration = SPACE_FLIGHT_MS) => {
+  const animateTo = useCallback((target: SpaceCameraTarget, duration = SPACE_FLIGHT_MS) => {
     clearCommitTimer();
     zoomSmoothRef.current = null;
     if (!motionOnRef.current || duration <= 0) {
       flightRef.current = null;
-      const snapped = snapCamera(target);
+      const resolved = typeof target === "function" ? target() : target;
+      const snapped = snapCamera(resolved);
       cameraRef.current = snapped;
       cameraDirtyRef.current = true;
       requestFrame();

@@ -27,6 +27,7 @@ export type TerminalSpaceController = {
   turnScene: (dx: number, dy: number) => void;
   endTurn: (dx: number, dy: number, dt: number) => void;
   setHoveredSession: (sessionId: string | null) => void;
+  setToolbarHeight: (height: number) => void;
   camera: SpaceCamera;
   cameraRef: MutableRefObject<SpaceCamera>;
   getCamera: () => SpaceCamera;

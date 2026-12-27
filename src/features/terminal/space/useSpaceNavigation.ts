@@ -6,8 +6,8 @@ import { buildSpacePoseForId, fitCameraForSource, fitGroupCamera, type SpacePose
 import { FLIGHT_MS, ZOOM_STEP_MS, type SpaceSnapshot } from "./spaceRuntime";
 import type { SpaceTrackballGlide } from "./spaceTrackball";
 import { openingOrientation } from "./spaceTrackball";
-import type { SpaceFilter, SpacePoint, SpaceSize } from "./spaceTypes";
-import type { SpaceCameraControls } from "./useSpaceCamera";
+import type { SpaceCamera, SpaceFilter, SpacePoint, SpaceSize } from "./spaceTypes";
+import type { SpaceCameraControls, SpaceCameraTarget } from "./useSpaceCamera";
 
 type Args = {
   spaceCamera: SpaceCameraControls;
@@ -27,6 +27,7 @@ type Args = {
   orientationRef: MutableRefObject<SpaceQuat>;
   glideRef: MutableRefObject<SpaceTrackballGlide | null>;
   refreshFrameRef: MutableRefObject<() => void>;
+  topReserveRef: MutableRefObject<number>;
 };
 
 function poseRect(pose: { x: number; y: number; width: number; height: number }) {
@@ -36,28 +37,37 @@ function poseRect(pose: { x: number; y: number; width: number; height: number })
 export function useSpaceNavigation({
   spaceCamera, snapshotRef, viewportStateRef, viewportBox, poseSource, effectiveFilter, selectedId,
   activeGroupId, groupOfRef, waitingRef, waitCycleRef, setFilter, selectTerminal, commitOrientation,
-  orientationRef, glideRef, refreshFrameRef,
+  orientationRef, glideRef, refreshFrameRef, topReserveRef,
 }: Args) {
+  const fullZoomTarget = useCallback((sessionId: string, fallback: SpaceCamera): SpaceCameraTarget => {
+    if (snapshotRef.current.doc.layout !== "orbit") return fallback;
+    return () => {
+      const pose = buildSpacePoseForId(poseSource(1), sessionId, 1);
+      return pose ? cameraForRectAtFullZoom(poseRect(pose), viewportStateRef.current) : fallback;
+    };
+  }, [poseSource, snapshotRef, viewportStateRef]);
+
   const fitAll = useCallback(() => {
     const view = viewportStateRef.current;
-    spaceCamera.animateTo(fitCameraForSource(poseSource(spaceCamera.getCamera().z), view, orientationRef.current), FLIGHT_MS);
-  }, [orientationRef, poseSource, spaceCamera, viewportStateRef]);
+    spaceCamera.animateTo(fitCameraForSource(poseSource(spaceCamera.getCamera().z), view, orientationRef.current, topReserveRef.current), FLIGHT_MS);
+  }, [orientationRef, poseSource, spaceCamera, topReserveRef, viewportStateRef]);
 
   const fitGroup = useCallback((groupId?: string) => {
     const target = groupId ?? (effectiveFilter !== "all" ? effectiveFilter : (selectedId ? groupOfRef.current[selectedId] : undefined) ?? activeGroupId);
     if (!target) { fitAll(); return; }
-    const groupCamera = fitGroupCamera(poseSource(spaceCamera.getCamera().z), target, viewportStateRef.current);
+    const groupCamera = fitGroupCamera(poseSource(spaceCamera.getCamera().z), target, viewportStateRef.current, topReserveRef.current);
     if (groupCamera) spaceCamera.animateTo(groupCamera, FLIGHT_MS);
     else fitAll();
-  }, [activeGroupId, effectiveFilter, fitAll, groupOfRef, poseSource, selectedId, spaceCamera, viewportStateRef]);
+  }, [activeGroupId, effectiveFilter, fitAll, groupOfRef, poseSource, selectedId, spaceCamera, topReserveRef, viewportStateRef]);
 
   const flyToTerminal = useCallback((sessionId: string) => {
     const pose = buildSpacePoseForId(poseSource(1), sessionId, 1);
     if (!pose) return;
     if (effectiveFilter !== "all" && groupOfRef.current[sessionId] !== effectiveFilter) setFilter("all");
     selectTerminal(sessionId);
-    spaceCamera.animateTo(cameraForRectAtFullZoom(poseRect(pose), viewportStateRef.current), FLIGHT_MS);
-  }, [effectiveFilter, groupOfRef, poseSource, selectTerminal, setFilter, spaceCamera, viewportStateRef]);
+    const target = cameraForRectAtFullZoom(poseRect(pose), viewportStateRef.current);
+    spaceCamera.animateTo(fullZoomTarget(sessionId, target), FLIGHT_MS);
+  }, [effectiveFilter, fullZoomTarget, groupOfRef, poseSource, selectTerminal, setFilter, spaceCamera, viewportStateRef]);
 
   const resetView = useCallback(() => {
     spaceCamera.cancelFlight();
@@ -68,24 +78,25 @@ export function useSpaceNavigation({
       commitOrientation(opening);
       const source = poseSource(spaceCamera.getCamera().z);
       const view = viewportStateRef.current;
-      spaceCamera.animateTo(fitCameraForSource(source, view, opening), FLIGHT_MS);
+      spaceCamera.animateTo(fitCameraForSource(source, view, opening, topReserveRef.current), FLIGHT_MS);
       refreshFrameRef.current();
       return;
     }
     fitAll();
-  }, [commitOrientation, fitAll, glideRef, orientationRef, poseSource, refreshFrameRef, snapshotRef, spaceCamera, viewportStateRef]);
+  }, [commitOrientation, fitAll, glideRef, orientationRef, poseSource, refreshFrameRef, snapshotRef, spaceCamera, topReserveRef, viewportStateRef]);
 
   const zoom100 = useCallback(() => {
     const pose = selectedId ? buildSpacePoseForId(poseSource(1), selectedId, 1) : null;
-    if (pose) {
-      spaceCamera.animateTo(cameraForRectAtFullZoom(poseRect(pose), viewportStateRef.current), FLIGHT_MS);
+    if (pose && selectedId) {
+      const target = cameraForRectAtFullZoom(poseRect(pose), viewportStateRef.current);
+      spaceCamera.animateTo(fullZoomTarget(selectedId, target), FLIGHT_MS);
       return;
     }
     const live = spaceCamera.getCamera();
     const view = viewportStateRef.current;
     const point: SpacePoint = { x: live.x + view.width / (2 * live.z), y: live.y + view.height / (2 * live.z) };
     spaceCamera.animateTo(centerOnPoint(point, view, 1), FLIGHT_MS);
-  }, [poseSource, selectedId, spaceCamera, viewportStateRef]);
+  }, [fullZoomTarget, poseSource, selectedId, spaceCamera, viewportStateRef]);
 
   const zoomBy = useCallback((factor: number) => {
     const view = viewportStateRef.current;
@@ -101,8 +112,11 @@ export function useSpaceNavigation({
     if (effectiveFilter !== "all" && groupOfRef.current[id] !== effectiveFilter) setFilter("all");
     selectTerminal(id);
     const pose = buildSpacePoseForId(poseSource(1), id, 1);
-    if (pose) spaceCamera.animateTo(cameraForRectAtFullZoom(poseRect(pose), viewportStateRef.current), FLIGHT_MS);
-  }, [effectiveFilter, groupOfRef, poseSource, selectTerminal, setFilter, spaceCamera, viewportStateRef, waitCycleRef, waitingRef]);
+    if (pose) {
+      const target = cameraForRectAtFullZoom(poseRect(pose), viewportStateRef.current);
+      spaceCamera.animateTo(fullZoomTarget(id, target), FLIGHT_MS);
+    }
+  }, [effectiveFilter, fullZoomTarget, groupOfRef, poseSource, selectTerminal, setFilter, spaceCamera, viewportStateRef, waitCycleRef, waitingRef]);
 
   const zoomAtPointer = useCallback((clientX: number, clientY: number, deltaY: number, deltaMode: number) => {
     spaceCamera.zoomAtPointer(clientX, clientY, deltaY, deltaMode, viewportBox());

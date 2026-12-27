@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultSpaceDoc, readSpaceDoc, writeSpaceDoc } from "../../../src/features/terminal/space/spaceStorage";
 import { buildSpacePoses, spaceTileInput } from "../../../src/features/terminal/space/spacePoses";
 import { computeOrbitPlan } from "../../../src/features/terminal/space/spaceOrbit";
@@ -43,7 +43,10 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function poseChanged(first: { x: number; y: number; width: number; height: number }, second: { x: number; y: number; width: number; height: number }) {
   return Math.abs(first.x - second.x) > 1e-6 || Math.abs(first.y - second.y) > 1e-6
@@ -118,5 +121,60 @@ describe("space orbit pointer input and motion", () => {
     expect(space().getCamera().z).toBe(1);
     act(() => { space().fitAll(); });
     expect(space().getCamera().z).toBeLessThan(0.4);
+  });
+
+  it("keeps an Orbit flight centred on its card while the disk is still turning", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1024);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(768);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, right: 1024, bottom: 768, width: 1024, height: 768, toJSON: () => ({}),
+    } as DOMRect);
+    let now = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    const args = argsFor("w-orbit-fly", 6);
+    writeSpaceDoc(args.workspaceId, {
+      ...defaultSpaceDoc(),
+      mode: "floating",
+      layout: "orbit",
+      motion: "lively",
+      cameraSet: true,
+      camera: { x: 0, y: 0, z: 0.2 },
+    });
+    let latest: TerminalSpaceController | null = null;
+    render(<Harness args={args} onSpace={(space) => { latest = space; }} />);
+    const space = () => latest as TerminalSpaceController;
+    await waitFor(() => expect(space().frame.get().poses.t1).toBeTruthy());
+    const startPose = buildSpacePoses({
+      layout: "orbit",
+      tiles: null,
+      orbitPlan: computeOrbitPlan(spaceTileInput(args.groups, args.terminals)),
+      z: 1,
+      orbit: openingOrientation(),
+      phase: { shared: 0, group: 0 },
+    }).poses.t1;
+    act(() => { space().flyToTerminal("t1"); });
+    for (let frame = 0; frame < 80; frame += 1) {
+      if (frames.length === 0) break;
+      now += 16;
+      const callbacks = frames.splice(0);
+      act(() => { for (const callback of callbacks) callback(now); });
+    }
+    act(() => {});
+    const camera = space().getCamera();
+    expect(camera.z).toBe(1);
+    const pose = space().frame.get().poses.t1;
+    const movedX = (pose.x + pose.width / 2) - (startPose.x + startPose.width / 2);
+    const movedY = (pose.y + pose.height / 2) - (startPose.y + startPose.height / 2);
+    expect(Math.hypot(movedX, movedY)).toBeGreaterThan(1);
+    const screenX = (pose.x + pose.width / 2 - camera.x) * camera.z;
+    const screenY = (pose.y + pose.height / 2 - camera.y) * camera.z;
+    expect(Math.abs(screenX - space().viewport.width / 2)).toBeLessThan(1);
+    expect(Math.abs(screenY - space().viewport.height / 2)).toBeLessThan(1);
   });
 });

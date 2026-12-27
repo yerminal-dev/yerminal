@@ -192,6 +192,7 @@ export function orbitFitCamera(
   plan: SpaceOrbitPlan,
   viewport: { width: number; height: number },
   orientation: SpaceQuat,
+  topPadding: number = ORBIT_FIT_PADDING.top,
 ): SpaceCamera {
   const q = quatNormalize(orientation);
   const axisX = quatRotatePoint(q, { x: 1, y: 0, z: 0 });
@@ -208,8 +209,9 @@ export function orbitFitCamera(
   const width = Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : 1;
   const height = Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : 1;
   const pad = ORBIT_FIT_PADDING;
+  const top = Number.isFinite(topPadding) && topPadding >= 0 ? topPadding : pad.top;
   const availWidth = Math.max(1, width - pad.side * 2);
-  const availHeight = Math.max(1, height - pad.top - pad.bottom);
+  const availHeight = Math.max(1, height - top - pad.bottom);
   const raw = halfWidth > 1e-6 || halfHeight > 1e-6
     ? Math.min(
       availWidth / Math.max(1e-6, halfWidth * 2),
@@ -217,6 +219,6 @@ export function orbitFitCamera(
     )
     : ORBIT_FIT_MAX_ZOOM;
   const z = clamp(raw, ORBIT_FIT_MIN_ZOOM, ORBIT_FIT_MAX_ZOOM);
-  const screenCenterY = pad.top + availHeight / 2;
+  const screenCenterY = top + availHeight / 2;
   return { x: -(width / 2) / z, y: -screenCenterY / z, z };
 }
