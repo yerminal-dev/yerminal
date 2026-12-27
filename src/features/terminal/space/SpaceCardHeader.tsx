@@ -179,7 +179,12 @@ export function SpaceCardHeader({
           className="space-card-name"
           ref={nameRef}
           title={name}
-          onDoubleClick={(event) => { event.stopPropagation(); onBeginRename?.(); }}
+          onDoubleClick={(event) => {
+            // Below 100% the card flies in and its terminal takes the focus, so typing would end up in the shell.
+            if (event.currentTarget.closest<HTMLElement>(".space-card")?.dataset.fullZoom !== "true") return;
+            event.stopPropagation();
+            onBeginRename?.();
+          }}
         >{name}</span>}
       {waitingChild && <span className="space-card-wait-child" title="Waiting child" aria-hidden="true" />}
       {pathText && <span className="space-card-path" title={pathText}>{pathText}</span>}

@@ -109,4 +109,18 @@ describe("space card header rename", () => {
     fireEvent.doubleClick(name);
     expect(onBeginRename).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
   });
+
+  it("flies in instead of renaming when the name is double-clicked below 100%", async () => {
+    // The frame loop only runs while the viewport has a size.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1024);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(768);
+    writeSpaceDoc("w-rename", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true, camera: { x: 0, y: 0, z: 0.3 } });
+    const onBeginRename = vi.fn();
+    const { container } = render(<TerminalWorkspaceLayout {...layoutProps({ onBeginRename })} />);
+    const card = () => container.querySelector<HTMLElement>('.space-card[data-card-id="a"]')!;
+    await waitFor(() => expect(card().dataset.fullZoom).toBe("false"));
+    fireEvent.doubleClick(card().querySelector(".space-card-name")!);
+    await waitFor(() => expect(card().dataset.fullZoom).toBe("true"));
+    expect(onBeginRename).not.toHaveBeenCalled();
+  });
 });
