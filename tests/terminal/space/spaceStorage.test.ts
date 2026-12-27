@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  convertLegacyRect, defaultSpaceDoc, IDENTITY_SPACE_QUAT, LEGACY_FLOATING_STORAGE_PREFIX, legacyFloatingStorageKey,
+  convertLegacyRect, defaultSpaceDoc, LEGACY_FLOATING_STORAGE_PREFIX, legacyFloatingStorageKey,
   readSpaceDoc, sanitizeSpaceDoc, sanitizeSpaceQuat, sanitizeWindowSize, spaceStorageKey, spaceStorageKeyV1,
   splitSavedWindows, writeSpaceDoc,
 } from "../../../src/features/terminal/space/spaceStorage";
+import { openingOrientation } from "../../../src/features/terminal/space/spaceTrackball";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
@@ -27,14 +28,14 @@ describe("space storage", () => {
     expect(readSpaceDoc("w1", groups, "g1", memoryStorage({ [spaceStorageKey("w1")]: "{broken" }))).toEqual(defaultSpaceDoc());
     expect(readSpaceDoc("w1", groups, "g1", memoryStorage({ [legacyKey]: "not json", [legacyKeyTwo]: "[]" }))).toEqual(defaultSpaceDoc());
     expect(defaultSpaceDoc()).toMatchObject({
-      version: 2, layout: "constellations", motion: "lively", orbit: IDENTITY_SPACE_QUAT,
+      version: 2, layout: "constellations", motion: "lively", orbit: openingOrientation(),
       tileOffsets: { constellations: {}, lanes: {}, orbit: {} },
     });
   });
 
   it("sanitizes invalid quaternions, sizes, motion and offsets with safe fallbacks", () => {
-    expect(sanitizeSpaceQuat({ x: "x", y: 0, z: 0, w: 1 })).toEqual(IDENTITY_SPACE_QUAT);
-    expect(sanitizeSpaceQuat({ x: 0, y: 0, z: 0, w: 0 })).toEqual(IDENTITY_SPACE_QUAT);
+    expect(sanitizeSpaceQuat({ x: "x", y: 0, z: 0, w: 1 })).toEqual(openingOrientation());
+    expect(sanitizeSpaceQuat({ x: 0, y: 0, z: 0, w: 0 })).toEqual(openingOrientation());
     expect(sanitizeSpaceQuat({ x: 0, y: 0, z: 0, w: 2 })).toEqual({ x: 0, y: 0, z: 0, w: 1 });
     expect(sanitizeSpaceQuat({ x: 1, y: 2, z: 3, w: 4 })).toMatchObject({ x: 1 / Math.sqrt(30), y: 2 / Math.sqrt(30) });
     expect(sanitizeWindowSize({ width: "bad", height: -5 })).toEqual({ width: 240, height: 160 });
@@ -58,7 +59,7 @@ describe("space storage", () => {
     });
     expect(doc).toMatchObject({
       version: 2, layout: "constellations", mode: "tiled", camera: { x: 0, y: 0, z: 1 },
-      motion: "lively", orbit: IDENTITY_SPACE_QUAT,
+      motion: "lively", orbit: openingOrientation(),
       windowSizes: { a: { width: 240, height: 160 }, b: { width: 300, height: 200 } },
       tileOffsets: { constellations: { a: { x: 12, y: -8 } }, lanes: {}, orbit: { a: { x: -5, y: 8 } } },
     });
@@ -80,12 +81,12 @@ describe("space storage", () => {
     const doc = readSpaceDoc("w1", groups, "g1", storage);
     expect(doc).toMatchObject({
       version: 2, layout: "lanes", mode: "floating", camera: { x: -40, y: 12, z: 0.8 }, cameraSet: true,
-      filter: "g2", motion: "off", animation: false, orbit: IDENTITY_SPACE_QUAT,
+      filter: "g2", motion: "off", animation: false, orbit: openingOrientation(),
       windows: {}, manualByLayout: { constellations: {}, lanes: {}, orbit: {} },
       tileOffsets: { constellations: {}, lanes: {}, orbit: {} },
       windowSizes: { a: { width: 400, height: 300 }, late: { width: 300, height: 200 } },
     });
-    expect(doc.awaiting.late).toEqual({ x: 30, y: 40, width: 300, height: 200 });
+    expect(doc.awaiting.late).toEqual({ x: 0, y: 0, width: 300, height: 200 });
     expect(storage.raw.get(v1Key)).toBe(v1);
     expect(storage.raw.has(spaceStorageKey("w1"))).toBe(false);
   });
