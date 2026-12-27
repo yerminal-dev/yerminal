@@ -1,6 +1,6 @@
 import { DEFAULT_WINDOW_SIZE, MORPH_SPREAD_X, MORPH_SPREAD_Y, easedProgress, morphProgress } from "./spaceMorph";
 import type { SpacePose, SpaceQuat } from "./spaceModel";
-import type { SpaceCamera, SpacePoint, SpaceSize } from "./spaceTypes";
+import type { SpaceCamera, SpacePoint, SpaceRect, SpaceSize } from "./spaceTypes";
 import type {
   SpaceOrbitLabel,
   SpaceOrbitPlan,
@@ -16,6 +16,8 @@ export type SpaceOrbitPoseOptions = {
   z: number;
   windowSizes?: Readonly<Record<string, SpaceSize>>;
   tileOffsets?: Readonly<Record<string, SpacePoint>>;
+  /** False skips the ring curves when only the cards matter. */
+  rings?: boolean;
 };
 
 export const ORBIT_MAX_SHRINK = 0.2;
@@ -58,9 +60,13 @@ function offsetFor(
   };
 }
 
-function projectPlane(q: SpaceQuat, x: number, yDown: number): { x: number; y: number; depth: number } {
-  const rotated = quatRotatePoint(q, { x, y: -yDown, z: 0 });
-  return { x: rotated.x, y: -rotated.y, depth: rotated.z };
+type Basis = { xx: number; xy: number; xz: number; yx: number; yy: number; yz: number };
+
+/** Images of the plane's right and down axes; every plane point is a sum of these two. */
+function planeBasis(q: SpaceQuat): Basis {
+  const right = quatRotatePoint(q, { x: 1, y: 0, z: 0 });
+  const down = quatRotatePoint(q, { x: 0, y: -1, z: 0 });
+  return { xx: right.x, xy: -right.y, xz: right.z, yx: down.x, yy: -down.y, yz: down.z };
 }
 
 export function orbitPoses(plan: SpaceOrbitPlan, options: SpaceOrbitPoseOptions): SpaceOrbitPoseResult {
@@ -71,8 +77,9 @@ export function orbitPoses(plan: SpaceOrbitPlan, options: SpaceOrbitPoseOptions)
   const progress = morphProgress(options.z);
   const ease = easedProgress(progress);
   const depthWeight = 1 - ease;
-  const normal = quatRotatePoint(q, { x: 0, y: 0, z: 1 });
-  const tilt = 1 - clamp(Math.abs(normal.z), 0, 1);
+  const basis = planeBasis(q);
+  const facing = clamp(Math.abs(quatRotatePoint(q, { x: 0, y: 0, z: 1 }).z), 0, 1);
+  const tilt = 1 - facing;
   const depthDenominator = Math.max(1e-6, plan.fit.radius);
 
   const windowSizes = new Map<string, SpaceSize>();
@@ -88,7 +95,11 @@ export function orbitPoses(plan: SpaceOrbitPlan, options: SpaceOrbitPoseOptions)
   const spreadY = MORPH_SPREAD_Y * (maxWindowHeight / DEFAULT_WINDOW_SIZE.height);
 
   const blendCenter = (planeX: number, planeY: number) => {
-    const oriented = projectPlane(q, planeX, planeY);
+    const oriented = {
+      x: planeX * basis.xx + planeY * basis.yx,
+      y: planeX * basis.xy + planeY * basis.yy,
+      depth: planeX * basis.xz + planeY * basis.yz,
+    };
     if (ease >= 1) return { x: planeX * spreadX, y: planeY * spreadY, depth: oriented.depth };
     return {
       x: oriented.x + (planeX * spreadX - oriented.x) * ease,
@@ -107,7 +118,7 @@ export function orbitPoses(plan: SpaceOrbitPlan, options: SpaceOrbitPoseOptions)
     const cx = plan.orbitRadius * Math.cos(psi);
     const cy = plan.orbitRadius * Math.sin(psi);
     groupCentres.set(group.id, { x: cx, y: cy });
-    const wheel = group.theta + groupPhase;
+    const wheel = group.theta + (phase?.groups?.[group.id] ?? groupPhase);
     for (const id of group.tileIds) {
       const tile = plan.tiles[id];
       if (!tile) continue;
@@ -161,6 +172,7 @@ export function orbitPoses(plan: SpaceOrbitPlan, options: SpaceOrbitPoseOptions)
   }
 
   const rings: SpaceOrbitRing[] = [];
+  if (options.rings === false) return { poses, rings, labels, facing };
   if (plan.groups.length > 1 && plan.orbitRadius > 1e-6) {
     const points: SpacePoint[] = [];
     for (let i = 0; i <= SHARED_SEGMENTS; i++) {
@@ -185,40 +197,54 @@ export function orbitPoses(plan: SpaceOrbitPlan, options: SpaceOrbitPoseOptions)
     rings.push({ id: `${group.id}:ring`, kind: "lead", groupId: group.id, points });
   }
 
-  return { poses, rings, labels };
+  return { poses, rings, labels, facing };
 }
 
+/**
+ * Frames the circle that holds every card at every phase and angle, clear of the minimap. The zoom is the
+ * same however the disc is turned, so turning the scene never pushes cards out of the window.
+ */
 export function orbitFitCamera(
   plan: SpaceOrbitPlan,
-  viewport: { width: number; height: number },
-  orientation: SpaceQuat,
+  viewport: SpaceSize,
   topPadding: number = ORBIT_FIT_PADDING.top,
+  minimap?: SpaceRect | null,
 ): SpaceCamera {
-  const q = quatNormalize(orientation);
-  const axisX = quatRotatePoint(q, { x: 1, y: 0, z: 0 });
-  const axisYDown = quatRotatePoint(q, { x: 0, y: -1, z: 0 });
-  const rowX = Math.hypot(axisX.x, axisYDown.x);
-  const rowY = Math.hypot(axisX.y, axisYDown.y);
-  let halfWidth = 0;
-  let halfHeight = 0;
-  for (const tile of Object.values(plan.tiles)) {
-    const reach = plan.orbitRadius + tile.radius;
-    halfWidth = Math.max(halfWidth, reach * rowX + tile.width / 2);
-    halfHeight = Math.max(halfHeight, reach * rowY + tile.height / 2);
+  const width = finitePositive(viewport.width, 1);
+  const height = finitePositive(viewport.height, 1);
+  const top = Number.isFinite(topPadding) && topPadding >= 0 ? topPadding : ORBIT_FIT_PADDING.top;
+  const availWidth = Math.max(1, width - ORBIT_FIT_PADDING.side * 2);
+  const availHeight = Math.max(1, height - top - ORBIT_FIT_PADDING.bottom);
+  const radius = plan.fit.radius;
+  const centreX = width / 2;
+  const centreY = top + availHeight / 2;
+  let z = radius > 1e-6 ? clamp(Math.min(availWidth, availHeight) / (2 * radius), ORBIT_FIT_MIN_ZOOM, ORBIT_FIT_MAX_ZOOM) : ORBIT_FIT_MAX_ZOOM;
+  if (minimap) {
+    const nearX = clamp(centreX, minimap.x, minimap.x + minimap.width);
+    const nearY = clamp(centreY, minimap.y, minimap.y + minimap.height);
+    const room = Math.hypot(centreX - nearX, centreY - nearY) - 4;
+    if (room > 0 && radius * z > room) z = clamp(room / radius, ORBIT_FIT_MIN_ZOOM, ORBIT_FIT_MAX_ZOOM);
   }
-  const width = Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : 1;
-  const height = Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : 1;
-  const pad = ORBIT_FIT_PADDING;
-  const top = Number.isFinite(topPadding) && topPadding >= 0 ? topPadding : pad.top;
-  const availWidth = Math.max(1, width - pad.side * 2);
-  const availHeight = Math.max(1, height - top - pad.bottom);
-  const raw = halfWidth > 1e-6 || halfHeight > 1e-6
-    ? Math.min(
-      availWidth / Math.max(1e-6, halfWidth * 2),
-      availHeight / Math.max(1e-6, halfHeight * 2),
-    )
-    : ORBIT_FIT_MAX_ZOOM;
-  const z = clamp(raw, ORBIT_FIT_MIN_ZOOM, ORBIT_FIT_MAX_ZOOM);
-  const screenCenterY = top + availHeight / 2;
-  return { x: -(width / 2) / z, y: -screenCenterY / z, z };
+  return { x: -centreX / z, y: -centreY / z, z };
+}
+
+/** Linear maps between the turned disc fully zoomed out and the world at the current zoom. */
+export function orbitZoomMaps(orientation: SpaceQuat, z: number): {
+  toWorld(point: SpacePoint): SpacePoint;
+  toOverview(point: SpacePoint): SpacePoint;
+} {
+  const basis = planeBasis(quatNormalize(orientation));
+  const ease = easedProgress(morphProgress(z));
+  const mix = (from: number, to: number) => from + (to - from) * ease;
+  const far = [basis.xx, basis.yx, basis.xy, basis.yy];
+  const near = [mix(far[0], MORPH_SPREAD_X), mix(far[1], 0), mix(far[2], 0), mix(far[3], MORPH_SPREAD_Y)];
+  const apply = (from: number[], to: number[]) => ({ x, y }: SpacePoint): SpacePoint => {
+    const det = from[0] * from[3] - from[1] * from[2];
+    // From the side the disc is a line and cannot be mapped back; both arrangements then count as equal.
+    if (Math.abs(det) < 1e-6) return { x, y };
+    const planeX = (from[3] * x - from[1] * y) / det;
+    const planeY = (from[0] * y - from[2] * x) / det;
+    return { x: to[0] * planeX + to[1] * planeY, y: to[2] * planeX + to[3] * planeY };
+  };
+  return { toWorld: apply(far, near), toOverview: apply(near, far) };
 }

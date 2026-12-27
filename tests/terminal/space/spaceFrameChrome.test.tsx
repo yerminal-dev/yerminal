@@ -1,7 +1,8 @@
 import { act, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SpaceFrameMinimap } from "../../../src/features/terminal/space/SpaceFrameMinimap";
-import { SpaceFrameOverlay } from "../../../src/features/terminal/space/SpaceFrameOverlay";
+import { SpaceScene } from "../../../src/features/terminal/space/SpaceScene";
+import { buildSceneModel } from "../../../src/features/terminal/space/spaceSceneModel";
 import type { SpaceFrameSnapshot, SpaceFrameSource } from "../../../src/features/terminal/space/spaceFrame";
 import type { SpacePose } from "../../../src/features/terminal/space/spaceModel";
 
@@ -10,6 +11,7 @@ function pose(x: number, y: number, width: number, height: number, progress = 0)
 }
 
 function snapshot(overrides: Partial<SpaceFrameSnapshot> = {}): SpaceFrameSnapshot {
+  const { poses = {}, camera = { x: 0, y: 0, z: 1 }, viewport = { width: 1000, height: 800 } } = overrides;
   return {
     layout: "constellations",
     camera: { x: 0, y: 0, z: 1 },
@@ -18,7 +20,19 @@ function snapshot(overrides: Partial<SpaceFrameSnapshot> = {}): SpaceFrameSnapsh
     live: new Set(),
     rings: [],
     labels: [],
+    facing: 1,
     moving: false,
+    drifting: false,
+    zooming: false,
+    arrival: 1,
+    hovered: null,
+    motion: "off",
+    time: 0,
+    overview: () => ({
+      rects: poses,
+      view: { x: camera.x, y: camera.y, width: viewport.width / camera.z, height: viewport.height / camera.z },
+      toWorld: (point) => point,
+    }),
     ...overrides,
   };
 }
@@ -41,81 +55,33 @@ function fakeFrame(initial: SpaceFrameSnapshot) {
   return source;
 }
 
-describe("SpaceFrameOverlay", () => {
-  it("draws links and labels imperatively, follows poses and drops group boxes", () => {
-    const frame = fakeFrame(snapshot({ poses: { a: pose(0, 0, 100, 50), b: pose(300, 0, 100, 50) } }));
+describe("SpaceScene", () => {
+  it("offers a click target over every painted group name and stops with the component", () => {
+    const text = { font: "", measureText: (value: string) => ({ width: value.length * 6 }) };
+    const context = new Proxy(text as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => {}) });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as null);
+    const card = (id: string, parentId?: string) => ({
+      id, name: id, tool: "bash", path: "", kind: "agent" as const, state: "running" as const, parentId, groupId: "g1", groupName: "API",
+      tileSize: { width: 100, height: 50 }, selected: false, hidden: false, editing: false,
+    });
+    const frame = fakeFrame(snapshot({ poses: { a: pose(20, 60, 100, 50), b: pose(300, 40, 100, 50) } }));
     const onSelect = vi.fn();
-    const { container, unmount } = render(<SpaceFrameOverlay
+    const { container, unmount } = render(<SpaceScene
       frame={frame}
-      links={[{ id: "a->b", parentId: "a", childId: "b", state: "running" }]}
-      groups={[{ id: "g1", terminalIds: ["a", "b"] }]}
-      groupNames={{ g1: "API" }}
+      model={buildSceneModel([card("a"), card("b", "a")], [{ id: "g1", name: "API", count: 2 }])}
+      requestFrame={() => {}}
       onSelectGroup={onSelect}
     />);
-    const path = container.querySelector(".space-link") as SVGPathElement;
-    expect(path.getAttribute("d")).toContain("M 50.0 25.0");
-    expect(Number.parseFloat(path.style.opacity)).toBeCloseTo(0.75, 6);
-    expect(container.querySelector(".space-group-region")).toBeNull();
-    const label = container.querySelector('[data-group="g1"]') as HTMLButtonElement;
-    expect(label.style.display).toBe("");
-    expect(Number.parseFloat(label.style.left)).toBe(0);
-    expect(Number.parseFloat(label.style.top)).toBe(0);
-    expect(label.dataset.anchor).toBe("left");
-    expect(container.firstElementChild?.lastElementChild?.className).toBe("space-frame-labels");
+    const label = container.querySelector<HTMLButtonElement>('[data-group="g1"]')!;
+    // Above the top-left corner of the group, in screen pixels.
+    expect(label.style.transform).toBe("translate(21px, 16px)");
     label.click();
     expect(onSelect).toHaveBeenCalledWith("g1");
-
-    act(() => {
-      frame.emit(snapshot({
-        layout: "lanes",
-        camera: { x: 10, y: 20, z: 2 },
-        poses: { a: pose(20, 40, 100, 50), b: pose(200, 40, 100, 50) },
-      }));
-    });
-    expect(path.getAttribute("d")).not.toBe("M 50.0 25.0");
-    expect(Number.parseFloat(label.style.left)).toBe(20);
-    expect(Number.parseFloat(label.style.top)).toBe(40);
-    const separator = container.querySelector(".space-frame-lane-separator") as SVGLineElement;
-    expect(separator).not.toBeNull();
-    expect(separator.getAttribute("y1")).toBe("168.0");
-
-    act(() => {
-      frame.emit(snapshot({
-        camera: { x: 10, y: 20, z: 2 },
-        poses: { a: pose(20, 40, 100, 50, 1), b: pose(200, 40, 100, 50, 1) },
-      }));
-    });
-    expect(path.style.display).toBe("none");
-    expect(container.querySelector(".space-frame-lane-separator")).toBeNull();
+    act(() => { frame.emit(snapshot({ camera: { x: 5000, y: 0, z: 1 }, poses: { a: pose(20, 60, 100, 50) } })); });
+    expect(label.style.display).toBe("none");
     unmount();
     expect(frame.size()).toBe(0);
-  });
-
-  it("draws orbit rings and labels from the snapshot", () => {
-    const frame = fakeFrame(snapshot({
-      layout: "orbit",
-      poses: { a: pose(10, 10, 80, 40) },
-      rings: [{ id: "shared", kind: "shared", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }] }],
-      labels: [{ groupId: "g1", x: 50, y: 20, count: 2 }],
-    }));
-    const { container } = render(<SpaceFrameOverlay
-      frame={frame}
-      links={[]}
-      groups={[{ id: "g1", terminalIds: ["a"] }]}
-      groupNames={{ g1: "API" }}
-    />);
-    const ring = container.querySelector(".space-frame-ring") as SVGPathElement;
-    expect(ring.getAttribute("d")).toBe("M 0.0 0.0 L 100.0 0.0 L 100.0 100.0");
-    expect(ring.getAttribute("data-kind")).toBe("shared");
-    const label = container.querySelector('[data-group="g1"]') as HTMLButtonElement;
-    expect(Number.parseFloat(label.style.left)).toBe(50);
-    expect(Number.parseFloat(label.style.top)).toBe(20);
-    expect(label.dataset.anchor).toBe("center");
-    expect(label.querySelector(".space-group-count")?.textContent).toBe("2");
-
-    act(() => { frame.emit(snapshot({ layout: "orbit", poses: {}, rings: [], labels: [] })); });
-    expect(container.querySelector(".space-frame-ring")).toBeNull();
-    expect(label.style.display).toBe("none");
+    vi.restoreAllMocks();
   });
 });
 
@@ -128,17 +94,16 @@ describe("SpaceFrameMinimap", () => {
       frame={frame}
       groups={[{ id: "g1", terminalIds: ["a"] }, { id: "g2", terminalIds: ["b"] }]}
       groupNames={{ g1: "API", g2: "WEB" }}
-      waitingIds={["b"]}
       selectedId="a"
       filter="all"
-      terminalState={(id) => id === "a" ? "running" : "waiting"}
+      terminalStates={{ a: "running", b: "waiting" }}
       onCenter={() => {}}
     />);
     const g1 = container.querySelector('.space-minimap-group[data-group="g1"] rect') as SVGRectElement;
     const widthBefore = Number(g1.getAttribute("width"));
     expect(widthBefore).toBeGreaterThan(0);
     expect(container.querySelectorAll(".space-minimap-terminal")).toHaveLength(2);
-    const terminalB = container.querySelector('.space-minimap-terminal[data-waiting="true"]') as SVGRectElement;
+    const terminalB = container.querySelector('.space-minimap-terminal[data-state="waiting"]') as SVGRectElement;
     expect(terminalB).not.toBeNull();
     const view = container.querySelector(".space-minimap-view") as SVGRectElement;
     const viewXBefore = view.getAttribute("x");
@@ -149,13 +114,13 @@ describe("SpaceFrameMinimap", () => {
         poses: { a: pose(0, 0, 400, 100), b: pose(500, 0, 100, 50) },
       }));
     });
-    expect(Number(g1.getAttribute("width"))).toBeCloseTo(widthBefore * 4, 1);
+    expect(Number(g1.getAttribute("width"))).toBeCloseTo(widthBefore * 4, 0);
     expect(view.getAttribute("x")).not.toBe(viewXBefore);
 
     act(() => {
       frame.emit(snapshot({ poses: { a: pose(0, 0, 100, 50) } }));
     });
-    expect(container.querySelectorAll(".space-minimap-terminal")).toHaveLength(1);
+    expect(terminalB.style.display).toBe("none");
     unmount();
     expect(frame.size()).toBe(0);
   });

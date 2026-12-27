@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from "react";
-
 export const PREVIEW_LINE_LIMIT = 32;
 export const PREVIEW_PUBLISH_INTERVAL_MS = 250;
 export const PREVIEW_OFFSCREEN_INTERVAL_MS = 1000;
@@ -71,12 +69,4 @@ export function getTerminalPreviewLines(sessionId: string): readonly string[] {
 export function subscribeTerminalPreview(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
-}
-
-export function useTerminalLines(sessionId: string): readonly string[] {
-  return useSyncExternalStore(
-    subscribeTerminalPreview,
-    () => getTerminalPreviewLines(sessionId),
-    () => getTerminalPreviewLines(sessionId),
-  );
 }

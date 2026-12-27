@@ -1,7 +1,6 @@
 import type { TerminalGroup } from "../terminalWorkspaceActions";
 import type { TerminalSession } from "../terminalTypes";
 import { FloatingTerminalDockGuides } from "../FloatingTerminalLayoutControls";
-import { SpaceBackdrop } from "./SpaceBackdrop";
 import { SpaceEdgeMarkers } from "./SpaceEdgeMarkers";
 import { SpaceToolbar } from "./SpaceToolbar";
 import type { TerminalSpaceController } from "./spaceController";
@@ -15,7 +14,6 @@ type Props = {
 export function SpaceChrome({ space, groups, terminals }: Props) {
   const terminalNames = Object.fromEntries(terminals.map((terminal) => [terminal.id, terminal.name]));
   return <>
-    <SpaceBackdrop cameraRef={space.cameraRef} viewport={space.viewport} animationOn={space.animationOn} subscribeFrame={space.subscribeFrame} />
     <SpaceToolbar
       layout={space.layout}
       onLayout={space.setLayout}
@@ -46,6 +44,7 @@ export function SpaceChrome({ space, groups, terminals }: Props) {
       terminalNames={terminalNames}
       onFlyTo={space.flyToTerminal}
     />
+    <div className="space-pan-cover" hidden />
     <FloatingTerminalDockGuides activeEdge={space.dockTarget} />
   </>;
 }

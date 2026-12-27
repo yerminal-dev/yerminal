@@ -1,17 +1,15 @@
-import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import type { TerminalSession } from "../terminalTypes";
-import type { SpaceFrameSource } from "./spaceFrame";
+import type { SpaceFrameSnapshot, SpaceFrameSource } from "./spaceFrame";
 import type { SpaceTileKind } from "./spaceModel";
 import type { SpaceSize } from "./spaceTypes";
-import { cardAriaLabel, cardOutputPreview, spaceCardState } from "./spaceCardText";
-import { paintSpaceCard, type SpaceCardRefs } from "./spaceCardPainter";
+import { cardAriaLabel, spaceCardState } from "./spaceCardText";
+import { createCardBoxPacer, placeSpaceCard } from "./spaceCardBox";
 import { SpaceCardHeader } from "./SpaceCardHeader";
-import { useTerminalLines } from "./spacePreviewStore";
 import { RESIZE_DIRECTIONS, type SpaceResizeDirection } from "./spaceInteraction";
 
 export type SpaceCardCallbacks = {
   onActivate?: (id: string) => void;
-  onSelect?: (id: string) => void;
   onFocus?: (id: string) => void;
   onClose?: (id: string) => void;
   onStartDrag?: (id: string, event: ReactPointerEvent<HTMLElement>) => void;
@@ -36,9 +34,6 @@ export type SpaceCardFrameProps = {
   callbacks?: SpaceCardCallbacks;
   children?: ReactNode;
   kind?: SpaceTileKind;
-  groupName?: string;
-  tool?: string;
-  waitingChild?: boolean;
   windowSize?: SpaceSize;
   interactive?: boolean;
   filtered?: boolean;
@@ -64,9 +59,6 @@ export function SpaceCardFrame({
   callbacks = {},
   children,
   kind,
-  groupName,
-  tool,
-  waitingChild = false,
   windowSize = DEFAULT_WINDOW_SIZE,
   interactive = false,
   filtered = false,
@@ -80,31 +72,37 @@ export function SpaceCardFrame({
   onCancelRename,
 }: SpaceCardFrameProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<HTMLDivElement>(null);
   const cardKind: SpaceTileKind = kind ?? (terminal.parentId ? "agent" : "shell");
   const baseState = spaceCardState(terminal, cardKind);
   const state = attention && baseState !== "exited" ? "waiting" : baseState;
-  const toolLabel = tool ?? terminal.profileId ?? terminal.shellLabel ?? terminal.shell;
-  const lines = useTerminalLines(id);
-  const output = useMemo(() => cardOutputPreview(lines), [lines]);
   const terminalHeight = Math.max(0, windowSize.height - HEADER_SLOT_HEIGHT);
 
   useEffect(() => {
     const root = rootRef.current;
-    if (!root) return;
-    const refs: SpaceCardRefs = { root };
-    const paint = () => {
-      paintSpaceCard(refs, id, frame.get(), { kind: cardKind, state, selected, waitingChild, tileSize });
+    const row = rowRef.current;
+    const terminalBox = terminalRef.current;
+    if (!root || !row || !terminalBox) return;
+    const elements = { root, row, terminal: terminalBox };
+    const options = {
+      kind: cardKind, windowSize: { width: windowSize.width, height: windowSize.height }, tileSize, selected, waiting: state === "waiting", editing,
     };
-    paint();
-    return frame.subscribe(paint);
-  }, [frame, id, cardKind, state, selected, waitingChild, tileSize?.width, tileSize?.height]);
+    const due = createCardBoxPacer(Math.floor(Math.random() * 8));
+    const place = (snapshot: SpaceFrameSnapshot) => {
+      if (!due(snapshot, editing || root.dataset.live === "true" || snapshot.live.has(id))) return;
+      placeSpaceCard(elements, id, snapshot, options);
+    };
+    placeSpaceCard(elements, id, frame.get(), options);
+    return frame.subscribe(place);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frame, id, cardKind, state, selected, editing, windowSize.width, windowSize.height, tileSize?.width, tileSize?.height]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest("button, .space-card-resize, input, textarea, [contenteditable=true]")) return;
     if (interactive && target?.closest(".space-card-terminal")) return;
-    callbacks.onSelect?.(id);
     callbacks.onStartDrag?.(id, event);
   };
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => callbacks.onMoveDrag?.(id, event);
@@ -119,12 +117,12 @@ export function SpaceCardFrame({
   return <div
     ref={rootRef}
     className="space-card"
+    style={{ width: windowSize.width, height: windowSize.height }}
     data-card-id={id}
     data-kind={cardKind}
     data-status={state}
     data-selected={selected ? "true" : undefined}
     data-attention={attention ? "true" : undefined}
-    data-waiting-child={waitingChild ? "true" : undefined}
     data-filtered={filtered ? "true" : undefined}
     data-interactive={interactive ? "true" : undefined}
     role="button"
@@ -150,36 +148,22 @@ export function SpaceCardFrame({
       }
     }}
   >
-    <div className="space-card-body-bg" aria-hidden="true" />
-    <div className="space-card-header-rule" aria-hidden="true" />
-    <div className="space-card-terminal" style={{ width: windowSize.width, height: terminalHeight }}>
+    <div ref={terminalRef} className="space-card-terminal" style={{ width: windowSize.width, height: terminalHeight }}>
       {children}
     </div>
-    <div className="space-card-chrome">
-      <SpaceCardHeader
-        name={terminal.name}
-        groupName={groupName}
-        tool={toolLabel}
-        path={terminal.workingDirectory}
-        kind={cardKind}
-        state={state}
-        waitingChild={waitingChild}
-        editing={editing}
-        nameDraft={nameDraft}
-        nameInputRef={nameInputRef}
-        onBeginRename={onBeginRename}
-        onChangeNameDraft={onChangeNameDraft}
-        onSaveRename={onSaveRename}
-        onCancelRename={onCancelRename}
-        onFocusClick={() => callbacks.onFocus?.(id)}
-        onCloseClick={() => callbacks.onClose?.(id)}
-      />
-      <div className="space-card-separator" aria-hidden="true" />
-      <div className="space-card-output">
-        <span className="space-card-output-text">{output}</span>
-      </div>
-    </div>
-    <div className="space-card-border" aria-hidden="true" />
+    <SpaceCardHeader
+      rowRef={rowRef}
+      name={terminal.name}
+      editing={editing}
+      nameDraft={nameDraft}
+      nameInputRef={nameInputRef}
+      onBeginRename={onBeginRename}
+      onChangeNameDraft={onChangeNameDraft}
+      onSaveRename={onSaveRename}
+      onCancelRename={onCancelRename}
+      onFocusClick={() => callbacks.onFocus?.(id)}
+      onCloseClick={() => callbacks.onClose?.(id)}
+    />
     {RESIZE_DIRECTIONS.map((direction) => <div
       key={direction}
       className={`space-card-resize ${direction.includes("-") ? "corner" : "edge"} ${direction}`}

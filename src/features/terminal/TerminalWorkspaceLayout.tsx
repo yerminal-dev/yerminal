@@ -7,8 +7,9 @@ import { getLayoutGeometry, getMinimumTerminalLayoutWidth, terminalMenuItems, ty
 import { SpaceChrome } from "./space/SpaceChrome";
 import { SpaceCardFrame } from "./space/SpaceCardFrame";
 import { SpaceFrameMinimap } from "./space/SpaceFrameMinimap";
-import { SpaceFrameOverlay } from "./space/SpaceFrameOverlay";
-import { agentStateFor } from "./space/spaceLinks";
+import { spaceCardState } from "./space/spaceCardText";
+import { SpaceScene } from "./space/SpaceScene";
+import { buildSceneModel } from "./space/spaceSceneModel";
 import { useTerminalSpace } from "./space/useTerminalSpace";
 import { useSpaceViewportHandlers } from "./space/useSpaceViewportHandlers";
 import { StableTerminalPane } from "./StableTerminalPane";
@@ -72,24 +73,6 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
     if (space.ready) onModeState(space.mode, space.setMode, workspaceId);
   }, [space.ready, space.mode, space.setMode, onModeState, workspaceId]);
   const viewportHandlers = useSpaceViewportHandlers(space, spaceActive, workspaceId);
-  useEffect(() => {
-    if (!spaceActive) return;
-    const world = surfaceRef.current;
-    if (!world) return;
-    const apply = (camera: { x: number; y: number; z: number }) => {
-      world.style.transform = `translate(${(-camera.x * camera.z).toFixed(2)}px, ${(-camera.y * camera.z).toFixed(2)}px) scale(${camera.z.toFixed(6)})`;
-      world.style.setProperty("--inv", (1 / camera.z).toFixed(6));
-      world.style.setProperty("--space-z", camera.z.toFixed(6));
-    };
-    apply(space.getCamera());
-    const unsubscribe = space.subscribeCamera(apply);
-    return () => {
-      unsubscribe();
-      world.style.transform = "";
-      world.style.removeProperty("--inv");
-      world.style.removeProperty("--space-z");
-    };
-  }, [spaceActive, space.getCamera, space.subscribeCamera]);
   const focusTerminalInSpace = useCallback((sessionId: string) => {
     if (spaceActive) space.selectTerminal(sessionId);
     else onFocus(sessionId);
@@ -192,26 +175,43 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
     return list;
   }, [groups, terminals]);
   const waitingSet = useMemo(() => new Set(space.waitingIds), [space.waitingIds]);
-  const waitingParentIds = useMemo(() => {
-    const parents = new Set<string>();
-    for (const terminal of terminals) {
-      if (terminal.parentId && waitingSet.has(terminal.id)) parents.add(terminal.parentId);
-    }
-    return parents;
-  }, [terminals, waitingSet]);
-  const terminalState = (id: string) => {
-    const terminal = terminals.find((item) => item.id === id);
-    if (!terminal) return "shell";
-    const state = agentStateFor(terminal);
-    if (state) return state;
-    return terminal.parentId ? "running" : "shell";
-  };
+  const sceneModel = useMemo(() => {
+    if (!spaceActive) return buildSceneModel([], []);
+    const cards = terminals.flatMap((terminal) => {
+      const meta = space.cardMeta[terminal.id];
+      if (!meta) return [];
+      const state = spaceCardState(terminal, meta.kind);
+      const groupId = space.groupOf[terminal.id];
+      return [{
+        id: terminal.id,
+        name: terminal.name,
+        tool: terminal.profileId ?? terminal.shellLabel ?? terminal.shell,
+        path: terminal.workingDirectory ?? "",
+        kind: meta.kind,
+        state: waitingSet.has(terminal.id) && state !== "exited" ? "waiting" as const : state,
+        parentId: terminal.parentId,
+        groupId,
+        groupName: groupNames[groupId] ?? "",
+        tileSize: meta.tileSize,
+        selected: terminal.id === space.selectedId,
+        hidden: space.isFiltered(terminal.id),
+        editing: terminal.id === editingTerminalId,
+      }];
+    });
+    const shown = spaceGroups.filter((group) => space.filter === "all" || group.id === space.filter);
+    return buildSceneModel(cards, shown.map((group) => ({ id: group.id, name: groupNames[group.id] ?? "Ungrouped", count: group.terminalIds.length })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spaceActive, terminals, space.cardMeta, space.selectedId, space.filter, waitingSet, groupNames, spaceGroups, editingTerminalId]);
+  const terminalStates = useMemo(() => Object.fromEntries(sceneModel.cards.map((card) => [card.id, card.state])), [sceneModel]);
+  const selectSpaceGroup = useCallback((groupId: string) => {
+    space.setFilter(groupId);
+    space.fitGroup(groupId);
+  }, [space.setFilter, space.fitGroup]);
 
   return <div
     className={`terminal-layout-scrollport${tiledAllTerminals ? " is-tiled" : ""}${spaceActive ? " is-space" : ""}`}
     ref={(element) => { scrollportRef.current = element; space.viewportRef.current = element; }}
     tabIndex={spaceActive ? 0 : undefined}
-    data-panning={space.panning ? "true" : undefined}
     data-space-animation={spaceActive ? (space.animationOn ? "on" : "off") : undefined}
     onKeyDown={viewportHandlers.onKeyDown}
     onPointerDown={viewportHandlers.onPointerDown}
@@ -219,6 +219,12 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
     onPointerUp={spaceActive ? space.endPan : undefined}
     onPointerCancel={spaceActive ? space.endPan : undefined}
   >
+  {spaceActive && <SpaceScene
+    frame={space.frame}
+    model={sceneModel}
+    requestFrame={space.requestFrame}
+    onSelectGroup={selectSpaceGroup}
+  />}
   <PointerMenu target={paneMenu} onClose={closePaneMenu} />
   <div
     className={`terminal-layout-surface ${space.mode === "floating" ? "floating-terminal-canvas" : ""}${spaceActive ? " space-world" : ""}${tiledAllTerminals ? " tiled-scroll-canvas" : ""}`}
@@ -230,7 +236,6 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
     {terminals.map((terminal) => {
       const paneRect = geometry.panes.get(terminal.id);
       const meta = space.cardMeta[terminal.id];
-      const groupName = groupNames[space.groupOf[terminal.id]];
       const waiting = waitingSet.has(terminal.id);
       const terminalPane = <Suspense key={terminal.id} fallback={<div className="terminal-placeholder">Loading terminal…</div>}>
         <TerminalPane
@@ -286,8 +291,6 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
         attention={waiting}
         kind={meta?.kind}
         tileSize={meta?.tileSize}
-        groupName={groupName}
-        waitingChild={waitingParentIds.has(terminal.id)}
         windowSize={space.windowSizes[terminal.id]}
         interactive={space.interactiveFor(terminal.id)}
         filtered={space.isFiltered(terminal.id)}
@@ -299,7 +302,6 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
         onSaveRename={onSaveRename}
         onCancelRename={onCancelRename}
         callbacks={{
-          onSelect: (id) => space.selectTerminal(id),
           onActivate: (id) => space.flyToTerminal(id),
           onFocus: () => onToggleFocus(terminal.id),
           onClose: (id) => onClose(id),
@@ -317,15 +319,6 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
         }}
       >{slot}</SpaceCardFrame>}</StableTerminalPane>;
     })}
-    {spaceActive && <SpaceFrameOverlay
-      frame={space.frame}
-      links={space.links}
-      groups={spaceGroups}
-      groupNames={groupNames}
-      filter={space.filter}
-      isFiltered={space.isFiltered}
-      onSelectGroup={(groupId) => { space.setFilter(groupId); space.fitGroup(groupId); }}
-    />}
     {!spaceActive && geometry.dividers.map((divider) => <LayoutDivider key={divider.id} divider={divider} surfaceRef={surfaceRef} onResize={onResize} />)}
   </div>
   {spaceActive && <SpaceChrome space={space} groups={groups} terminals={terminals} />}
@@ -333,10 +326,9 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
     frame={space.frame}
     groups={spaceGroups}
     groupNames={groupNames}
-    waitingIds={space.waitingIds}
     selectedId={space.selectedId}
     filter={space.filter}
-    terminalState={terminalState}
+    terminalStates={terminalStates}
     onCenter={space.centerOn}
   />}
   </div>;

@@ -1,6 +1,5 @@
 import type { SpaceMotion, SpacePose, SpaceTileInput, SpaceTileKind, SpaceTileTerminal } from "./spaceModel";
 import type { SpacePoint, SpaceRect } from "./spaceTypes";
-import { DEFAULT_WINDOW_SIZE, MORPH_SPREAD_X, MORPH_SPREAD_Y } from "./spaceMorph";
 
 export type SpaceOrbitTile = {
   id: string; groupId: string; parentId?: string; depth: number; kind: SpaceTileKind;
@@ -19,7 +18,8 @@ export type SpaceOrbitPlan = {
   fit: SpaceOrbitFit;
   bounds: SpaceRect;
 };
-export type SpaceOrbitPhase = { shared: number; group: number };
+/** `groups` holds the angle of single wheels; the others stand at `group`. */
+export type SpaceOrbitPhase = { shared: number; group: number; groups?: Readonly<Record<string, number>> };
 export type SpaceOrbitSpeeds = { shared: number; group: number };
 export type SpaceOrbitRing = { id: string; kind: "shared" | "lead"; groupId?: string; points: readonly SpacePoint[] };
 export type SpaceOrbitLabel = { groupId: string; x: number; y: number; count: number };
@@ -27,6 +27,8 @@ export type SpaceOrbitPoseResult = {
   poses: Readonly<Record<string, SpacePose>>;
   rings: readonly SpaceOrbitRing[];
   labels: readonly SpaceOrbitLabel[];
+  /** 1 when the disc faces the viewer, 0 when it is seen from the side. */
+  facing: number;
 };
 
 export const ORBIT_TILE_SIZES: Readonly<Record<SpaceTileKind, { width: number; height: number }>> = {
@@ -36,22 +38,20 @@ export const ORBIT_TILE_SIZES: Readonly<Record<SpaceTileKind, { width: number; h
 export const ORBIT_TURN_SECONDS = {
   shared: { calm: 380, lively: 240 }, group: { calm: 170, lively: 105 },
 } as const;
-const TAU = Math.PI * 2, CARD_GAP = 6, GROUP_GAP = 48, GROUP_ANGLE_STEP = 0.37;
-const FLAT_MIN_CENTER_DIST = Math.hypot(
-  DEFAULT_WINDOW_SIZE.width / MORPH_SPREAD_X,
-  DEFAULT_WINDOW_SIZE.height / MORPH_SPREAD_Y,
-) + 1;
+const TAU = Math.PI * 2, GROUP_ANGLE_STEP = 0.37;
+/** Smallest distance between two card centres; also keeps the spread terminal windows apart. */
+const MIN_CARD_DISTANCE = 722;
+const MIN_RING_RADIUS = 752;
+const OUTER_RING_STEP = 724;
+const GROUP_GAP = 30;
+/** Half the diagonal of the largest card, rounded up. */
+const CARD_REACH = 390;
 
 function clamp(value: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, value));
 }
 function mod(value: number, period: number): number {
   return ((value % period) + period) % period;
-}
-
-function pairNeed(a: SpaceOrbitTile, b: SpaceOrbitTile): number {
-  const tileNeed = Math.hypot((a.width + b.width) / 2, (a.height + b.height) / 2) + CARD_GAP;
-  return Math.max(tileNeed, FLAT_MIN_CENTER_DIST);
 }
 
 function computeDepths(byId: Map<string, SpaceTileTerminal>): Map<string, number> {
@@ -102,8 +102,31 @@ function orderInner(inner: SpaceTileTerminal[], outer: SpaceTileTerminal[]): Spa
   return slots as SpaceTileTerminal[];
 }
 
+/** Pushes neighbours apart until every pair keeps its distance; an over-full ring is spaced evenly. */
+function spreadAngles(tiles: SpaceOrbitTile[], separation: number): void {
+  const count = tiles.length;
+  if (count < 2) return;
+  for (const tile of tiles) tile.angle = mod(tile.angle, TAU);
+  tiles.sort((a, b) => a.angle - b.angle);
+  const tight = () => tiles.some((tile, i) => mod(tiles[(i + 1) % count].angle - tile.angle, TAU) < separation - 1e-9);
+  for (let pass = 0; pass < 200 && tight(); pass += 1) {
+    for (let i = 0; i < count; i += 1) {
+      const first = tiles[i];
+      const second = tiles[(i + 1) % count];
+      const gap = mod(second.angle - first.angle, TAU);
+      if (gap >= separation) continue;
+      const push = (separation - gap) / 2;
+      first.angle -= push;
+      second.angle += push;
+    }
+  }
+  if (!tight()) return;
+  const start = tiles[0].angle;
+  tiles.forEach((tile, i) => { tile.angle = start + (TAU * i) / count; });
+}
+
 type BuiltGroup = {
-  group: SpaceOrbitGroup; leadTile: SpaceOrbitTile;
+  group: SpaceOrbitGroup;
   tiles: Map<string, SpaceOrbitTile>; terms: SpaceTileTerminal[];
 };
 
@@ -132,7 +155,6 @@ function buildGroupShape(
       width: size.width, height: size.height, radius: 0, angle: 0,
     });
   }
-  const leadTile = tiles.get(lead.id)!;
   const innerTerms: SpaceTileTerminal[] = [];
   const outerTerms: SpaceTileTerminal[] = [];
   for (const term of terms) {
@@ -141,113 +163,71 @@ function buildGroupShape(
     if (parentInGroup && term.parentId !== lead.id) outerTerms.push(term);
     else innerTerms.push(term);
   }
-  const orderedInner = orderInner(innerTerms, outerTerms);
-  const innerAngle = new Map<string, number>();
-  const innerTiles: SpaceOrbitTile[] = [];
-  orderedInner.forEach((term, index) => {
-    const tile = tiles.get(term.id)!;
-    tile.angle = -Math.PI / 2 + (TAU * (index + 0.5)) / orderedInner.length;
-    innerAngle.set(tile.id, tile.angle);
-    innerTiles.push(tile);
+  const isShell = (term: SpaceTileTerminal) => tiles.get(term.id)!.kind === "shell";
+  const agents = orderInner(innerTerms.filter((term) => !isShell(term)), outerTerms);
+  const shells = innerTerms.filter(isShell);
+  const ring = agents.slice();
+  shells.forEach((shell, index) => {
+    ring.splice(Math.min(ring.length, Math.round(((index + 0.6) * innerTerms.length) / shells.length)), 0, shell);
   });
-
+  const innerAngle = new Map<string, number>();
   let innerRadius = 0;
-  if (innerTiles.length > 0) {
-    for (const tile of innerTiles) {
-      innerRadius = Math.max(innerRadius, pairNeed(leadTile, tile));
-    }
-    for (let i = 0; i < innerTiles.length; i++) {
-      for (let j = i + 1; j < innerTiles.length; j++) {
-        const a = innerTiles[i];
-        const b = innerTiles[j];
-        const chord = 2 * Math.abs(Math.sin((a.angle - b.angle) / 2));
-        if (chord > 1e-6) innerRadius = Math.max(innerRadius, pairNeed(a, b) / chord);
-      }
-    }
-    for (const tile of innerTiles) tile.radius = innerRadius;
+  if (ring.length > 0) {
+    // One spare slot, so a newly started sub-agent does not push the ring outward.
+    innerRadius = Math.max(MIN_RING_RADIUS, MIN_CARD_DISTANCE / (2 * Math.sin(Math.PI / Math.max(2, ring.length + 1))));
+    ring.forEach((term, index) => {
+      const tile = tiles.get(term.id)!;
+      tile.angle = -Math.PI / 2 + (TAU * (index + 0.5)) / ring.length;
+      tile.radius = innerRadius;
+      innerAngle.set(term.id, tile.angle);
+    });
   }
 
-  const outerTiles: SpaceOrbitTile[] = outerTerms.map((term) => tiles.get(term.id)!);
   let outerRadius = 0;
-  if (outerTiles.length > 0) {
-    const leadOuter = Math.max(...outerTiles.map((tile) => pairNeed(leadTile, tile)));
-    let innerOuter = 0;
-    for (const a of innerTiles) {
-      for (const b of outerTiles) innerOuter = Math.max(innerOuter, pairNeed(a, b));
-    }
-    let pairReq = 0;
-    for (let i = 0; i < outerTiles.length; i++) {
-      for (let j = i + 1; j < outerTiles.length; j++) {
-        pairReq = Math.max(pairReq, pairNeed(outerTiles[i], outerTiles[j]));
-      }
-    }
-    const pairRadius = outerTiles.length >= 2
-      ? (pairReq / (2 * Math.sin(Math.PI / outerTiles.length))) * 1.001 : 0;
-    outerRadius = Math.max(leadOuter, innerTiles.length > 0 ? innerRadius + innerOuter : 0, pairRadius);
-    const minGap = outerTiles.length >= 2
-      ? 2 * Math.asin(clamp(pairReq / (2 * outerRadius), 0, 1)) : 0;
+  if (outerTerms.length > 0) {
+    // Enough room for every grandchild side by side, however many there are.
+    outerRadius = Math.max(innerRadius + OUTER_RING_STEP, outerTerms.length > 1 ? (MIN_CARD_DISTANCE / (2 * Math.sin(Math.PI / outerTerms.length))) * 1.001 : 0);
+    const separation = 2 * Math.asin(clamp(MIN_CARD_DISTANCE / (2 * outerRadius), 0, 1));
     const ancestorAngle = (term: SpaceTileTerminal): number => {
-      let current: SpaceTileTerminal | undefined = term;
-      const seen = new Set<string>();
-      let guard = 0;
-      while (current && guard++ < 32 && !seen.has(current.id)) {
-        seen.add(current.id);
-        const parentId = current.parentId;
-        if (!parentId || parentId === lead.id) return 0;
+      const seen = new Set<string>([term.id]);
+      let parentId = term.parentId;
+      while (parentId && idSet.has(parentId) && !seen.has(parentId)) {
         if (innerAngle.has(parentId)) return innerAngle.get(parentId)!;
-        if (!idSet.has(parentId)) return 0;
-        current = byId.get(parentId);
+        seen.add(parentId);
+        parentId = byId.get(parentId)?.parentId;
       }
       return 0;
     };
-
     const siblings = new Map<string, SpaceTileTerminal[]>();
     for (const term of outerTerms) {
       const key = term.parentId ?? "";
-      if (!siblings.has(key)) siblings.set(key, []);
-      siblings.get(key)!.push(term);
+      const list = siblings.get(key);
+      if (list) list.push(term);
+      else siblings.set(key, [term]);
     }
-    const preferred = new Map<string, number>();
-    const preferredGap = Math.max(minGap, 0.05);
+    const placed: SpaceOrbitTile[] = [];
     for (const list of siblings.values()) {
       const base = ancestorAngle(list[0]);
       list.forEach((term, index) => {
-        preferred.set(term.id, mod(base + (index - (list.length - 1) / 2) * preferredGap, TAU));
+        const tile = tiles.get(term.id)!;
+        tile.angle = base + (index - (list.length - 1) / 2) * separation;
+        tile.radius = outerRadius;
+        placed.push(tile);
       });
     }
-    const entries = outerTiles.map((tile, index) => ({ tile, index, pref: preferred.get(tile.id) ?? 0 }));
-    entries.sort((a, b) => a.pref - b.pref || a.index - b.index);
-    if (entries.length === 1) {
-      entries[0].tile.angle = entries[0].pref;
-    } else {
-      const gaps = entries.map((entry, i) => {
-        const next = entries[(i + 1) % entries.length].pref + (i + 1 === entries.length ? TAU : 0);
-        return next - entry.pref;
-      });
-      const slack = Math.max(0, TAU - entries.length * minGap);
-      const scale = slack / TAU;
-      let cursor = entries[0].pref;
-      for (let i = 0; i < entries.length; i++) {
-        entries[i].tile.angle = cursor;
-        cursor += minGap + gaps[i] * scale;
-      }
-    }
-    for (const tile of outerTiles) tile.radius = outerRadius;
+    spreadAngles(placed, separation);
   }
 
-  let disc = 0;
-  for (const tile of tiles.values()) {
-    const reach = tile.radius + Math.hypot(tile.width / 2, tile.height / 2);
-    if (reach > disc) disc = reach;
-  }
+  let disc = CARD_REACH;
+  for (const tile of tiles.values()) disc = Math.max(disc, tile.radius + CARD_REACH);
 
   return {
     group: {
       id, leadId: lead.id, tileIds: terms.map((term) => term.id), innerRadius,
-      outerRadius: outerTiles.length > 0 ? outerRadius : 0, disc, offset: 0,
+      outerRadius, disc, offset: 0,
       theta: groupIndex * GROUP_ANGLE_STEP,
     },
-    leadTile, tiles, terms,
+    tiles, terms,
   };
 }
 
@@ -302,7 +282,7 @@ export function computeOrbitPlan(input: SpaceTileInput): SpaceOrbitPlan {
       for (let j = i + 1; j < built.length; j++) {
         const a = built[i].group, b = built[j].group;
         const chord = 2 * Math.abs(Math.sin((a.offset - b.offset) / 2));
-        if (chord > 1e-9) orbitRadius = Math.max(orbitRadius, (a.disc + b.disc + GROUP_GAP) / chord);
+        if (chord > 1e-9) orbitRadius = Math.max(orbitRadius, ((a.disc + b.disc + GROUP_GAP) / chord) * 1.01);
       }
     }
   }
@@ -326,14 +306,8 @@ export function orbitPhaseSpeeds(motion: SpaceMotion): SpaceOrbitSpeeds {
     group: TAU / ORBIT_TURN_SECONDS.group[level],
   };
 }
-export function advanceOrbitPhase(phase: SpaceOrbitPhase, motion: SpaceMotion, dt: number): SpaceOrbitPhase {
-  const speeds = orbitPhaseSpeeds(motion);
-  if (motion === "off" || !Number.isFinite(dt) || dt === 0) return { shared: phase.shared, group: phase.group };
-  return { shared: phase.shared + speeds.shared * dt, group: phase.group + speeds.group * dt };
-}
-
 export {
-  orbitPoses, orbitFitCamera, ORBIT_MAX_SHRINK, ORBIT_MAX_FADE,
+  orbitPoses, orbitFitCamera, orbitZoomMaps, ORBIT_MAX_SHRINK, ORBIT_MAX_FADE,
   ORBIT_FIT_MAX_ZOOM, ORBIT_FIT_MIN_ZOOM, ORBIT_FIT_PADDING,
   type SpaceOrbitPoseOptions,
 } from "./spaceOrbitPose";

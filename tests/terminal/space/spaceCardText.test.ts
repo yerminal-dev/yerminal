@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CARD_ELLIPSIS, cardAriaLabel, cardOutputPreview, cleanCardOutputPreview, fitCardText, layoutCardHeaderText, spaceCardState,
+  CARD_ELLIPSIS, cardAriaLabel, cardOutputPreview, cleanCardOutputPreview, fitCardText, spaceCardState,
   stripGroupPrefix,
 } from "../../../src/features/terminal/space/spaceCardText";
 
@@ -25,47 +25,6 @@ describe("space card text", () => {
     expect(fitCardText("tests", 4, measure)).toBe("");
     expect(fitCardText("tests", 7, measure)).toBe("");
     expect(fitCardText("", 50, measure)).toBe("");
-  });
-
-  it("hides the tool pill first, then drops the group prefix, then ellipsizes", () => {
-    const measureName = byLength(7);
-    const measureTool = byLength(6);
-    const input = { name: "api tests", tool: "claude", groupName: "api", measureName, measureTool };
-    const wide = layoutCardHeaderText({ ...input, availableWidth: 120 });
-    expect(wide.showTool).toBe(true);
-    expect(wide.name).toBe("api tests");
-    expect(wide.droppedGroupPrefix).toBe(false);
-    expect(wide.ellipsized).toBe(false);
-    expect(wide.pillWidth).toBe(45);
-    expect(wide.totalWidth).toBe(116);
-
-    const toolHidden = layoutCardHeaderText({ ...input, availableWidth: 70 });
-    expect(toolHidden.showTool).toBe(false);
-    expect(toolHidden.name).toBe("api tests");
-    expect(toolHidden.droppedGroupPrefix).toBe(false);
-    expect(toolHidden.ellipsized).toBe(false);
-    expect(toolHidden.tool).toBe("");
-
-    const prefixDropped = layoutCardHeaderText({ ...input, availableWidth: 60 });
-    expect(prefixDropped.showTool).toBe(false);
-    expect(prefixDropped.name).toBe("tests");
-    expect(prefixDropped.droppedGroupPrefix).toBe(true);
-    expect(prefixDropped.ellipsized).toBe(false);
-
-    const ellipsized = layoutCardHeaderText({ ...input, availableWidth: 25 });
-    expect(ellipsized.showTool).toBe(false);
-    expect(ellipsized.droppedGroupPrefix).toBe(true);
-    expect(ellipsized.ellipsized).toBe(true);
-    expect(ellipsized.name).toBe("te" + CARD_ELLIPSIS);
-
-    const noPrefix = layoutCardHeaderText({ ...input, groupName: "web", availableWidth: 60 });
-    expect(noPrefix.droppedGroupPrefix).toBe(false);
-    expect(noPrefix.ellipsized).toBe(true);
-    expect(noPrefix.name.endsWith(CARD_ELLIPSIS)).toBe(true);
-
-    const noTool = layoutCardHeaderText({ ...input, availableWidth: 500, allowTool: false });
-    expect(noTool.showTool).toBe(false);
-    expect(noTool.name).toBe("api tests");
   });
 
   it("cleans output previews and uses the last non-empty line", () => {

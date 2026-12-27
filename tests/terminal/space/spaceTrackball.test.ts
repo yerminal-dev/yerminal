@@ -8,14 +8,13 @@ import {
   quatNormalize,
   quatRotatePoint,
   quatSlerp,
-  returnToOpening,
   startReleaseGlide,
   stepReleaseGlide,
   turnByDrag,
+  TURN_RADIANS_PER_PIXEL,
 } from "../../../src/features/terminal/space/spaceTrackball";
 
 const DEG = Math.PI / 180;
-const viewport = { width: 1440, height: 900 };
 
 function near(a: number, b: number, eps = 1e-6) {
   expect(Math.abs(a - b)).toBeLessThan(eps);
@@ -70,10 +69,10 @@ describe("space trackball quaternions", () => {
   });
 
   it("slerps smoothly back to the opening orientation", () => {
-    const q = turnByDrag(openingOrientation(), 260, -140, viewport);
-    const start = returnToOpening(q, 0);
-    const mid = returnToOpening(q, 0.5);
-    const end = returnToOpening(q, 1);
+    const q = turnByDrag(openingOrientation(), 260, -140);
+    const start = quatSlerp(q, openingOrientation(), 0);
+    const mid = quatSlerp(q, openingOrientation(), 0.5);
+    const end = quatSlerp(q, openingOrientation(), 1);
     quatNear(start, quatNormalize(q));
     quatNear(end, openingOrientation());
     near(angleBetween(start, mid), angleBetween(start, end) / 2, 1e-4);
@@ -85,12 +84,12 @@ describe("space trackball quaternions", () => {
 describe("space trackball drag", () => {
   it("follows vertical, horizontal and diagonal drags without limits or snapping", () => {
     const q0 = openingOrientation();
-    const right = turnByDrag(q0, 80, 0, viewport);
-    const down = turnByDrag(q0, 0, 80, viewport);
-    const diagonal = turnByDrag(q0, 60, 60, viewport);
-    const up = turnByDrag(q0, 0, -80, viewport);
-    const left = turnByDrag(q0, -80, 0, viewport);
-    const antiDiagonal = turnByDrag(q0, -60, 60, viewport);
+    const right = turnByDrag(q0, 80, 0);
+    const down = turnByDrag(q0, 0, 80);
+    const diagonal = turnByDrag(q0, 60, 60);
+    const up = turnByDrag(q0, 0, -80);
+    const left = turnByDrag(q0, -80, 0);
+    const antiDiagonal = turnByDrag(q0, -60, 60);
     for (const q of [right, down, diagonal, up, left, antiDiagonal]) {
       near(Math.hypot(q.x, q.y, q.z, q.w), 1);
       expect(angleBetween(q0, q)).toBeGreaterThan(0.1);
@@ -103,36 +102,32 @@ describe("space trackball drag", () => {
 
     // Large drags keep turning instead of stopping at a limit.
     const largeDx = 5000;
-    const many = turnByDrag(q0, largeDx, 0, viewport);
-    const expected = quatMultiply(quatAxisAngle({ x: 0, y: 1, z: 0 }, (largeDx * Math.PI) / viewport.height), q0);
+    const many = turnByDrag(q0, largeDx, 0);
+    const expected = quatMultiply(quatAxisAngle({ x: 0, y: 1, z: 0 }, largeDx * TURN_RADIANS_PER_PIXEL), q0);
     quatNear(many, expected, 1e-5);
     expect(angleBetween(q0, many)).toBeGreaterThan(0.1);
   });
 
   it("is continuous for tiny drags and cancels when dragged back", () => {
     const q0 = openingOrientation();
-    const tiny = turnByDrag(q0, 0.01, 0, viewport);
+    const tiny = turnByDrag(q0, 0.01, 0);
     expect(angleBetween(q0, tiny)).toBeLessThan(1e-4);
-    expect(turnByDrag(q0, 0, 0, viewport)).toEqual(quatNormalize(q0));
+    expect(turnByDrag(q0, 0, 0)).toEqual(quatNormalize(q0));
 
-    const moved = turnByDrag(q0, 120, -45, viewport);
-    const back = turnByDrag(moved, -120, 45, viewport);
+    const moved = turnByDrag(q0, 120, -45);
+    const back = turnByDrag(moved, -120, 45);
     quatNear(back, q0, 1e-5);
   });
 
-  it("scales drag sensitivity with the viewport", () => {
-    const q0 = quatIdentity();
-    const wide = turnByDrag(q0, 100, 0, { width: 1440, height: 900 });
-    const small = turnByDrag(q0, 100, 0, { width: 720, height: 450 });
-    expect(angleBetween(q0, small)).toBeGreaterThan(angleBetween(q0, wide));
-    near(angleBetween(q0, small), angleBetween(q0, wide) * 2, 1e-5);
+  it("turns by the same angle per pixel in every window", () => {
+    near(angleBetween(quatIdentity(), turnByDrag(quatIdentity(), 100, 0)), 100 * TURN_RADIANS_PER_PIXEL, 1e-6);
   });
 });
 
 describe("space trackball release glide", () => {
   it("coasts briefly and decelerates to rest", () => {
     const q0 = openingOrientation();
-    const glide = startReleaseGlide(q0, 120, 30, 0.016, viewport);
+    const glide = startReleaseGlide(q0, 1200, 300);
     expect(glide).not.toBeNull();
     expect(glide!.active).toBe(true);
     expect(glide!.omega).toBeGreaterThan(0.3);
@@ -156,12 +151,20 @@ describe("space trackball release glide", () => {
   });
 
   it("ignores slow releases and non-positive time steps", () => {
-    expect(startReleaseGlide(quatIdentity(), 1, 0, 1, viewport)).toBeNull();
-    expect(startReleaseGlide(quatIdentity(), 0, 0, 0.016, viewport)).toBeNull();
-    expect(startReleaseGlide(quatIdentity(), 100, 0, 0, viewport)).toBeNull();
-    const glide = startReleaseGlide(quatIdentity(), 100, 0, 0.016, viewport)!;
+    expect(startReleaseGlide(quatIdentity(), 40, 0)).toBeNull();
+    expect(startReleaseGlide(quatIdentity(), 0, 0)).toBeNull();
+    const glide = startReleaseGlide(quatIdentity(), 1000, 0)!;
     const same = stepReleaseGlide(glide, 0);
     expect(same.q).toEqual(glide.q);
     expect(same.omega).toEqual(glide.omega);
+  });
+
+  it("runs out at the same angle at 60 and 240 Hz", () => {
+    const run = (hz: number) => {
+      let glide = startReleaseGlide(quatIdentity(), 900, 200)!;
+      for (let i = 0; i < hz * 0.4; i += 1) glide = stepReleaseGlide(glide, 1 / hz);
+      return glide.q;
+    };
+    quatNear(run(60), run(240), 1e-9);
   });
 });

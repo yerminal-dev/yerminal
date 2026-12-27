@@ -56,6 +56,14 @@ function pointerEvent(clientX: number, clientY: number, pointerId = 1) {
   return { button: 0, pointerId, clientX, clientY, preventDefault: vi.fn(), stopPropagation: vi.fn(), currentTarget } as unknown as ReactPointerEvent<HTMLElement>;
 }
 
+type Space = ReturnType<typeof useTerminalSpace>;
+/** A press on the card's title bar: from there a drag moves the card, from its body it moves the view. */
+function pressTitle(space: Space, id: string, clientY: number) {
+  const { poses, camera } = space.frame.get();
+  space.cameraRef.current = { ...camera, y: poses[id].y + 12 - clientY };
+  return pointerEvent(300, clientY);
+}
+
 beforeEach(() => {
   localStorage.clear();
   writeSpaceDoc("w-hook", { ...defaultSpaceDoc(), mode: "floating", cameraSet: true, animation: false });
@@ -71,7 +79,7 @@ describe("useTerminalSpace hook interactions", () => {
     expect(onDock).not.toHaveBeenCalled();
     expect(hook.result.current.mode).toBe("floating");
 
-    act(() => hook.result.current.startDrag("a", pointerEvent(500, 300)));
+    act(() => hook.result.current.startDrag("a", pressTitle(hook.result.current, "a", 300)));
     act(() => hook.result.current.moveDrag("a", pointerEvent(500, 10)));
     act(() => hook.result.current.endDrag("a", pointerEvent(500, 10)));
     expect(onDock).toHaveBeenCalledWith("a", "top");
@@ -99,9 +107,11 @@ describe("useTerminalSpace hook interactions", () => {
 
   it("keeps manual positions per layout and restores them when switching back", () => {
     const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: defaultArgs() });
-    act(() => hook.result.current.startDrag("a", pointerEvent(300, 300)));
+    act(() => hook.result.current.startDrag("a", pressTitle(hook.result.current, "a", 300)));
     act(() => hook.result.current.moveDrag("a", pointerEvent(390, 345)));
     act(() => hook.result.current.endDrag("a", pointerEvent(390, 345)));
+    act(() => hook.result.current.setMotion("off"));
+    act(() => hook.result.current.zoom100());
     const moved = hook.result.current.frame.get().poses.a;
     expect(moved.x).not.toBe(hook.result.current.frame.get().poses.b.x);
     act(() => hook.result.current.setLayout("lanes"));
@@ -109,6 +119,7 @@ describe("useTerminalSpace hook interactions", () => {
     const lanesRect = hook.result.current.frame.get().poses.a;
     expect({ x: lanesRect.x, y: lanesRect.y }).not.toEqual({ x: moved.x, y: moved.y });
     act(() => hook.result.current.setLayout("constellations"));
+    act(() => hook.result.current.zoom100());
     expect(hook.result.current.frame.get().poses.a).toMatchObject({ x: moved.x, y: moved.y, width: moved.width, height: moved.height });
   });
 

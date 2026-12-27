@@ -116,6 +116,31 @@ export function isZoomSettled(currentZoom: number, targetZoom: number): boolean 
   return Math.abs(targetZoom - currentZoom) < ZOOM_SETTLE_EPSILON * Math.max(0.5, targetZoom);
 }
 
+/** Resolves one card's world rect at a zoom level. */
+export type SpaceRectAtZoom = (zoom: number) => SpaceRect | null;
+
+const FLING_FRICTION = { calm: 9.5, lively: 6.4 } as const;
+export const FLING_START_SPEED = 240;
+const FLING_STOP_SPEED = 26;
+
+/** Moves a released pan on by dt seconds; `next` is null once it has run out. */
+export function stepPanFling(
+  velocity: { vx: number; vy: number },
+  motion: "calm" | "lively",
+  dt: number,
+): { dx: number; dy: number; next: { vx: number; vy: number } | null } {
+  const friction = FLING_FRICTION[motion];
+  const keep = Math.exp(-friction * Math.max(0, dt));
+  // Exact distance under exponential friction, so 60 Hz and 240 Hz end at the same place.
+  const share = (1 - keep) / friction;
+  const next = { vx: velocity.vx * keep, vy: velocity.vy * keep };
+  return {
+    dx: velocity.vx * share,
+    dy: velocity.vy * share,
+    next: Math.hypot(next.vx, next.vy) < FLING_STOP_SPEED ? null : next,
+  };
+}
+
 export type SpaceZoomAnchor = {
   /** Pointer position inside the anchored card rect, clamped to 0..1. */
   fx: number;
@@ -124,7 +149,7 @@ export type SpaceZoomAnchor = {
   ox: number;
   oy: number;
   /** Resolves the anchored card's world rect at a zoom level. */
-  resolve: (zoom: number) => SpaceRect | null;
+  resolve: SpaceRectAtZoom;
 };
 
 export type SpaceAnchorResolver = (screen: SpacePoint, camera: SpaceCamera) => SpaceZoomAnchor | null;

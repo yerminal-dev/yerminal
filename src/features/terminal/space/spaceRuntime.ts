@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { readSpaceDoc, splitSavedWindows, type SpaceDoc, type SpaceManualByLayout, type SpaceWindow } from "./spaceStorage";
 import type { SpaceCamera } from "./spaceTypes";
 
-export const FLIGHT_MS = 460;
+/** Flight lengths before the camera stretches them (see SPACE_FLIGHT_SCALE). */
+export const FLIGHT_MS = 520;
+export const FIT_MS = 480;
 export const ZOOM_STEP_MS = 180;
 export const SAVE_DEBOUNCE_MS = 120;
 

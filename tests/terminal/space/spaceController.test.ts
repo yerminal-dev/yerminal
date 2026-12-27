@@ -58,7 +58,7 @@ describe("useTerminalSpace controller", () => {
     expect(liveFrame.live.size).toBeLessThanOrEqual(8);
     expect(liveFrame.live.has("t0")).toBe(true);
     for (const id of liveFrame.live) {
-      expect(liveFrame.poses[id].progress).toBeGreaterThan(0.37);
+      expect(liveFrame.poses[id].progress).toBeGreaterThanOrEqual(1);
     }
   });
 
@@ -109,7 +109,7 @@ describe("useTerminalSpace controller", () => {
     act(() => { hook.result.current.turnScene(60, 25); });
     const after = hook.result.current.frame.get().poses.t1;
     expect(after.x !== before.x || after.y !== before.y || after.width !== before.width).toBe(true);
-    act(() => { hook.result.current.endTurn(60, 25, 0.02); });
+    act(() => { hook.result.current.endTurn(3000, 1250); });
     act(() => { hook.result.current.resetView(); });
     const reset = hook.result.current.frame.get().poses.t1;
     const expectedReset = buildSpacePoses({
@@ -122,7 +122,7 @@ describe("useTerminalSpace controller", () => {
     expect(reset.x).toBeCloseTo(expectedReset.x, 4);
     expect(reset.y).toBeCloseTo(expectedReset.y, 4);
     act(() => { hook.result.current.turnScene(30, 10); });
-    act(() => { hook.result.current.endTurn(30, 10, 0.02); });
+    act(() => { hook.result.current.endTurn(1500, 500); });
     hook.unmount();
     const saved = readSpaceDoc(args.workspaceId, args.groups, args.activeGroupId);
     expect(saved.orbit.x === opening.x && saved.orbit.y === opening.y && saved.orbit.z === opening.z && saved.orbit.w === opening.w).toBe(false);

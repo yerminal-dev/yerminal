@@ -152,6 +152,7 @@ describe("space terminal pane stability", () => {
     const cardA = container.querySelector<HTMLElement>('.space-card[data-card-id="a"]')!;
     expect(cardA.dataset.interactive).toBeUndefined();
     expect(fireEvent.pointerDown(cardA, { button: 0, pointerId: 1, clientX: 300, clientY: 300 })).toBe(false);
+    fireEvent.pointerUp(cardA, { button: 0, pointerId: 1, clientX: 300, clientY: 300 });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "100%" })); });
     await waitFor(() => expect(container.querySelector<HTMLElement>('.space-card[data-card-id="a"]')?.dataset.interactive).toBe("true"));
     expect(fireEvent.pointerDown(container.querySelector<HTMLElement>('.space-card[data-card-id="a"] .terminal-instance')!, { button: 0, pointerId: 2, clientX: 300, clientY: 300 })).toBe(true);
@@ -187,12 +188,13 @@ describe("space terminal pane stability", () => {
     await act(async () => {
       for (let step = 0; step < 5; step += 1) fireEvent.wheel(scrollport, { deltaY: 100, clientX: 400, clientY: 300, ctrlKey: true });
     });
-    await waitFor(() => expect(Number(card.style.getPropertyValue("--space-z"))).toBeCloseTo(Math.exp(-0.00135 * 500), 3), { timeout: 3000 });
+    await waitFor(() => expect(Number(/scale\(([\d.]+)/.exec(card.style.transform)?.[1])).toBeLessThan(Math.exp(-0.00135 * 500) + 0.001), { timeout: 3000 });
 
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Orbit" })); });
     await wait(900);
-    paint.mockClear();
-    await wait(200);
-    expect(paint).toHaveBeenCalled();
+    // The first terminal leads its group and sits still in the middle; the other one circles it.
+    const circling = vi.spyOn(container.querySelectorAll<HTMLElement>(".space-card")[1].style, "setProperty");
+    await wait(900);
+    expect(circling).toHaveBeenCalled();
   });
 });

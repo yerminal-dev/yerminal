@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { isAtFullZoom, panCameraByScreen, screenToWorld } from "./spaceCamera";
+import { FLING_START_SPEED, isAtFullZoom, panCameraByScreen, screenToWorld } from "./spaceCamera";
 import { DRAG_THRESHOLD_PX, edgeAtPoint, KEYBOARD_RESIZE_STEP, resizeRect, safeReleasePointerCapture, safeSetPointerCapture, type SpaceResizeDirection, type SpaceViewportBox } from "./spaceInteraction";
+import { MORPH_START_ZOOM } from "./spaceMorph";
+import { PointerVelocity } from "./spacePointer";
 import { worldDeltaToTileOffset } from "./spacePoses";
 import type { SpaceLayoutKind, SpacePoint, SpaceRect, TerminalDockEdge, TerminalLayoutMode } from "./spaceTypes";
 import type { SpaceCameraControls } from "./useSpaceCamera";
@@ -12,7 +14,6 @@ type DragState = {
   startClientY: number;
   startWorldX: number;
   startWorldY: number;
-  startOffset: SpacePoint;
   moved: boolean;
 };
 type ResizeState = {
@@ -27,14 +28,22 @@ type PanState = {
   pointerId: number;
   lastX: number;
   lastY: number;
+  startX: number;
+  startY: number;
   turning: boolean;
-  lastDx: number;
-  lastDy: number;
-  lastMoveTime: number;
+  moved: boolean;
+  velocity: PointerVelocity;
 };
 
+/** Pointer travel before a press on the Orbit disk starts to turn it. */
+const TURN_THRESHOLD_PX = 4;
+/** From here on a card reads as a window: its header moves it and its body moves the view. */
+const WINDOW_LIKE_PROGRESS = 0.6;
+const WINDOW_HEADER_PX = 42;
+
 export type SpaceInteractionControls = {
-  panning: boolean;
+  /** Something is being held right now: a pan, a turn, a card or a resize handle. */
+  isHolding: () => boolean;
   draggingSessionId: string | null;
   resizingSessionId: string | null;
   dockTarget: TerminalDockEdge | null;
@@ -57,25 +66,26 @@ type Args = {
   mode: TerminalLayoutMode;
   layout: SpaceLayoutKind;
   camera: SpaceCameraControls;
+  viewportRef: React.RefObject<HTMLElement | null>;
   rectsRef: React.MutableRefObject<Record<string, SpaceRect>>;
   getViewportBox: () => SpaceViewportBox;
-  getTileOffset: (sessionId: string) => SpacePoint;
-  setTileOffset: (sessionId: string, next: SpacePoint) => void;
+  getProgress: (sessionId: string) => number;
+  /** Shows the card and everything below it moved by this much, without saving it. */
+  previewOffset: (sessionId: string, delta: SpacePoint | null) => void;
+  commitOffset: () => void;
   setSessionRect: (sessionId: string, next: SpaceRect) => void;
   selectTerminal: (sessionId: string | null, focusTerminal?: boolean) => void;
   setMode: (mode: TerminalLayoutMode) => void;
   turnScene: (dx: number, dy: number) => void;
-  endTurn: (dx: number, dy: number, dt: number) => void;
+  endTurn: (vx: number, vy: number) => void;
   onDockToTiledLayout?: (sessionId: string, edge: TerminalDockEdge) => void;
-  onWindowClick?: (sessionId: string) => void;
 };
 
 export function useSpaceInteractions(args: Args): SpaceInteractionControls {
   const {
-    mode, layout, camera, rectsRef, getViewportBox, getTileOffset, setTileOffset, setSessionRect,
-    selectTerminal, setMode, turnScene, endTurn, onDockToTiledLayout, onWindowClick,
+    mode, layout, camera, viewportRef, rectsRef, getViewportBox, getProgress, previewOffset, commitOffset, setSessionRect,
+    selectTerminal, setMode, turnScene, endTurn, onDockToTiledLayout,
   } = args;
-  const [panning, setPanning] = useState(false);
   const [draggingSessionId, setDraggingSessionId] = useState<string | null>(null);
   const [resizingSessionId, setResizingSessionId] = useState<string | null>(null);
   const [dockTarget, setDockTarget] = useState<TerminalDockEdge | null>(null);
@@ -83,85 +93,98 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
   const dragRef = useRef<DragState | null>(null);
   const resizeRef = useRef<ResizeState | null>(null);
 
+  // The grabbing cursor sits on one empty cover: set on the viewport it would restyle every row of every terminal.
+  const showPanning = useCallback((on: boolean) => {
+    const cover = viewportRef.current?.querySelector<HTMLElement>(".space-pan-cover");
+    if (cover) cover.hidden = !on;
+  }, [viewportRef]);
+  const isHolding = useCallback(() => Boolean(panRef.current || dragRef.current || resizeRef.current), []);
+
   const resetInteractions = useCallback(() => {
     panRef.current = null;
     dragRef.current = null;
     resizeRef.current = null;
-    setPanning(false);
+    previewOffset("", null);
+    showPanning(false);
     setDraggingSessionId(null);
     setResizingSessionId(null);
     setDockTarget(null);
-  }, []);
+  }, [previewOffset, showPanning]);
 
   useEffect(() => {
     if (mode !== "floating") resetInteractions();
   }, [mode, resetInteractions]);
 
-  const startPan = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    const turning = layout === "orbit" && event.button === 0;
-    const orbitPan = layout === "orbit" && (event.button === 1 || event.button === 2);
-    if (layout === "orbit" ? !turning && !orbitPan : event.button !== 0) return;
-    const now = typeof performance === "undefined" ? 0 : performance.now();
+  const beginPan = useCallback((event: ReactPointerEvent<HTMLElement>, turning: boolean) => {
     panRef.current = {
       pointerId: event.pointerId,
       lastX: event.clientX,
       lastY: event.clientY,
+      startX: event.clientX,
+      startY: event.clientY,
       turning,
-      lastDx: 0,
-      lastDy: 0,
-      lastMoveTime: now,
+      moved: !turning,
+      velocity: new PointerVelocity(event.clientX, event.clientY, performance.now()),
     };
     camera.cancelFlight();
-    camera.commitCamera();
+    if (turning) turnScene(0, 0);
     event.preventDefault();
     safeSetPointerCapture(event.currentTarget, event.pointerId);
-    setPanning(true);
-  }, [camera, layout]);
+    showPanning(true);
+  }, [camera, showPanning, turnScene]);
+
+  const startPan = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0 && event.button !== 1 && !(layout === "orbit" && event.button === 2)) return;
+    beginPan(event, layout === "orbit" && event.button === 0);
+  }, [beginPan, layout]);
 
   const movePan = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const pan = panRef.current;
     if (!pan || pan.pointerId !== event.pointerId) return;
+    event.preventDefault();
     const dx = event.clientX - pan.lastX;
     const dy = event.clientY - pan.lastY;
     pan.lastX = event.clientX;
     pan.lastY = event.clientY;
-    if (pan.turning) {
-      if (dx || dy) {
-        pan.lastDx = dx;
-        pan.lastDy = dy;
-        pan.lastMoveTime = typeof performance === "undefined" ? 0 : performance.now();
-        turnScene(dx, dy);
-      }
-      event.preventDefault();
-      return;
-    }
-    if (dx || dy) camera.setLiveCamera(panCameraByScreen(camera.getCamera(), dx, dy));
-    event.preventDefault();
+    if (!pan.moved && Math.hypot(event.clientX - pan.startX, event.clientY - pan.startY) < TURN_THRESHOLD_PX) return;
+    pan.moved = true;
+    pan.velocity.add(event.clientX, event.clientY, performance.now());
+    if (!dx && !dy) return;
+    if (pan.turning) turnScene(dx, dy);
+    else camera.setLiveCamera(panCameraByScreen(camera.getCamera(), dx, dy));
   }, [camera, turnScene]);
 
   const endPan = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const pan = panRef.current;
     if (!pan || pan.pointerId !== event.pointerId) return;
     panRef.current = null;
-    setPanning(false);
+    showPanning(false);
     safeReleasePointerCapture(event.currentTarget, event.pointerId);
+    const { vx, vy } = event.type === "pointercancel" ? { vx: 0, vy: 0 } : pan.velocity.release(performance.now());
     if (pan.turning) {
-      const now = typeof performance === "undefined" ? 0 : performance.now();
-      const dt = Math.max(0.001, (now - pan.lastMoveTime) / 1000);
-      endTurn(pan.lastDx, pan.lastDy, dt);
+      endTurn(vx, vy);
       return;
     }
     camera.commitCamera();
-  }, [camera, endTurn]);
+    if (Math.hypot(vx, vy) > FLING_START_SPEED) camera.fling(vx, vy);
+    camera.requestFrame();
+  }, [camera, endTurn, showPanning]);
 
   const startDrag = useCallback((sessionId: string, event: ReactPointerEvent<HTMLElement>) => {
     if (mode !== "floating" || event.button !== 0) return;
     const rect = rectsRef.current[sessionId];
     if (!rect) return;
     const box = getViewportBox();
-    const world = screenToWorld(camera.getCamera(), { x: event.clientX - box.left, y: event.clientY - box.top });
-    event.preventDefault();
+    const cam = camera.getCamera();
+    const world = screenToWorld(cam, { x: event.clientX - box.left, y: event.clientY - box.top });
+    const inBody = getProgress(sessionId) >= WINDOW_LIKE_PROGRESS && (world.y - rect.y) * cam.z > WINDOW_HEADER_PX;
     event.stopPropagation();
+    if (layout === "orbit" || inBody) {
+      beginPan(event, layout === "orbit" && cam.z < MORPH_START_ZOOM);
+      selectTerminal(sessionId);
+      return;
+    }
+    event.preventDefault();
     safeSetPointerCapture(event.currentTarget, event.pointerId);
     dragRef.current = {
       sessionId,
@@ -170,52 +193,53 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
       startClientY: event.clientY,
       startWorldX: world.x,
       startWorldY: world.y,
-      startOffset: getTileOffset(sessionId),
       moved: false,
     };
     camera.cancelFlight();
     camera.commitCamera();
     selectTerminal(sessionId);
-    setDraggingSessionId(sessionId);
-  }, [camera, getTileOffset, getViewportBox, mode, rectsRef, selectTerminal]);
+  }, [beginPan, camera, getProgress, getViewportBox, layout, mode, rectsRef, selectTerminal]);
 
   const moveDrag = useCallback((sessionId: string, event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.sessionId !== sessionId || drag.pointerId !== event.pointerId) return;
-    if (!drag.moved && Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) >= DRAG_THRESHOLD_PX) drag.moved = true;
-    if (!drag.moved) return;
+    if (!drag.moved) {
+      if (Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) < DRAG_THRESHOLD_PX) return;
+      drag.moved = true;
+      setDraggingSessionId(sessionId);
+    }
     const box = getViewportBox();
     const cam = camera.getCamera();
     const world = screenToWorld(cam, { x: event.clientX - box.left, y: event.clientY - box.top });
-    const delta = worldDeltaToTileOffset(layout, cam.z, world.x - drag.startWorldX, world.y - drag.startWorldY);
-    setTileOffset(sessionId, { x: drag.startOffset.x + delta.x, y: drag.startOffset.y + delta.y });
-    setDockTarget(drag.moved ? edgeAtPoint(event.clientX, event.clientY, box) : null);
+    previewOffset(sessionId, worldDeltaToTileOffset(layout, cam.z, world.x - drag.startWorldX, world.y - drag.startWorldY));
+    setDockTarget(edgeAtPoint(event.clientX, event.clientY, box));
     event.preventDefault();
-  }, [camera, getViewportBox, layout, setTileOffset]);
+  }, [camera, getViewportBox, layout, previewOffset]);
 
   const endDrag = useCallback((sessionId: string, event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.sessionId !== sessionId || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    const edge = drag.moved ? edgeAtPoint(event.clientX, event.clientY, getViewportBox()) : null;
+    const edge = drag.moved && onDockToTiledLayout ? edgeAtPoint(event.clientX, event.clientY, getViewportBox()) : null;
     setDraggingSessionId(null);
     setDockTarget(null);
     safeReleasePointerCapture(event.currentTarget, event.pointerId);
-    if (edge && onDockToTiledLayout) {
+    if (drag.moved) commitOffset();
+    camera.requestFrame();
+    if (edge) {
       setMode("tiled");
-      onDockToTiledLayout(sessionId, edge);
-    } else if (!drag.moved && !isAtFullZoom(camera.getCamera().z)) {
-      onWindowClick?.(sessionId);
+      onDockToTiledLayout?.(sessionId, edge);
     }
-  }, [camera, getViewportBox, onDockToTiledLayout, onWindowClick, setMode]);
+  }, [camera, commitOffset, getViewportBox, onDockToTiledLayout, setMode]);
 
   const cancelDrag = useCallback((sessionId: string, event: ReactPointerEvent<HTMLElement>) => {
     if (dragRef.current?.sessionId !== sessionId || dragRef.current.pointerId !== event.pointerId) return;
     dragRef.current = null;
+    previewOffset(sessionId, null);
     setDraggingSessionId(null);
     setDockTarget(null);
     safeReleasePointerCapture(event.currentTarget, event.pointerId);
-  }, []);
+  }, [previewOffset]);
 
   const startResize = useCallback((sessionId: string, direction: SpaceResizeDirection, event: ReactPointerEvent<HTMLElement>) => {
     if (mode !== "floating" || event.button !== 0 || !isAtFullZoom(camera.getCamera().z)) return;
@@ -273,7 +297,7 @@ export function useSpaceInteractions(args: Args): SpaceInteractionControls {
   }, [camera, mode, rectsRef, setSessionRect]);
 
   return {
-    panning,
+    isHolding,
     draggingSessionId,
     resizingSessionId,
     dockTarget,

@@ -21,46 +21,40 @@ export function useSpaceFrame({ build, subscribeFrame, requestFrame, onFrame, on
   const onFrameRef = useRef(onFrame);
   const onTickRef = useRef(onTick);
   const listenersRef = useRef(new Set<(snapshot: SpaceFrameSnapshot) => void>());
+  /** Null when something changed since the last build; the next reader or frame builds it again. */
   const snapshotRef = useRef<SpaceFrameSnapshot | null>(null);
   const lastRevisionRef = useRef<string | null>(null);
   buildRef.current = build;
   onFrameRef.current = onFrame;
   onTickRef.current = onTick;
 
-  if (snapshotRef.current === null || lastRevisionRef.current !== revision) {
+  if (lastRevisionRef.current !== revision) {
     lastRevisionRef.current = revision;
-    snapshotRef.current = build();
+    snapshotRef.current = null;
   }
 
-  const rebuild = useCallback((notify: boolean) => {
-    const next = buildRef.current();
-    snapshotRef.current = next;
-    if (!notify) return;
-    for (const listener of [...listenersRef.current]) listener(next);
-    onFrameRef.current?.(next);
-  }, []);
-
-  useEffect(() => {
-    rebuild(false);
+  // A mouse may report many moves per frame, so a change only marks the snapshot and asks for one frame.
+  const refresh = useCallback(() => {
+    snapshotRef.current = null;
     requestFrame();
-  }, [revision, rebuild, requestFrame]);
+  }, [requestFrame]);
+
+  useEffect(() => { refresh(); }, [revision, refresh]);
 
   useEffect(() => subscribeFrame((now, dt) => {
     onTickRef.current?.(now, dt);
-    rebuild(true);
-  }), [subscribeFrame, rebuild]);
+    const next = buildRef.current();
+    snapshotRef.current = next;
+    for (const listener of [...listenersRef.current]) listener(next);
+    onFrameRef.current?.(next);
+  }), [subscribeFrame]);
 
-  const source = useMemo<SpaceFrameSource>(() => ({
-    get: () => snapshotRef.current ?? buildRef.current(),
+  const frame = useMemo<SpaceFrameSource>(() => ({
+    get: () => snapshotRef.current ??= buildRef.current(),
     subscribe: (listener) => {
       listenersRef.current.add(listener);
       return () => { listenersRef.current.delete(listener); };
     },
   }), []);
-
-  const refresh = useCallback(() => {
-    rebuild(false);
-    requestFrame();
-  }, [rebuild, requestFrame]);
-  return { frame: source, refresh };
+  return { frame, refresh };
 }

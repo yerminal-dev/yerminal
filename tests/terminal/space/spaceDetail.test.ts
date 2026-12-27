@@ -8,7 +8,7 @@ describe("space live set", () => {
     const list = Array.from({ length: 12 }, (_, index) => ({
       id: `w${index}`,
       rect: { x: (index % 4) * 300, y: Math.floor(index / 4) * 250, width: 220, height: 180 },
-      progress: 0.5,
+      progress: 1,
     }));
     const live = pickLiveSet(list, { x: 0, y: 0, z: 1 }, viewport);
     expect(live).toHaveLength(MAX_FULL_DETAIL);

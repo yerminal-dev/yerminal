@@ -1,7 +1,8 @@
 import { rectVisibleOnScreen, screenCenterDistanceSq } from "./spaceCamera";
 import type { SpaceCamera, SpaceRect, SpaceSize } from "./spaceTypes";
 
-export const LIVE_PROGRESS = 0.37;
+/** Real terminals show once a card has fully grown; until then the overview paints their text at a readable size. */
+export const LIVE_PROGRESS = 0.98;
 export const LIVE_HYSTERESIS = 0.02;
 export const MAX_FULL_DETAIL = 8;
 

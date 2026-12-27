@@ -1,19 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { colorWithAlpha, mixColors, parseCssColor } from "../../../src/features/terminal/space/spaceColors";
+import { mixColors, parseCssColor } from "../../../src/features/terminal/space/spaceColors";
 import {
   createMinimapProjection, minimapGutterWidth, minimapLabelWidth, minimapProjectPoint, minimapUnprojectPoint,
   placeMinimapGutterLabels, placeMinimapLabels, type MiniBox,
 } from "../../../src/features/terminal/space/spaceMinimapMath";
 
 describe("space colors", () => {
-  it("parses short, long and rgb() theme values and applies alpha", () => {
+  it("parses short, long and rgb() theme values", () => {
     expect(parseCssColor("#abc")).toEqual([170, 187, 204]);
     expect(parseCssColor("#ffc665")).toEqual([255, 198, 101]);
     expect(parseCssColor("#ffc66580")).toEqual([255, 198, 101]);
     expect(parseCssColor("rgb(12, 34, 56)")).toEqual([12, 34, 56]);
     expect(parseCssColor("rgba(12,34,56,0.5)")).toEqual([12, 34, 56]);
     expect(parseCssColor("not-a-color")).toBeNull();
-    expect(colorWithAlpha([255, 198, 101], 0.125)).toBe("rgba(255, 198, 101, 0.125)");
     expect(mixColors([0, 0, 0], [255, 255, 255], 0.5)).toEqual([127.5, 127.5, 127.5]);
   });
 });

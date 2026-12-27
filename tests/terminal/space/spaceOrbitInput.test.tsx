@@ -123,7 +123,7 @@ describe("space orbit pointer input and motion", () => {
     expect(space().getCamera().z).toBeLessThan(0.4);
   });
 
-  it("keeps an Orbit flight centred on its card while the disk is still turning", async () => {
+  it("lands an Orbit flight centred on its card after the disk has turned", async () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1024);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(768);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
@@ -158,13 +158,16 @@ describe("space orbit pointer input and motion", () => {
       orbit: openingOrientation(),
       phase: { shared: 0, group: 0 },
     }).poses.t1;
+    const run = (count: number, step: number) => {
+      for (let frame = 0; frame < count && frames.length > 0; frame += 1) {
+        now += step;
+        const callbacks = frames.splice(0);
+        act(() => { for (const callback of callbacks) callback(now); });
+      }
+    };
+    run(60, 50);
     act(() => { space().flyToTerminal("t1"); });
-    for (let frame = 0; frame < 80; frame += 1) {
-      if (frames.length === 0) break;
-      now += 16;
-      const callbacks = frames.splice(0);
-      act(() => { for (const callback of callbacks) callback(now); });
-    }
+    run(80, 16);
     act(() => {});
     const camera = space().getCamera();
     expect(camera.z).toBe(1);

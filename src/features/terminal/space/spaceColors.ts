@@ -23,11 +23,6 @@ export function parseCssColor(value: string): RgbColor | null {
   return null;
 }
 
-export function colorWithAlpha(color: RgbColor, alpha: number): string {
-  const safe = Math.max(0, Math.min(1, alpha));
-  return `rgba(${Math.round(color[0])}, ${Math.round(color[1])}, ${Math.round(color[2])}, ${safe.toFixed(3)})`;
-}
-
 export function mixColors(first: RgbColor, second: RgbColor, amount: number): RgbColor {
   const t = Math.max(0, Math.min(1, amount));
   return [

@@ -1,7 +1,8 @@
 import { boundsOfRects, fitRectInViewport } from "./spaceCamera";
-import { DEFAULT_WINDOW_SIZE, MORPH_SPREAD_X, MORPH_SPREAD_Y, SPACE_FIT_MAX_ZOOM, easedProgress, fitSpaceCamera, morphProgress, spacePose } from "./spaceMorph";
+import { DEFAULT_WINDOW_SIZE, MORPH_SPREAD_X, MORPH_SPREAD_Y, SPACE_FIT_MAX_ZOOM, easedProgress, fitSpaceCamera, morphEase, morphProgress, spacePose, spreadPoint, unspreadPoint } from "./spaceMorph";
+import type { SpaceOverviewFrame } from "./spaceFrame";
 import type { SpacePose, SpaceQuat, SpaceTileInput, SpaceTileLayout } from "./spaceModel";
-import { orbitFitCamera, orbitPoses, type SpaceOrbitLabel, type SpaceOrbitPhase, type SpaceOrbitPlan, type SpaceOrbitRing } from "./spaceOrbit";
+import { orbitFitCamera, orbitPoses, orbitZoomMaps, type SpaceOrbitLabel, type SpaceOrbitPhase, type SpaceOrbitPlan, type SpaceOrbitRing } from "./spaceOrbit";
 import { computeSpaceTiles } from "./spaceTiles";
 import type { SpaceCamera, SpaceLayoutKind, SpacePoint, SpaceRect, SpaceSize } from "./spaceTypes";
 
@@ -23,6 +24,7 @@ type SpacePoseResult = {
   rings: readonly SpaceOrbitRing[];
   labels: readonly SpaceOrbitLabel[];
   groupOf: Record<string, string>;
+  facing: number;
 };
 
 const DEFAULT_PHASE: SpaceOrbitPhase = { shared: 0, group: 0 };
@@ -54,7 +56,7 @@ export function buildSpacePoses(source: SpacePoseSource): SpacePoseResult {
   const poses: Record<string, SpacePose> = {};
   const groupOf: Record<string, string> = {};
   if (source.layout === "orbit") {
-    if (!source.orbitPlan) return { poses, rings: [], labels: [], groupOf };
+    if (!source.orbitPlan) return { poses, rings: [], labels: [], groupOf, facing: 1 };
     const result = orbitPoses(source.orbitPlan, {
       phase: source.phase ?? DEFAULT_PHASE,
       orientation: source.orbit ?? IDENTITY_QUAT,
@@ -66,9 +68,9 @@ export function buildSpacePoses(source: SpacePoseSource): SpacePoseResult {
     for (const tile of Object.values(source.orbitPlan.tiles)) groupOf[tile.id] = normalizeGroupId(tile.groupId);
     const labels = result.labels.map((label) => ({ ...label, groupId: normalizeGroupId(label.groupId) }));
     const rings = result.rings.map((ring) => (ring.groupId ? { ...ring, groupId: normalizeGroupId(ring.groupId) } : ring));
-    return { poses, rings, labels, groupOf };
+    return { poses, rings, labels, groupOf, facing: result.facing };
   }
-  if (!source.tiles) return { poses, rings: [], labels: [], groupOf };
+  if (!source.tiles) return { poses, rings: [], labels: [], groupOf, facing: 1 };
   for (const id of source.tiles.order) {
     const tile = source.tiles.tiles[id];
     if (!tile) continue;
@@ -76,7 +78,7 @@ export function buildSpacePoses(source: SpacePoseSource): SpacePoseResult {
     poses[id] = spacePose(tile, source.tiles, source.z, windowSize, source.tileOffsets?.[id]);
     groupOf[id] = normalizeGroupId(tile.groupId);
   }
-  return { poses, rings: [], labels: [], groupOf };
+  return { poses, rings: [], labels: [], groupOf, facing: 1 };
 }
 
 export function buildSpacePoseForId(source: SpacePoseSource, id: string, z: number): SpacePose | null {
@@ -88,6 +90,7 @@ export function buildSpacePoseForId(source: SpacePoseSource, id: string, z: numb
       z,
       windowSizes: source.windowSizes,
       tileOffsets: source.tileOffsets,
+      rings: false,
     });
     return result.poses[id] ?? null;
   }
@@ -113,6 +116,43 @@ export function worldDeltaToTileOffset(layout: SpaceLayoutKind, z: number, dx: n
   return { x: dx / factorX, y: dy / factorY };
 }
 
+const overviewRects = new WeakMap<SpaceTileLayout, { offsets: SpacePoseSource["tileOffsets"]; rects: Record<string, SpaceRect> }>();
+
+/** The fully zoomed-out arrangement behind the current frame, for the minimap and the lane rules. */
+export function overviewForSource(source: SpacePoseSource, camera: SpaceCamera, viewport: SpaceSize): SpaceOverviewFrame {
+  let rects: Record<string, SpaceRect> = {};
+  let toWorld = (point: SpacePoint) => point;
+  let toOverview = (point: SpacePoint) => point;
+  if (source.layout === "orbit") {
+    if (source.orbitPlan) rects = rectsFromPoses(buildSpacePoses({ ...source, z: SPACE_FIT_MAX_ZOOM }).poses);
+    ({ toWorld, toOverview } = orbitZoomMaps(source.orbit ?? IDENTITY_QUAT, camera.z));
+  } else if (source.tiles) {
+    const { tiles } = source;
+    const known = overviewRects.get(tiles);
+    if (known && known.offsets === source.tileOffsets) rects = known.rects;
+    else {
+      for (const id of tiles.order) {
+        const offset = source.tileOffsets?.[id];
+        const rect = tiles.tiles[id].rect;
+        rects[id] = { ...rect, x: rect.x + (offset?.x ?? 0), y: rect.y + (offset?.y ?? 0) };
+      }
+      overviewRects.set(tiles, { offsets: source.tileOffsets, rects });
+    }
+    const ease = morphEase(camera.z);
+    toWorld = (point) => spreadPoint(point, tiles, ease);
+    toOverview = (point) => unspreadPoint(point, tiles, ease);
+  }
+  const halfWidth = viewport.width / camera.z / 2;
+  const halfHeight = viewport.height / camera.z / 2;
+  const centre = { x: camera.x + halfWidth, y: camera.y + halfHeight };
+  const middle = toOverview(centre);
+  const side = toOverview({ x: centre.x + halfWidth, y: centre.y });
+  const below = toOverview({ x: centre.x, y: centre.y + halfHeight });
+  const width = Math.hypot(side.x - middle.x, side.y - middle.y) * 2;
+  const height = Math.hypot(below.x - middle.x, below.y - middle.y) * 2;
+  return { rects, view: { x: middle.x - width / 2, y: middle.y - height / 2, width, height }, toWorld };
+}
+
 function minimapRect(viewport: SpaceSize): SpaceRect {
   const width = Math.min(180, Math.max(100, viewport.width * 0.2));
   const height = Math.min(134, Math.max(86, viewport.height * 0.18));
@@ -122,11 +162,10 @@ function minimapRect(viewport: SpaceSize): SpaceRect {
 export function fitCameraForSource(
   source: SpacePoseSource,
   viewport: SpaceSize,
-  orientation?: SpaceQuat,
   topReservePx?: number,
 ): SpaceCamera {
   if (source.layout === "orbit" && source.orbitPlan) {
-    return orbitFitCamera(source.orbitPlan, viewport, orientation ?? source.orbit ?? IDENTITY_QUAT, topReservePx);
+    return orbitFitCamera(source.orbitPlan, viewport, topReservePx, minimapRect(viewport));
   }
   if (source.tiles) {
     return fitSpaceCamera(source.tiles, viewport, minimapRect(viewport), source.tileOffsets, topReservePx);

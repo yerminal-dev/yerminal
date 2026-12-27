@@ -92,6 +92,11 @@ export function cardEndRadius(zoom: number): number {
   return clamp(10 * zoom, 6, 12);
 }
 
+/** Where a card's name starts, right after its status mark. */
+export function cardTextX(metrics: Pick<SpaceCardMetrics, "padX" | "markRadius" | "tileScreenWidth">): number {
+  return metrics.padX + metrics.markRadius * 2 + (metrics.tileScreenWidth >= 145 ? 7 : 5);
+}
+
 export function cardHeaderHeight(screenHeight: number, zoom: number, progress: number): number {
   const target = clamp(42 * zoom, 30, 40);
   return lerp(screenHeight, Math.min(screenHeight, target), smooth01(progress / 0.6));

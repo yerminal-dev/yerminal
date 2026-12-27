@@ -125,10 +125,11 @@ export function useSpaceViewportHandlers(space: TerminalSpaceController, spaceAc
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (!spaceActive) return;
     const current = spaceRef.current;
-    if (current.layout !== "orbit" && event.button !== 0) return;
-    if (current.layout === "orbit" && event.button !== 0 && event.button !== 1 && event.button !== 2) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("[data-space-chrome], .space-minimap, .space-edge-marker, .space-card, .space-group-label, .floating-terminal-dock-guides")) return;
+    if (target?.closest("[data-space-chrome], .space-minimap, .space-edge-marker, .space-group-label, .floating-terminal-dock-guides")) return;
+    // A middle-button drag pans from anywhere, except inside a terminal that takes the mouse itself.
+    const card = target?.closest<HTMLElement>(".space-card");
+    if (card && (event.button !== 1 || (card.dataset.interactive && target?.closest(".space-card-terminal")))) return;
     if (event.button === 2) event.preventDefault();
     current.startPan(event);
   }, [spaceActive]);

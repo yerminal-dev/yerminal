@@ -63,12 +63,8 @@ afterEach(() => {
 });
 
 function readScreenTop(container: HTMLElement): number {
-  const world = container.querySelector<HTMLElement>(".space-world")!;
-  const match = world.style.transform.match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*scale\(([-\d.]+)\)/);
-  if (!match) return Number.POSITIVE_INFINITY;
-  const translateY = Number(match[2]);
-  const zoom = Number(match[3]);
-  return Math.min(...[...container.querySelectorAll<HTMLElement>(".space-card")].map((card) => parseFloat(card.style.top) * zoom + translateY));
+  return Math.min(...[...container.querySelectorAll<HTMLElement>(".space-card")]
+    .map((card) => Number(/translate\([-\d.]+px, ([-\d.]+)px\)/.exec(card.style.transform)?.[1] ?? Infinity)));
 }
 
 describe("space fit reserves the measured toolbar height", () => {

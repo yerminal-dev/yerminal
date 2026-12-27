@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { SpaceMotion, SpacePose, SpaceQuat, SpaceTileInput } from "../../../src/features/terminal/space/spaceModel";
 import { morphProgress } from "../../../src/features/terminal/space/spaceMorph";
 import {
-  advanceOrbitPhase,
   computeOrbitPlan,
   orbitFitCamera,
   orbitPhaseSpeeds,
@@ -235,13 +234,13 @@ describe("orbit plan geometry", () => {
     const rand = lcg(0x51f15e);
     for (const [name, make] of FIXTURES) {
       const plan = computeOrbitPlan(make());
-      const opening = orbitFitCamera(plan, VIEWPORT, openingOrientation());
-      const target = name === "6" ? [0.30, 0.34] : name === "22" ? [0.18, 0.21] : [0.145, 0.175];
+      const opening = orbitFitCamera(plan, VIEWPORT);
+      const target = name === "6" ? [0.16, 0.2] : name === "22" ? [0.1, 0.12] : [0.075, 0.095];
       expect(opening.z).toBeGreaterThanOrEqual(target[0]);
       expect(opening.z).toBeLessThanOrEqual(target[1]);
       for (let n = 0; n < 24; n++) {
         const orientation = n === 0 ? openingOrientation() : randomQuat(rand);
-        const camera = orbitFitCamera(plan, VIEWPORT, orientation);
+        const camera = orbitFitCamera(plan, VIEWPORT);
         for (let step = 0; step < 6; step++) {
           const phase = { shared: rand() * Math.PI * 2, group: rand() * Math.PI * 2 };
           const result = posesAt(plan, phase, orientation, 0.2);
@@ -259,8 +258,8 @@ describe("orbit plan geometry", () => {
       }
     }
     const plan = computeOrbitPlan(fixture6());
-    const huge: SpaceOrbitPlan = { ...plan, orbitRadius: 1e7 };
-    expect(orbitFitCamera(huge, VIEWPORT, TOP).z).toBeCloseTo(0.04, 6);
+    const huge: SpaceOrbitPlan = { ...plan, fit: { ...plan.fit, radius: 1e7 } };
+    expect(orbitFitCamera(huge, VIEWPORT).z).toBeCloseTo(0.04, 6);
   });
 
   it("projects ring curves and group label anchors", () => {
@@ -316,7 +315,8 @@ describe("orbit morph and orientation", () => {
 
     const flatTop = posesAt(plan, phase, TOP, 1);
     const flatSide = posesAt(plan, phase, SIDE, 1);
-    expect(flatSide).toEqual(flatTop);
+    expect(flatSide.poses).toEqual(flatTop.poses);
+    expect([flatTop.facing, flatSide.facing]).toEqual([1, expect.closeTo(0, 6)]);
   });
 
   it("is continuous in z, phase and orientation", () => {
@@ -423,21 +423,13 @@ describe("orbit morph and orientation", () => {
 });
 
 describe("orbit phase motion", () => {
-  it("matches the mock speeds and keeps the phase when motion is off", () => {
+  it("matches the approved speeds", () => {
     const TAU = Math.PI * 2;
     expect(orbitPhaseSpeeds("lively")).toEqual({ shared: TAU / 240, group: TAU / 105 });
     expect(orbitPhaseSpeeds("calm")).toEqual({ shared: TAU / 380, group: TAU / 170 });
     expect(orbitPhaseSpeeds("off")).toEqual({ shared: 0, group: 0 });
     const motions: SpaceMotion[] = ["off", "calm", "lively"];
     expect(motions.map((motion) => orbitPhaseSpeeds(motion).shared)).toEqual([0, TAU / 380, TAU / 240]);
-    const phase = { shared: 1.25, group: 2.5 };
-    const kept = advanceOrbitPhase(phase, "off", 2);
-    expect(kept).toEqual(phase);
-    const moved = advanceOrbitPhase(phase, "lively", 2);
-    expect(moved.shared - phase.shared).toBeCloseTo((TAU / 240) * 2);
-    expect(moved.group - phase.group).toBeCloseTo((TAU / 105) * 2);
-    const calm = advanceOrbitPhase(phase, "calm", 2);
-    expect(calm.shared - phase.shared).toBeLessThan(moved.shared - phase.shared);
   });
 
   it("keeps poses identical for the same phase and changes them when phase moves", () => {
@@ -456,9 +448,9 @@ describe("orbit edge inputs", () => {
     expect(emptyPlan.groups).toEqual([]);
     expect(emptyPlan.order).toEqual([]);
     expect(emptyPlan.tiles).toEqual({});
-    expect(orbitFitCamera(emptyPlan, VIEWPORT, TOP).z).toBeGreaterThan(0);
+    expect(orbitFitCamera(emptyPlan, VIEWPORT).z).toBeGreaterThan(0);
     const emptyPoses = posesAt(emptyPlan, { shared: 0, group: 0 }, TOP, 0.2);
-    expect(emptyPoses).toEqual({ poses: {}, rings: [], labels: [] });
+    expect(emptyPoses).toMatchObject({ poses: {}, rings: [], labels: [] });
 
     const singleInput = buildInput([
       { id: "lead", group: "solo", isAgent: false },

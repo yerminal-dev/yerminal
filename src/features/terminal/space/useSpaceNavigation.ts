@@ -1,10 +1,10 @@
 import { useCallback, type MutableRefObject } from "react";
-import { cameraForRectAtFullZoom, centerOnPoint, zoomAtScreen } from "./spaceCamera";
+import { cameraForRectAtFullZoom, centerOnPoint } from "./spaceCamera";
 import type { SpaceViewportBox } from "./spaceInteraction";
-import type { SpaceQuat } from "./spaceModel";
+import type { SpaceMotion, SpaceQuat } from "./spaceModel";
+import type { SpaceMoves } from "./spaceMoves";
 import { buildSpacePoseForId, fitCameraForSource, fitGroupCamera, type SpacePoseSource } from "./spacePoses";
-import { FLIGHT_MS, ZOOM_STEP_MS, type SpaceSnapshot } from "./spaceRuntime";
-import type { SpaceTrackballGlide } from "./spaceTrackball";
+import { FIT_MS, FLIGHT_MS, ZOOM_STEP_MS, type SpaceSnapshot } from "./spaceRuntime";
 import { openingOrientation } from "./spaceTrackball";
 import type { SpaceCamera, SpaceFilter, SpacePoint, SpaceSize } from "./spaceTypes";
 import type { SpaceCameraControls, SpaceCameraTarget } from "./useSpaceCamera";
@@ -25,7 +25,8 @@ type Args = {
   selectTerminal: (sessionId: string | null, focusTerminal?: boolean) => void;
   commitOrientation: (next: SpaceQuat) => void;
   orientationRef: MutableRefObject<SpaceQuat>;
-  glideRef: MutableRefObject<SpaceTrackballGlide | null>;
+  movesRef: MutableRefObject<SpaceMoves>;
+  effectiveMotionRef: MutableRefObject<SpaceMotion>;
   refreshFrameRef: MutableRefObject<() => void>;
   topReserveRef: MutableRefObject<number>;
 };
@@ -37,7 +38,7 @@ function poseRect(pose: { x: number; y: number; width: number; height: number })
 export function useSpaceNavigation({
   spaceCamera, snapshotRef, viewportStateRef, viewportBox, poseSource, effectiveFilter, selectedId,
   activeGroupId, groupOfRef, waitingRef, waitCycleRef, setFilter, selectTerminal, commitOrientation,
-  orientationRef, glideRef, refreshFrameRef, topReserveRef,
+  orientationRef, movesRef, effectiveMotionRef, refreshFrameRef, topReserveRef,
 }: Args) {
   const fullZoomTarget = useCallback((sessionId: string, fallback: SpaceCamera): SpaceCameraTarget => {
     if (snapshotRef.current.doc.layout !== "orbit") return fallback;
@@ -49,14 +50,14 @@ export function useSpaceNavigation({
 
   const fitAll = useCallback(() => {
     const view = viewportStateRef.current;
-    spaceCamera.animateTo(fitCameraForSource(poseSource(spaceCamera.getCamera().z), view, orientationRef.current, topReserveRef.current), FLIGHT_MS);
-  }, [orientationRef, poseSource, spaceCamera, topReserveRef, viewportStateRef]);
+    spaceCamera.animateTo(fitCameraForSource(poseSource(spaceCamera.getCamera().z), view, topReserveRef.current), FIT_MS);
+  }, [poseSource, spaceCamera, topReserveRef, viewportStateRef]);
 
   const fitGroup = useCallback((groupId?: string) => {
     const target = groupId ?? (effectiveFilter !== "all" ? effectiveFilter : (selectedId ? groupOfRef.current[selectedId] : undefined) ?? activeGroupId);
     if (!target) { fitAll(); return; }
     const groupCamera = fitGroupCamera(poseSource(spaceCamera.getCamera().z), target, viewportStateRef.current, topReserveRef.current);
-    if (groupCamera) spaceCamera.animateTo(groupCamera, FLIGHT_MS);
+    if (groupCamera) spaceCamera.animateTo(groupCamera, FIT_MS);
     else fitAll();
   }, [activeGroupId, effectiveFilter, fitAll, groupOfRef, poseSource, selectedId, spaceCamera, topReserveRef, viewportStateRef]);
 
@@ -70,20 +71,17 @@ export function useSpaceNavigation({
   }, [effectiveFilter, fullZoomTarget, groupOfRef, poseSource, selectTerminal, setFilter, spaceCamera, viewportStateRef]);
 
   const resetView = useCallback(() => {
-    spaceCamera.cancelFlight();
-    glideRef.current = null;
     if (snapshotRef.current.doc.layout === "orbit") {
       const opening = openingOrientation();
-      orientationRef.current = opening;
-      commitOrientation(opening);
-      const source = poseSource(spaceCamera.getCamera().z);
-      const view = viewportStateRef.current;
-      spaceCamera.animateTo(fitCameraForSource(source, view, opening, topReserveRef.current), FLIGHT_MS);
+      movesRef.current.coast = null;
+      if (effectiveMotionRef.current === "off") {
+        orientationRef.current = opening;
+        commitOrientation(opening);
+      } else movesRef.current.turnBack = { from: orientationRef.current, to: opening, elapsed: 0 };
       refreshFrameRef.current();
-      return;
     }
     fitAll();
-  }, [commitOrientation, fitAll, glideRef, orientationRef, poseSource, refreshFrameRef, snapshotRef, spaceCamera, topReserveRef, viewportStateRef]);
+  }, [commitOrientation, effectiveMotionRef, fitAll, movesRef, orientationRef, refreshFrameRef, snapshotRef]);
 
   const zoom100 = useCallback(() => {
     const pose = selectedId ? buildSpacePoseForId(poseSource(1), selectedId, 1) : null;
@@ -100,8 +98,7 @@ export function useSpaceNavigation({
 
   const zoomBy = useCallback((factor: number) => {
     const view = viewportStateRef.current;
-    const live = spaceCamera.getCamera();
-    spaceCamera.animateTo(zoomAtScreen(live, { x: view.width / 2, y: view.height / 2 }, live.z * factor), ZOOM_STEP_MS);
+    spaceCamera.zoomTo({ x: view.width / 2, y: view.height / 2 }, spaceCamera.getTargetZoom() * factor);
   }, [spaceCamera, viewportStateRef]);
 
   const nextWaiting = useCallback(() => {

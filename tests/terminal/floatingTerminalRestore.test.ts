@@ -140,9 +140,10 @@ describe("useTerminalSpace hook: late restore lifecycle", () => {
     writeSpaceDoc("w-drag", savedDoc({ a: rect(100, 100), late: rect(1200, 700) }));
     const hook = renderHook((props: UseTerminalSpaceArgs) => useTerminalSpace(props), { initialProps: propsFor("w-drag", ["a"], true) });
     const initial = hook.result.current.frame.get().poses.a;
-    act(() => hook.result.current.startDrag("a", pointer(200, 200)));
-    act(() => hook.result.current.moveDrag("a", pointer(320, 260)));
-    act(() => hook.result.current.endDrag("a", pointer(320, 260)));
+    const title = initial.y + 12;
+    act(() => hook.result.current.startDrag("a", pointer(200, title)));
+    act(() => hook.result.current.moveDrag("a", pointer(320, title + 60)));
+    act(() => hook.result.current.endDrag("a", pointer(320, title + 60)));
     const moved = hook.result.current.frame.get().poses.a;
     expect(moved.x).toBeGreaterThan(initial.x);
     expect(moved.y).toBeGreaterThan(initial.y);
@@ -242,8 +243,9 @@ describe("useTerminalSpace hook: camera lifecycle and closed slots", () => {
     const flightCamera = { x: -180, y: -96, z: 0.625 };
     const snappedCamera = { x: -179.2, y: -96, z: 0.625 };
     hook.result.current.cameraRef.current = flightCamera;
-    act(() => hook.result.current.startDrag("a", pointer(200, 200)));
-    act(() => hook.result.current.cancelDrag("a", pointer(200, 200)));
+    const title = (hook.result.current.frame.get().poses.a.y - flightCamera.y) * flightCamera.z + 8;
+    act(() => hook.result.current.startDrag("a", pointer(200, title)));
+    act(() => hook.result.current.cancelDrag("a", pointer(200, title)));
     expect(hook.result.current.camera).toEqual(snappedCamera);
     await wait(200);
     const stored = JSON.parse(localStorage.getItem(spaceStorageKey("w-interrupt")) ?? "{}") as { camera?: { x: number; y: number; z: number } };

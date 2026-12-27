@@ -1,7 +1,6 @@
 import type { SpaceQuat } from "./spaceModel";
 
 export type SpaceVec3 = { x: number; y: number; z: number };
-export type SpaceTrackballViewport = { width: number; height: number };
 
 /** Shortest-path release glide state. */
 export type SpaceTrackballGlide = {
@@ -98,15 +97,8 @@ export function openingOrientation(): SpaceQuat {
   return quatAxisAngle({ x: 1, y: 0, z: 0 }, OPENING_TILT_DEGREES * DEG);
 }
 
-/** Smoothly return from q to the opening orientation with a shortest-path slerp. */
-export function returnToOpening(q: SpaceQuat, t: number): SpaceQuat {
-  return quatSlerp(q, openingOrientation(), t);
-}
-
-function radiansPerPixel(viewport: SpaceTrackballViewport): number {
-  const minSide = Math.max(1, Math.min(viewport.width || 1, viewport.height || 1));
-  return Math.PI / minSide;
-}
+/** The disk turns by the same angle per dragged pixel in every window size. */
+export const TURN_RADIANS_PER_PIXEL = 0.0055;
 
 /**
  * Free trackball turn: the disk follows the pointer in every direction.
@@ -116,38 +108,30 @@ export function turnByDrag(
   q: SpaceQuat,
   dx: number,
   dy: number,
-  viewport: SpaceTrackballViewport,
 ): SpaceQuat {
   const base = quatNormalize(q);
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return base;
   const length = Math.hypot(dx, dy);
   if (length < 1e-9) return base;
-  const angle = length * radiansPerPixel(viewport);
+  const angle = length * TURN_RADIANS_PER_PIXEL;
   // Right-handed coordinates (x right, y up, z towards viewer): the axis is
   // perpendicular to the drag in the screen plane.
   const axis = { x: dy / length, y: dx / length, z: 0 };
   return quatNormalize(quatMultiply(quatAxisAngle(axis, angle), base));
 }
 
-/**
- * Start a short coast from the last drag segment (dx, dy in pixels over dt seconds).
- * Returns null when the release is too slow to glide.
- */
+/** Start a short coast from the release speed (pixels per second). Returns null when it is too slow to glide. */
 export function startReleaseGlide(
   q: SpaceQuat,
-  dx: number,
-  dy: number,
-  dt: number,
-  viewport: SpaceTrackballViewport,
+  vx: number,
+  vy: number,
 ): SpaceTrackballGlide | null {
-  const length = Math.hypot(dx, dy);
-  if (!Number.isFinite(length) || !Number.isFinite(dt) || length < 1e-9 || dt <= 0) return null;
-  const angle = length * radiansPerPixel(viewport);
-  const omega = Math.min(RELEASE_GLIDE_MAX_SPEED, angle / dt);
+  const speed = Math.hypot(vx, vy);
+  const omega = Math.min(RELEASE_GLIDE_MAX_SPEED, speed * TURN_RADIANS_PER_PIXEL);
   if (!Number.isFinite(omega) || omega <= RELEASE_GLIDE_MIN_SPEED) return null;
   return {
     q: quatNormalize(q),
-    axis: { x: dy / length, y: dx / length, z: 0 },
+    axis: { x: vy / speed, y: vx / speed, z: 0 },
     omega,
     active: true,
   };

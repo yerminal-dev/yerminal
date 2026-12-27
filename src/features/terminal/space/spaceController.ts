@@ -1,5 +1,4 @@
 import type { SpaceFrameSource } from "./spaceFrame";
-import type { SpaceLink } from "./spaceLinks";
 import type { SpaceMotion, SpaceTileKind } from "./spaceModel";
 import type { SpaceCamera, SpaceDetail, SpaceFilter, SpaceLayoutKind, SpacePoint, SpaceSize, TerminalDockEdge, TerminalLayoutMode } from "./spaceTypes";
 import type { MutableRefObject } from "react";
@@ -25,18 +24,16 @@ export type TerminalSpaceController = {
   cardMeta: Readonly<Record<string, SpaceCardMeta>>;
   resetView: () => void;
   turnScene: (dx: number, dy: number) => void;
-  endTurn: (dx: number, dy: number, dt: number) => void;
+  endTurn: (vx: number, vy: number) => void;
   setHoveredSession: (sessionId: string | null) => void;
   setToolbarHeight: (height: number) => void;
   camera: SpaceCamera;
   cameraRef: MutableRefObject<SpaceCamera>;
   getCamera: () => SpaceCamera;
-  subscribeCamera: (listener: (camera: SpaceCamera) => void) => () => void;
   viewportVisible: boolean;
   selectedId: string | null;
   selectTerminal: (sessionId: string | null, focusTerminal?: boolean) => void;
   groupOf: Record<string, string>;
-  links: SpaceLink[];
   detailFor: (sessionId: string) => SpaceDetail;
   interactiveFor: (sessionId: string) => boolean;
   isFiltered: (sessionId: string) => boolean;
@@ -44,7 +41,6 @@ export type TerminalSpaceController = {
   nearCount: number;
   viewport: SpaceSize;
   viewportRef: React.RefObject<HTMLDivElement | null>;
-  panning: boolean;
   draggingSessionId: string | null;
   resizingSessionId: string | null;
   dockTarget: TerminalDockEdge | null;
@@ -68,7 +64,7 @@ export type TerminalSpaceController = {
   nextWaiting: () => void;
   zoomAtPointer: (clientX: number, clientY: number, deltaY: number, deltaMode: number) => void;
   centerOn: (worldPoint: SpacePoint, animate: boolean) => void;
-  subscribeFrame: (listener: (now: number, dt: number) => void) => () => void;
+  requestFrame: () => void;
 };
 
 export type UseTerminalSpaceArgs = {
