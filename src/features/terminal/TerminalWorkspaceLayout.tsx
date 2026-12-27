@@ -13,7 +13,9 @@ import { SpaceChrome } from "./space/SpaceChrome";
 import { useTerminalSpace } from "./space/useTerminalSpace";
 import { useSpaceViewportHandlers } from "./space/useSpaceViewportHandlers";
 import { RESIZE_DIRECTIONS, type SpaceResizeDirection } from "./space/spaceInteraction";
-import "./space/../terminal-space.css";
+import "./terminal-space-base.css";
+import "./terminal-space-card.css";
+import "./terminal-space-chrome.css";
 
 const TerminalPane = lazy(() => import("./TerminalPane"));
 
