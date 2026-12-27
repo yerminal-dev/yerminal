@@ -8,7 +8,6 @@ import { paintSpaceCard, type SpaceCardRefs } from "./spaceCardPainter";
 import { SpaceCardHeader } from "./SpaceCardHeader";
 import { useTerminalLines } from "./spacePreviewStore";
 import { RESIZE_DIRECTIONS, type SpaceResizeDirection } from "./spaceInteraction";
-import "./terminal-space-card.css";
 
 export type SpaceCardCallbacks = {
   onActivate?: (id: string) => void;

@@ -1,8 +1,7 @@
 import { boundsOfRects, fitRectInViewport } from "./spaceCamera";
 import { DEFAULT_WINDOW_SIZE, MORPH_SPREAD_X, MORPH_SPREAD_Y, easedProgress, fitSpaceCamera, morphProgress, spacePose } from "./spaceMorph";
 import type { SpacePose, SpaceQuat, SpaceTileInput, SpaceTileLayout } from "./spaceModel";
-import type { SpaceOrbitLabel, SpaceOrbitPhase, SpaceOrbitPlan, SpaceOrbitRing } from "./spaceOrbit";
-import { orbitFitCamera, orbitPoses } from "./spaceOrbitAdapter";
+import { orbitFitCamera, orbitPoses, type SpaceOrbitLabel, type SpaceOrbitPhase, type SpaceOrbitPlan, type SpaceOrbitRing } from "./spaceOrbit";
 import { computeSpaceTiles } from "./spaceTiles";
 import type { SpaceGroupInfo } from "./spaceLayouts";
 import type { SpaceCamera, SpaceLayoutKind, SpacePoint, SpaceRect, SpaceSize } from "./spaceTypes";
