@@ -5,6 +5,12 @@ export const MAX_ZOOM = 1.5;
 export const ZOOM_EPSILON = 1e-6;
 export const MIN_WINDOW_WIDTH = 240;
 export const MIN_WINDOW_HEIGHT = 160;
+export const SPACE_FLIGHT_MS = 480;
+export const SPACE_FLIGHT_SCALE = 1.75;
+export const SPACE_FLIGHT_DURATION_MS = SPACE_FLIGHT_MS * SPACE_FLIGHT_SCALE;
+export const ZOOM_SMOOTH_RATE = 14;
+export const ZOOM_LOG_STEP_PER_SECOND = 5;
+export const ZOOM_SETTLE_EPSILON = 0.0007;
 
 export function clampZoom(zoom: number): number {
   if (!Number.isFinite(zoom)) return 1;
@@ -85,18 +91,112 @@ export function fitRectInViewport(rect: SpaceRect, viewport: SpaceSize, padding:
   return centerOnPoint(center, viewport, zoom);
 }
 
+export function smoothstep(t: number): number {
+  const clamped = Math.min(1, Math.max(0, t));
+  return clamped * clamped * (3 - 2 * clamped);
+}
+
 export function easeInOutCubic(t: number): number {
   const clamped = Math.min(1, Math.max(0, t));
   return clamped < 0.5 ? 4 * clamped * clamped * clamped : 1 - Math.pow(-2 * clamped + 2, 3) / 2;
 }
 
+/** Flights ease with smoothstep; zoom interpolates in log space so equal steps feel equal. */
 export function interpolateCamera(from: SpaceCamera, to: SpaceCamera, progress: number): SpaceCamera {
-  const t = easeInOutCubic(progress);
+  const t = smoothstep(progress);
+  if (t <= 0) return { x: from.x, y: from.y, z: clampZoom(from.z) };
+  if (t >= 1) return { x: to.x, y: to.y, z: clampZoom(to.z) };
+  const fromZ = clampZoom(from.z);
+  const toZ = clampZoom(to.z);
+  const z = clampZoom(Math.exp(Math.log(fromZ) + (Math.log(toZ) - Math.log(fromZ)) * t));
   return {
     x: from.x + (to.x - from.x) * t,
     y: from.y + (to.y - from.y) * t,
-    z: clampZoom(from.z + (to.z - from.z) * t),
+    z,
   };
+}
+
+export function stepZoomToward(currentZoom: number, targetZoom: number, dtSeconds: number): number {
+  const from = clampZoom(currentZoom);
+  const to = clampZoom(targetZoom);
+  if (!(dtSeconds > 0)) return from;
+  const logStep = Math.log(to / from) * (1 - Math.exp(-ZOOM_SMOOTH_RATE * dtSeconds));
+  const cap = ZOOM_LOG_STEP_PER_SECOND * dtSeconds;
+  return clampZoom(from * Math.exp(Math.min(cap, Math.max(-cap, logStep))));
+}
+
+export function isZoomSettled(currentZoom: number, targetZoom: number): boolean {
+  return Math.abs(targetZoom - currentZoom) < ZOOM_SETTLE_EPSILON * Math.max(0.5, targetZoom);
+}
+
+export type SpaceZoomAnchor = {
+  /** Pointer position inside the anchored card rect, clamped to 0..1. */
+  fx: number;
+  fy: number;
+  /** World offset from the clamped card spot to the pointer world point. */
+  ox: number;
+  oy: number;
+  /** Resolves the anchored card's world rect at a zoom level. */
+  resolve: (zoom: number) => SpaceRect | null;
+};
+
+export type SpaceAnchorResolver = (screen: SpacePoint, camera: SpaceCamera) => SpaceZoomAnchor | null;
+
+export function makeSpaceZoomAnchor(
+  rectAtCurrentZoom: SpaceRect,
+  worldPoint: SpacePoint,
+  resolve: (zoom: number) => SpaceRect | null,
+): SpaceZoomAnchor {
+  const width = Math.max(1e-6, rectAtCurrentZoom.width);
+  const height = Math.max(1e-6, rectAtCurrentZoom.height);
+  const fx = Math.min(1, Math.max(0, (worldPoint.x - rectAtCurrentZoom.x) / width));
+  const fy = Math.min(1, Math.max(0, (worldPoint.y - rectAtCurrentZoom.y) / height));
+  return {
+    fx,
+    fy,
+    ox: worldPoint.x - (rectAtCurrentZoom.x + fx * width),
+    oy: worldPoint.y - (rectAtCurrentZoom.y + fy * height),
+    resolve,
+  };
+}
+
+export function anchoredCameraAt(
+  screen: SpacePoint,
+  world: SpacePoint,
+  anchor: SpaceZoomAnchor | null | undefined,
+  targetZoom: number,
+): SpaceCamera {
+  const z = clampZoom(targetZoom);
+  let wx = world.x;
+  let wy = world.y;
+  if (anchor) {
+    const rect = anchor.resolve(z);
+    if (rect && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) {
+      wx = rect.x + anchor.fx * rect.width + anchor.ox;
+      wy = rect.y + anchor.fy * rect.height + anchor.oy;
+    }
+  }
+  return { x: wx - screen.x / z, y: wy - screen.y / z, z };
+}
+
+export function cameraAtZoom(
+  camera: SpaceCamera,
+  screen: SpacePoint,
+  targetZoom: number,
+  anchor?: SpaceZoomAnchor | null,
+): SpaceCamera {
+  return anchoredCameraAt(screen, screenToWorld(camera, screen), anchor, targetZoom);
+}
+
+/** Snaps the camera translation so the world origin lands on the device pixel grid. */
+export function snapCameraTranslation(camera: SpaceCamera, dpr = 1): SpaceCamera {
+  const ratio = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const scale = camera.z * ratio;
+  if (!Number.isFinite(scale) || scale <= 0) return camera;
+  const x = Math.round(camera.x * scale) / scale;
+  const y = Math.round(camera.y * scale) / scale;
+  if (x === camera.x && y === camera.y) return camera;
+  return { ...camera, x: x === 0 ? 0 : x, y: y === 0 ? 0 : y };
 }
 
 export function viewportWorldRect(camera: SpaceCamera, viewport: SpaceSize, margin = 0): SpaceRect {
