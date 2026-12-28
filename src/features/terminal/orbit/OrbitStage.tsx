@@ -4,6 +4,8 @@ import { OrbitCard } from "./OrbitCard";
 import { linkPath } from "./orbitLinks";
 const MAIN_SIZE: OrbitSize = { width: 224, height: 140 };
 const SAT_SIZE: OrbitSize = { width: 164, height: 70 };
+/** Vertical offset from hub box centre (84px tall) to the 46px orb centre at scale 1. */
+const HUB_ORB_OFFSET_Y = 13;
 type Props = {
   cards: readonly OrbitCardData[];
   groupNames?: Readonly<Record<string, string>>;
@@ -99,7 +101,7 @@ export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, o
         line.setAttribute("x1", frame.core.x.toFixed(2));
         line.setAttribute("y1", frame.core.y.toFixed(2));
         line.setAttribute("x2", point.x.toFixed(2));
-        line.setAttribute("y2", point.y.toFixed(2));
+        line.setAttribute("y2", (point.y - HUB_ORB_OFFSET_Y * frame.scale).toFixed(2));
       } else {
         line.style.visibility = "hidden";
       }
@@ -108,7 +110,8 @@ export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, o
       const point = frame.points[id];
       if (!point) continue;
       const groupId = tetherGroupRef.current.get(id);
-      const anchor = (groupId ? hubs?.[groupId] : undefined) ?? frame.core;
+      const hub = groupId ? hubs?.[groupId] : undefined;
+      const anchor = hub ? { x: hub.x, y: hub.y - HUB_ORB_OFFSET_Y * frame.scale } : frame.core;
       line.setAttribute("x1", anchor.x.toFixed(2));
       line.setAttribute("y1", anchor.y.toFixed(2));
       line.setAttribute("x2", point.x.toFixed(2));
