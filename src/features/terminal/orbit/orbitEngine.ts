@@ -1,10 +1,8 @@
 import type { OrbitDrag, OrbitEngine, OrbitFrame, OrbitNode, OrbitPoint, OrbitSize, OrbitSpeed } from "./orbitTypes";
 const SPEED = 0.055, CORE = 66, MARGIN = 4, GAP = 4, MIN_SCALE = 0.6, MAX_STEP = 3, CTRL_W = 336, CTRL_H = 60;
 const RING_CAP = [8, 12, 16, 20, 24], RING_FACTOR = [1, 1.32, 0.58, 1.64, 0.36];
-type NodeState = {
-  node: OrbitNode; size: OrbitSize; ring?: number; slot?: number; angle: number; hasAngle: boolean; satParentId?: string; satAngle: number; returning: boolean; x?: number; y?: number; prevTx?: number; prevTy?: number;
-};
-type Entry = { id: string; x: number; y: number; hw: number; hh: number; fixed: boolean };
+type NodeState = { node: OrbitNode; size: OrbitSize; ring?: number; slot?: number; angle: number; hasAngle: boolean; satParentId?: string; satAngle: number; returning: boolean; x?: number; y?: number; prevTx?: number; prevTy?: number; restTarget?: OrbitPoint };
+type Entry = { id: string; x: number; y: number; hw: number; hh: number; fixed: boolean; anchor?: boolean };
 type LayoutInfo = { satellite: Map<string, boolean>; parent: Map<string, string>; ordered: string[]; rings: number[] };
 type Fit = { compact: boolean; scale: number; content: OrbitSize };
 export function createOrbitEngine(): OrbitEngine {
@@ -12,8 +10,7 @@ export function createOrbitEngine(): OrbitEngine {
   let states = new Map<string, NodeState>();
   let scale = 1, drag: OrbitDrag = null, orbitPhase = 0, fit: Fit | null = null;
   let content: OrbitSize = { ...stage };
-  const clamp = (v: number, min: number, max: number) => (min > max ? (min + max) / 2 : Math.max(min, Math.min(max, v)));
-  const alphaFor = (base: number, dt: number) => 1 - Math.pow(1 - base, dt * 60);
+  const clamp = (v: number, min: number, max: number) => (min > max ? (min + max) / 2 : Math.max(min, Math.min(max, v))); const alphaFor = (base: number, dt: number) => 1 - Math.pow(1 - base, dt * 60);
   function satRef(): OrbitSize | null { for (const st of states.values()) if (st.node.satellite) return st.size; return null; }
   function effSize(st: NodeState, compact: boolean, ref: OrbitSize | null): OrbitSize { return !compact || st.node.satellite ? st.size : (ref ?? { width: 164, height: 103 }); }
   function ringRadii(ring: number, area: OrbitSize, scaleValue: number): { rx: number; ry: number } {
@@ -121,7 +118,9 @@ export function createOrbitEngine(): OrbitEngine {
       const st = states.get(id);
       if (!st) continue;
       let tx: number, ty: number;
-      if (info.satellite.get(id)) {
+      if (st.restTarget) {
+        tx = st.restTarget.x; ty = st.restTarget.y;
+      } else if (info.satellite.get(id)) {
         const pId = info.parent.get(id), parent = pId ? states.get(pId) : undefined, pos = pId ? targets.get(pId) : undefined;
         if (!parent || !pos) continue;
         const offset = offsetFor(parent, st, compact, scaleValue, ref);
@@ -167,7 +166,7 @@ export function createOrbitEngine(): OrbitEngine {
     const entries: Entry[] = [], gap = GAP * scaleValue;
     for (const [id, st] of states) {
       const p = base.get(id) ?? { x: area.width / 2, y: area.height / 2 }, size = effSize(st, compact, ref);
-      entries.push({ id, x: p.x, y: p.y, hw: Math.max(0, (size.width * scaleValue) / 2), hh: Math.max(0, (size.height * scaleValue) / 2), fixed: Boolean(allowDrag && drag?.id === id) });
+      entries.push({ id, x: p.x, y: p.y, hw: Math.max(0, (size.width * scaleValue) / 2), hh: Math.max(0, (size.height * scaleValue) / 2), fixed: Boolean(allowDrag && drag?.id === id), anchor: Boolean(allowDrag && states.get(id)?.returning) });
     }
     if (allowDrag && drag) {
       const dragged = entries.find((e) => e.id === drag?.id);
@@ -187,12 +186,14 @@ export function createOrbitEngine(): OrbitEngine {
           const oy = a.hh + b.hh + gap - Math.abs(dy);
           if (oy <= 0) continue;
           changed = true;
+          const aFixed = a.fixed || Boolean(a.anchor && !b.anchor), bFixed = b.fixed || Boolean(b.anchor && !a.anchor);
+          if (aFixed && bFixed) continue;
           if (ox < oy) {
             const push = (dx >= 0 ? 1 : -1) * ox;
-            if (a.fixed) b.x += push; else if (b.fixed) a.x -= push; else { a.x -= push / 2; b.x += push / 2; }
+            if (aFixed) b.x += push; else if (bFixed) a.x -= push; else { a.x -= push / 2; b.x += push / 2; }
           } else {
             const push = (dy >= 0 ? 1 : -1) * oy;
-            if (a.fixed) b.y += push; else if (b.fixed) a.y -= push; else { a.y -= push / 2; b.y += push / 2; }
+            if (aFixed) b.y += push; else if (bFixed) a.y -= push; else { a.y -= push / 2; b.y += push / 2; }
           }
         }
       }
@@ -269,51 +270,50 @@ export function createOrbitEngine(): OrbitEngine {
     if (!released) return;
     const st = states.get(released.id);
     if (!st) return;
-    const info = assignLayout(), size = effSize(st, fit?.compact ?? false, satRef());
-    const hw = (size.width * scale) / 2, hh = (size.height * scale) / 2, point = clampToBounds(released.point.x, released.point.y, hw, hh, content);
+    const info = assignLayout(), ref = satRef(), compact = fit?.compact ?? false, size = effSize(st, compact, ref);
+    const hw = (size.width * scale) / 2, hh = (size.height * scale) / 2, point = clampToBounds(released.point.x, released.point.y, hw, hh, content), gap = GAP * scale;
     st.x = point.x; st.y = point.y;
-    if (info.satellite.get(released.id)) {
-      const parent = states.get(info.parent.get(released.id) ?? "");
-      if (parent?.x !== undefined && parent.y !== undefined) st.satAngle = Math.atan2(point.y - parent.y, point.x - parent.x);
-    } else {
-      const radii = ringRadii(st.ring ?? 0, content, scale);
-      st.angle = Math.atan2((point.y - content.height / 2) / (radii.ry || 1), (point.x - content.width / 2) / (radii.rx || 1));
-      st.hasAngle = true;
-    }
+    const satellite = info.satellite.get(released.id), parent = satellite ? states.get(info.parent.get(released.id) ?? "") : undefined;
+    const radii = ringRadii(st.ring ?? 0, content, scale);
+    const baseAngle = satellite ? (parent?.x !== undefined && parent.y !== undefined ? Math.atan2(point.y - parent.y, point.x - parent.x) : st.satAngle) : Math.atan2((point.y - content.height / 2) / (radii.ry || 1), (point.x - content.width / 2) / (radii.rx || 1));
+    const freeTargetAt = (angle: number): OrbitPoint | null => {
+      if (satellite) st.satAngle = angle; else st.angle = angle;
+      const targets = targetsFor(info, compact, scale, content, ref), target = targets.get(released.id);
+      if (!target) return null;
+      const placed: Entry[] = [];
+      for (const [id, other] of states) {
+        if (id === released.id) continue;
+        const otherSize = effSize(other, compact, ref), hwOther = (otherSize.width * scale) / 2, hhOther = (otherSize.height * scale) / 2, otherTarget = targets.get(id);
+        if (otherTarget) placed.push({ id, x: otherTarget.x, y: otherTarget.y, hw: hwOther, hh: hhOther, fixed: false });
+        if (other.x !== undefined && other.y !== undefined) placed.push({ id, x: other.x, y: other.y, hw: hwOther, hh: hhOther, fixed: false });
+      }
+      return freeAt(target.x, target.y, hw, hh, placed, gap, content, content) ? target : null;
+    };
+    st.restTarget = undefined;
+    if (freeTargetAt(baseAngle)) { if (satellite) st.satAngle = baseAngle; else { st.angle = baseAngle; st.hasAngle = true; } }
+    else st.restTarget = freeSpot(point.x, point.y, hw, hh, [], gap, content, content);
     st.returning = true;
   }
   function setNodes(nodes: readonly OrbitNode[]): void {
     const incoming = new Map<string, OrbitNode>(), order: string[] = [];
-    for (const node of nodes) {
-      if (incoming.has(node.id)) continue;
-      incoming.set(node.id, { id: node.id, parentId: node.parentId, satellite: node.satellite, size: { width: node.size.width, height: node.size.height } });
-      order.push(node.id);
-    }
+    for (const node of nodes) { if (incoming.has(node.id)) continue; incoming.set(node.id, { id: node.id, parentId: node.parentId, satellite: node.satellite, size: { width: node.size.width, height: node.size.height } }); order.push(node.id); }
     let changed = states.size !== incoming.size;
     for (const id of incoming.keys()) if (!states.has(id)) changed = true;
-    for (const [id, st] of states) {
-      const next = incoming.get(id);
-      if (!next) { changed = true; continue; }
-      if (st.node.parentId !== next.parentId || st.node.satellite !== next.satellite || st.size.width !== next.size.width || st.size.height !== next.size.height) changed = true;
-    }
+    for (const [id, st] of states) { const next = incoming.get(id); if (!next) { changed = true; continue; } if (st.node.parentId !== next.parentId || st.node.satellite !== next.satellite || st.size.width !== next.size.width || st.size.height !== next.size.height) changed = true; }
     const nextStates = new Map<string, NodeState>();
     for (const [id, st] of states) { const next = incoming.get(id); if (!next) continue; st.node = next; st.size = next.size; nextStates.set(id, st); }
     for (const id of order) { const node = incoming.get(id); if (!nextStates.has(id) && node) nextStates.set(id, { node, size: node.size, angle: 0, hasAngle: false, satAngle: 0, returning: false }); }
     states = nextStates;
     if (drag && !states.has(drag.id)) drag = null;
     if (states.size === 0) scale = 1;
-    if (changed) fit = null;
+    if (changed) { fit = null; for (const st of states.values()) st.restTarget = undefined; }
   }
-  function setStage(size: OrbitSize): void {
-    const width = Number.isFinite(size.width) ? Math.max(0, size.width) : 1200, height = Number.isFinite(size.height) ? Math.max(0, size.height) : 760;
-    if (width !== stage.width || height !== stage.height) { stage = { width, height }; content = { width, height }; fit = null; }
-  }
+  function setStage(size: OrbitSize): void { const width = Number.isFinite(size.width) ? Math.max(0, size.width) : 1200, height = Number.isFinite(size.height) ? Math.max(0, size.height) : 760; if (width !== stage.width || height !== stage.height) { stage = { width, height }; content = { width, height }; fit = null; } }
   function setDrag(next: OrbitDrag): void {
     if (drag && (!next || next.id !== drag.id)) { const released = drag; drag = null; releaseDrag(released); }
     if (!next) { drag = null; return; }
     if (!states.has(next.id)) { drag = null; return; }
-    const st = states.get(next.id);
-    if (st) st.returning = false;
+    const st = states.get(next.id); if (st) { st.returning = false; st.restTarget = undefined; }
     drag = { id: next.id, point: { x: next.point.x, y: next.point.y } };
   }
   function limitMove(oldX: number, oldY: number, x: number, y: number, maxMove: number): OrbitPoint {
@@ -337,7 +337,7 @@ export function createOrbitEngine(): OrbitEngine {
       for (const [id, sat] of info.satellite) { const st = states.get(id); if (!sat && st && !st.returning) st.angle += SPEED * options.speed * safeDt; }
     }
     const targets = targetsFor(info, active.compact, scale, layoutArea, ref);
-    const proposed = new Map<string, OrbitPoint>(), placed: Entry[] = [], snapIds = new Set<string>();
+    const proposed = new Map<string, OrbitPoint>(), placed: Entry[] = [];
     const maxMove = MAX_STEP * Math.max(1, safeDt * 60);
     for (const id of info.ordered) {
       const st = states.get(id);
@@ -351,7 +351,7 @@ export function createOrbitEngine(): OrbitEngine {
         if (safeDt > 0) {
           const alpha = alphaFor(info.satellite.get(id) ? 0.16 : 0.14, safeDt);
           let x = st.x + (target.x - st.x) * alpha, y = st.y + (target.y - st.y) * alpha;
-          if (Math.hypot(target.x - x, target.y - y) < 1.5) { x = target.x; y = target.y; snapIds.add(id); }
+          if (Math.hypot(target.x - x, target.y - y) < 1.5) { x = target.x; y = target.y; }
           point = limitMove(st.x, st.y, x, y, maxMove);
         } else point = { x: st.x, y: st.y };
       } else {
@@ -368,16 +368,19 @@ export function createOrbitEngine(): OrbitEngine {
     if (hasConflict(entries, layoutArea, bounds)) entries = solveAtScale(new Map(entries.map((e) => [e.id, { x: e.x, y: e.y }])), scale, layoutArea, bounds, active.compact, ref, true, 400);
     if (hasConflict(entries, layoutArea, bounds)) entries = solveAtScale(targets, scale, layoutArea, bounds, active.compact, ref, true, 500);
     if (hasConflict(entries, layoutArea, bounds)) entries = solveAtScale(new Map(entries.map((e) => [e.id, { x: e.x, y: e.y }])), scale, layoutArea, bounds, active.compact, ref, true, 1500);
-    const points: Record<string, OrbitPoint> = {};
+    const points: Record<string, OrbitPoint> = {}, hasReturning = [...states.values()].some((st) => st.returning);
     for (const e of entries) {
-      const st = states.get(e.id);
-      if (!st) continue;
-      const target = targets.get(e.id), snap = snapIds.has(e.id), x = snap && target ? target.x : e.x, y = snap && target ? target.y : e.y;
-      st.x = x; st.y = y;
-      if (target) { st.prevTx = target.x; st.prevTy = target.y; }
-      if (st.returning && (snap || (target && Math.hypot(target.x - x, target.y - y) < 1.5))) st.returning = false;
-      points[e.id] = { x, y };
+      const st = states.get(e.id); if (!st) continue;
+      const target = targets.get(e.id); let x = e.x, y = e.y;
+      if (hasReturning && drag?.id !== e.id && !st.returning && st.x !== undefined && st.y !== undefined && safeDt > 0) { const limited = limitMove(st.x, st.y, x, y, maxMove); x = limited.x; y = limited.y; }
+      st.x = x; st.y = y; if (target) { st.prevTx = target.x; st.prevTy = target.y; } points[e.id] = { x, y };
     }
+    let anyConflict = false;
+    for (let i = 0; i < entries.length && !anyConflict; i += 1) for (let j = i + 1; j < entries.length; j += 1) {
+      const a = entries[i]!, b = entries[j]!, pa = points[a.id], pb = points[b.id];
+      if (pa && pb && Math.abs(pa.x - pb.x) < a.hw + b.hw - 0.01 && Math.abs(pa.y - pb.y) < a.hh + b.hh - 0.01) { anyConflict = true; break; }
+    }
+    for (const e of entries) { const st = states.get(e.id); if (!st || !st.returning) continue; const target = targets.get(e.id), p = points[e.id]; if (!anyConflict && (!target || (p && Math.hypot(target.x - p.x, target.y - p.y) < 1.5))) st.returning = false; }
     if (layoutArea.width < content.width || layoutArea.height < content.height) {
       let inside = true;
       for (const e of entries) {
@@ -391,9 +394,7 @@ export function createOrbitEngine(): OrbitEngine {
     return { points, scale, core: { x: layoutArea.width / 2, y: layoutArea.height / 2 }, rings: info.rings.map((ring) => ringRadii(ring, layoutArea, scale)), compact: active.compact, content: { ...content } };
   }
   function settling(): boolean {
-    if ([...states.values()].some((st) => st.returning)) return true;
-    const active = fit ?? (fit = computeFit(assignLayout()));
-    return Math.abs(scale - active.scale) > 0.002 || content.width > active.content.width + 0.5 || content.height > active.content.height + 0.5;
+    if ([...states.values()].some((st) => st.returning)) return true; const active = fit ?? (fit = computeFit(assignLayout())); return Math.abs(scale - active.scale) > 0.002 || content.width > active.content.width + 0.5 || content.height > active.content.height + 0.5;
   }
   return { setNodes, setStage, setDrag, step, settling };
 }

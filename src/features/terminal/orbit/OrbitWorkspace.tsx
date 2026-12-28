@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { TerminalSession } from "../terminalTypes";
 import type { TerminalLayoutMode } from "../space/spaceTypes";
 import { readSpaceDoc, writeSpaceDoc } from "../space/spaceStorage";
-import { getTerminalPreviewLines, publishTerminalLines, subscribeTerminalPreview } from "../space/spacePreviewStore";
+import { getTerminalPreviewLines, isTerminalActive, publishTerminalLines, subscribeTerminalPreview, terminalActivityExpiresAt } from "../space/spacePreviewStore";
 import { readTerminalBuffer, terminalBufferLineCount } from "../space/terminalScreens";
 import { setSpaceNavigation } from "../space/spaceNavigation";
 import { setSpaceLook } from "../space/spaceViewStore";
@@ -124,20 +124,52 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
   prefsRef.current = prefs;
   onLinkHintRef.current = onLinkHint;
 
-  const [cards, setCards] = useState<readonly OrbitCardData[]>(() => buildOrbitCards({
-    terminals, attentionIds, minimizedIds: prefs.minimizedIds, linesOf: getTerminalPreviewLines, lineCountOf: terminalBufferLineCount, now: Date.now(),
-  }));
+  const [cards, setCards] = useState<readonly OrbitCardData[]>(() => {
+    const now = Date.now();
+    return buildOrbitCards({ terminals, attentionIds, minimizedIds: prefs.minimizedIds, linesOf: getTerminalPreviewLines, lineCountOf: terminalBufferLineCount, now, isActive: (id) => id !== openId && isTerminalActive(id, now) });
+  });
+  const openIdRef = useRef(openId);
+  openIdRef.current = openId;
   const answeredRef = useRef(new Map<string, OrbitPrompt>());
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
   const previewTimerRef = useRef<number | null>(null);
   const lastLiveBuildRef = useRef(0);
   const liveDirtyRef = useRef(false);
+  const activityTimerRef = useRef<number | null>(null);
+  const activityExpiryRef = useRef<number | null>(null);
+  const rebuildRef = useRef<() => void>(() => {});
+  const clearActivityTimer = useCallback(() => {
+    if (activityTimerRef.current !== null) {
+      window.clearTimeout(activityTimerRef.current);
+      activityTimerRef.current = null;
+    }
+    activityExpiryRef.current = null;
+  }, []);
+  const syncActivityTimer = useCallback(() => {
+    if (pageHidden()) { clearActivityTimer(); return; }
+    const now = Date.now();
+    let earliest: number | null = null;
+    for (const terminal of terminalsRef.current) {
+      if (terminal.id === openIdRef.current || !isTerminalActive(terminal.id, now)) continue;
+      const expires = terminalActivityExpiresAt(terminal.id);
+      if (expires !== null && (earliest === null || expires < earliest)) earliest = expires;
+    }
+    if (earliest === null) { clearActivityTimer(); return; }
+    if (activityTimerRef.current !== null && activityExpiryRef.current === earliest) return;
+    if (activityTimerRef.current !== null) window.clearTimeout(activityTimerRef.current);
+    activityExpiryRef.current = earliest;
+    activityTimerRef.current = window.setTimeout(() => {
+      activityTimerRef.current = null; activityExpiryRef.current = null; rebuildRef.current();
+    }, Math.max(0, earliest - now));
+  }, [clearActivityTimer]);
   const rebuildCards = useCallback(() => {
     if (pageHidden()) { liveDirtyRef.current = true; return; }
+    const now = Date.now();
     let next = buildOrbitCards({
       terminals: terminalsRef.current, attentionIds: attentionRef.current, minimizedIds: prefsRef.current.minimizedIds,
-      linesOf: getTerminalPreviewLines, lineCountOf: terminalBufferLineCount, now: Date.now(),
+      linesOf: getTerminalPreviewLines, lineCountOf: terminalBufferLineCount, now,
+      isActive: (id) => id !== openIdRef.current && isTerminalActive(id, now),
     });
     for (const [id, lock] of [...answeredRef.current]) {
       const snapshot = readTerminalBuffer(id);
@@ -146,10 +178,10 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
       next = next.map((card) => card.id === id && card.choices.length > 0 ? { ...card, choices: [] } : card);
     }
     const merged = mergeCards(cardsRef.current, next);
-    if (!merged.changed) return;
-    cardsRef.current = merged.cards;
-    setCards(merged.cards);
-  }, []);
+    if (merged.changed) { cardsRef.current = merged.cards; setCards(merged.cards); }
+    syncActivityTimer();
+  }, [syncActivityTimer]);
+  rebuildRef.current = rebuildCards;
   const flushLive = useCallback(() => {
     previewTimerRef.current = null;
     if (pageHidden()) { liveDirtyRef.current = true; return; }
@@ -186,8 +218,9 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
   }, [setPrefs, setOpenId]);
   const closeDialog = useCallback(() => {
     if (openId) {
-      const snapshot = readTerminalBuffer(openId);
-      if (snapshot && parseOrbitPrompt(snapshot.lines)) markTerminalAttention(openId);
+      const snapshot = readTerminalBuffer(openId), live = snapshot ? parseOrbitPrompt(snapshot.lines) : null, answered = answeredRef.current.get(openId);
+      if (live && (!answered || !sameOrbitPrompt(live, answered))) markTerminalAttention(openId);
+      else if (live && answered) clearTerminalAttention(openId);
     }
     setOpenId(null);
   }, [openId, setOpenId]);
@@ -299,7 +332,15 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
   ].join("\u0001")).join("\u0002");
   useEffect(() => {
     if (active) rebuildNow();
-  }, [active, workspaceId, terminalKey, prefs.minimizedIds, rebuildNow]);
+  }, [active, workspaceId, terminalKey, prefs.minimizedIds, openId, rebuildNow]);
+  useEffect(() => {
+    if (!active) { clearActivityTimer(); return; }
+    syncActivityTimer();
+    return () => clearActivityTimer();
+  }, [active, clearActivityTimer, syncActivityTimer]);
+  useEffect(() => {
+    if (active) syncActivityTimer();
+  }, [active, openId, syncActivityTimer]);
   useEffect(() => {
     if (active) scheduleLive();
   }, [active, attentionIds, scheduleLive]);
@@ -320,10 +361,12 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
           window.clearTimeout(previewTimerRef.current);
           previewTimerRef.current = null;
         }
+        clearActivityTimer();
         liveDirtyRef.current = true;
         return;
       }
       if (liveDirtyRef.current) scheduleLive();
+      syncActivityTimer();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
@@ -332,8 +375,9 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
         window.clearTimeout(previewTimerRef.current);
         previewTimerRef.current = null;
       }
+      clearActivityTimer();
     };
-  }, [active, scheduleLive]);
+  }, [active, scheduleLive, clearActivityTimer, syncActivityTimer]);
 
   const rename = editingTerminalId && openId === editingTerminalId
     ? { id: editingTerminalId, draft: terminalNameDraft, inputRef: nameInputRef, onChange: onChangeRenameDraft, onSave: onSaveRename, onCancel: onCancelRename }
