@@ -1,31 +1,59 @@
-/* Orbit view: port of the reference terminal orbit screen, scoped to .orbit-view. */
+/* Orbit view: follows the active app theme through --orbit-* token mappings, scoped to .orbit-view and its dialog. */
 
 .orbit-view,
 .orbit-dialog-backdrop {
-  --orbit-surface: #070a14;
-  --orbit-surface-container-lowest: #0b1020;
-  --orbit-surface-container-low: #11182e;
-  --orbit-surface-container: #17203b;
-  --orbit-surface-container-high: #202b4d;
-  --orbit-surface-container-highest: #2b3861;
-  --orbit-on-surface: #eaefff;
-  --orbit-on-surface-variant: #b3c0e0;
-  --orbit-outline: #8a96b8;
-  --orbit-outline-variant: #253154;
-  --orbit-primary: #7dd3fc;
-  --orbit-on-primary: #082f49;
-  --orbit-primary-container: #38bdf8;
-  --orbit-success: #34d399;
-  --orbit-warning: #fbbf24;
-  --orbit-on-warning: #451a03;
-  --orbit-warning-container: #451a03;
-  --orbit-on-warning-container: #fde68a;
-  --orbit-venus: #fdba74;
-  --orbit-mercury: #cbd5e1;
-  --orbit-earth: #38bdf8;
-  --orbit-mars: #fb7185;
-  --orbit-font-body: "Instrument Sans", "Segoe UI", sans-serif;
-  --orbit-font-mono: "Red Hat Mono", "Consolas", monospace;
+  --orbit-surface: var(--theme-background);
+  --orbit-surface-container-lowest: var(--theme-terminal);
+  --orbit-surface-container-low: var(--theme-surface);
+  --orbit-surface-container: var(--theme-raised);
+  --orbit-surface-container-high: color-mix(in srgb, var(--theme-text) 9%, var(--theme-raised));
+  --orbit-surface-container-highest: color-mix(in srgb, var(--theme-text) 14%, var(--theme-raised));
+  --orbit-on-surface: var(--theme-text);
+  --orbit-on-surface-variant: var(--row-text);
+  --orbit-outline: var(--text-muted);
+  --orbit-outline-variant: color-mix(in srgb, var(--theme-text) 36%, var(--theme-border));
+  --orbit-divider: var(--theme-border);
+  --orbit-primary: var(--theme-accent);
+  --orbit-on-primary: var(--theme-on-accent);
+  --orbit-primary-container: color-mix(in srgb, var(--theme-accent) 72%, var(--theme-text));
+  --orbit-running: var(--text-violet);
+  --orbit-success: var(--text-green);
+  --orbit-warning: var(--text-amber);
+  --orbit-on-warning: var(--theme-background);
+  --orbit-warning-container: color-mix(in srgb, var(--fill-amber) 30%, var(--theme-surface));
+  --orbit-on-warning-container: color-mix(in srgb, var(--text-amber) 40%, var(--theme-text));
+  --orbit-venus: var(--theme-accent);
+  --orbit-mercury: var(--row-text);
+  --orbit-earth: color-mix(in srgb, var(--theme-accent) 72%, var(--theme-text));
+  --orbit-mars: var(--theme-error);
+  --orbit-dock-bg: var(--theme-raised);
+  --orbit-pill-bg: color-mix(in srgb, var(--theme-surface) 92%, transparent);
+  --orbit-backdrop: color-mix(in srgb, var(--theme-background) 82%, transparent);
+  --orbit-hover: var(--hover);
+  --orbit-ring: color-mix(in srgb, var(--theme-text) 20%, transparent);
+  --orbit-tether: color-mix(in srgb, var(--theme-accent) 62%, var(--text-muted));
+  --orbit-link: color-mix(in srgb, var(--theme-accent) 70%, var(--text-muted));
+  --orbit-link-active: var(--theme-accent);
+  --orbit-core-highlight: color-mix(in srgb, var(--orbit-primary) 78%, var(--theme-text));
+  --orbit-core-mid: color-mix(in srgb, var(--orbit-primary) 54%, var(--theme-background));
+  --orbit-core-edge: color-mix(in srgb, var(--orbit-primary) 26%, var(--theme-background));
+  --orbit-core-halo: color-mix(in srgb, var(--orbit-primary) 14%, transparent);
+  --orbit-core-halo-mid: color-mix(in srgb, var(--orbit-primary) 4%, transparent);
+  --orbit-core-ring: color-mix(in srgb, var(--orbit-primary) 30%, transparent);
+  --orbit-core-shadow: color-mix(in srgb, var(--orbit-primary) 16%, transparent);
+  --orbit-core-inset: color-mix(in srgb, var(--theme-background) 60%, transparent);
+  --orbit-core-pupil: color-mix(in srgb, var(--theme-text) 62%, var(--orbit-primary));
+  --orbit-star-1: color-mix(in srgb, var(--theme-text) 22%, transparent);
+  --orbit-star-2: color-mix(in srgb, var(--theme-accent) 20%, transparent);
+  --orbit-star-3: color-mix(in srgb, var(--text-muted) 20%, transparent);
+  --orbit-star-4: color-mix(in srgb, var(--theme-text) 14%, transparent);
+  --orbit-font-body: var(--font-ui);
+  --orbit-font-mono: var(--font-mono-ui);
+}
+.app-shell[data-theme="ember"] .orbit-view,
+.app-shell[data-theme="ember"] .orbit-dialog-backdrop {
+  --orbit-font-body: var(--font-text);
+  --orbit-font-mono: var(--font-code);
 }
 .orbit-view {
   position: relative;
@@ -38,12 +66,14 @@
   isolation: isolate;
   color: var(--orbit-on-surface);
   font-family: var(--orbit-font-body);
-  background-color: #070a14;
+  border: 1px solid var(--orbit-divider);
+  border-radius: var(--card-inner-radius, 11px);
+  background-color: var(--orbit-surface);
   background-image:
-    radial-gradient(1.5px 1.5px at 40px 60px, rgba(234, 239, 255, 0.35), transparent),
-    radial-gradient(1px 1px at 140px 110px, rgba(125, 211, 252, 0.28), transparent),
-    radial-gradient(1px 1px at 240px 45px, rgba(179, 192, 224, 0.24), transparent),
-    radial-gradient(1.5px 1.5px at 320px 160px, rgba(253, 186, 116, 0.22), transparent);
+    radial-gradient(1.5px 1.5px at 40px 60px, var(--orbit-star-1), transparent),
+    radial-gradient(1px 1px at 140px 110px, var(--orbit-star-2), transparent),
+    radial-gradient(1px 1px at 240px 45px, var(--orbit-star-3), transparent),
+    radial-gradient(1.5px 1.5px at 320px 160px, var(--orbit-star-4), transparent);
   background-size: 380px 240px;
   -webkit-font-smoothing: antialiased;
 }
@@ -61,26 +91,26 @@
 .orbit-dot { display: inline-block; width: 10px; height: 10px; border-radius: 9999px; flex: none; }
 .orbit-dot-lg { width: 12px; height: 12px; }
 .orbit-dot[data-status="waiting"] { background: var(--orbit-warning); }
-.orbit-dot[data-status="running"] { background: var(--orbit-primary); }
+.orbit-dot[data-status="running"] { background: var(--orbit-running); }
 .orbit-dot[data-status="done"] { background: var(--orbit-success); }
 .orbit-dot[data-status="idle"] { background: var(--orbit-outline); }
 
 /* Top dock (reference placed this bar at the bottom). */
-.orbit-dock { flex: none; padding: 8px 16px; background: rgba(11, 16, 32, 0.95); border-bottom: 1px solid var(--orbit-outline-variant); z-index: 40; }
+.orbit-dock { flex: none; padding: 8px 16px; background: var(--orbit-dock-bg); border-bottom: 1px solid var(--orbit-divider); z-index: 40; }
 .orbit-dock-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .orbit-dock-left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.orbit-dock-title { display: inline-flex; align-items: center; gap: 4px; padding-right: 8px; border-right: 1px solid var(--orbit-outline-variant); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); white-space: nowrap; }
+.orbit-dock-title { display: inline-flex; align-items: center; gap: 4px; padding-right: 8px; border-right: 1px solid var(--orbit-divider); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); white-space: nowrap; }
 .orbit-dock-items { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .orbit-dock-empty { font-size: 12px; line-height: 16px; color: var(--orbit-outline); }
-.orbit-dock-chip { min-height: 24px; display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 9999px; background: var(--orbit-surface-container); border: 1px solid var(--orbit-outline-variant); text-align: left; }
-.orbit-dock-chip:hover { border-color: var(--orbit-primary); }
+.orbit-dock-chip { min-height: 24px; display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 9999px; background: var(--orbit-surface-container-low); border: 1px solid var(--orbit-outline-variant); text-align: left; }
+.orbit-dock-chip:hover { border-color: var(--orbit-primary); background: var(--orbit-hover); }
 .orbit-dock-chip .orbit-dot { width: 8px; height: 8px; }
 .orbit-dock-chip-name { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.1px; font-weight: 500; color: var(--orbit-on-surface); white-space: nowrap; }
 .orbit-dock-time { font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); white-space: nowrap; }
 .orbit-dock-chip .orbit-icon { color: var(--orbit-primary); }
 .orbit-dock-right { display: flex; align-items: center; gap: 8px; }
-.orbit-dock-toggle { min-height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 9999px; border: 1px solid var(--orbit-outline-variant); background: var(--orbit-surface-container); color: var(--orbit-on-surface); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; white-space: nowrap; }
-.orbit-dock-toggle:hover { border-color: var(--orbit-primary); }
+.orbit-dock-toggle { min-height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 9999px; border: 1px solid var(--orbit-outline-variant); background: var(--orbit-surface-container-low); color: var(--orbit-on-surface); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; white-space: nowrap; }
+.orbit-dock-toggle:hover { border-color: var(--orbit-primary); background: var(--orbit-hover); }
 .orbit-dock-toggle .orbit-icon { color: var(--orbit-on-surface-variant); }
 .orbit-dock-hint { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-outline); white-space: nowrap; }
 
@@ -90,7 +120,18 @@
 .orbit-stage-scroll { position: absolute; inset: 0; overflow: auto; scrollbar-color: var(--orbit-outline-variant) var(--orbit-surface); scrollbar-width: thin; }
 .orbit-stage-content { position: relative; width: 100%; height: 100%; min-width: 100%; min-height: 100%; }
 .orbit-stage-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.orbit-tether { stroke-dasharray: 5 5; animation: orbitTetherFlow 2.4s linear infinite; }
+.orbit-ring { fill: none; stroke: var(--orbit-ring); stroke-width: 1.2; stroke-dasharray: 6 8; }
+.orbit-arrow { fill: var(--orbit-link); fill-opacity: 0.78; }
+.orbit-arrow.is-active { fill: var(--orbit-link-active); fill-opacity: 0.96; }
+.orbit-tether { stroke: var(--orbit-tether); stroke-opacity: 0.3; stroke-width: 1.2; stroke-dasharray: 5 5; animation: orbitTetherFlow 2.4s linear infinite; }
+.orbit-tether.is-waiting { stroke: var(--orbit-warning); stroke-opacity: 0.62; }
+.orbit-tether.is-active { stroke: var(--orbit-link-active); stroke-opacity: 0.8; stroke-width: 1.6; }
+.orbit-tether.is-waiting.is-active { stroke: var(--orbit-warning); stroke-opacity: 0.95; }
+.orbit-tether.is-dimmed { stroke-opacity: 0.12; }
+.orbit-link { fill: none; stroke: var(--orbit-link); stroke-opacity: 0.5; stroke-width: 1.5; stroke-dasharray: 5 5; }
+.orbit-link.is-satellite { stroke-dasharray: 4 3; }
+.orbit-link.is-active { stroke: var(--orbit-link-active); stroke-opacity: 0.95; stroke-width: 2.2; }
+.orbit-link.is-dimmed { stroke-opacity: 0.12; stroke-width: 1.2; }
 .orbit-stage[data-paused="true"] :is(.orbit-tether, .orbit-core-halo, .orbit-core-ring) { animation-play-state: paused; }
 @keyframes orbitTetherFlow { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
 @keyframes orbitCorePulse { 0%, 100% { transform: scale(1); opacity: 0.72; } 50% { transform: scale(1.12); opacity: 1; } }
@@ -99,31 +140,31 @@
 .orbit-core-inner { display: flex; flex-direction: column; align-items: center; transition: transform 280ms ease-out; }
 .orbit-core-inner.is-compact { transform: scale(0.74); }
 .orbit-core-stack { position: relative; width: 76px; height: 76px; display: flex; align-items: center; justify-content: center; }
-.orbit-core-halo { position: absolute; left: 50%; top: 50%; width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 9999px; background: radial-gradient(circle, rgba(251, 146, 60, 0.34) 0%, rgba(249, 115, 22, 0.12) 52%, transparent 74%); animation: orbitCorePulse 3.2s ease-in-out infinite; }
-.orbit-core-ring { position: absolute; left: 50%; top: 50%; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 9999px; border: 1.5px dashed rgba(253, 186, 116, 0.45); animation: orbitCoreSpin 26s linear infinite; }
-.orbit-core-orb { position: relative; width: 76px; height: 76px; border-radius: 9999px; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 34% 32%, #ffedd5 0%, #fb923c 38%, #ea580c 76%, #7c2d12 100%); box-shadow: 0 0 36px rgba(249, 115, 22, 0.55), inset 0 -8px 16px rgba(124, 45, 18, 0.7); }
-.orbit-core-pupil { width: 12px; height: 12px; border-radius: 9999px; background: rgba(255, 255, 255, 0.8); }
-.orbit-core-badge { margin-top: 12px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 9999px; background: rgba(11, 16, 32, 0.85); border: 1px solid var(--orbit-outline-variant); font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-venus); white-space: nowrap; }
-.orbit-core-badge-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--orbit-venus); flex: none; }
+.orbit-core-halo { position: absolute; left: 50%; top: 50%; width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 9999px; background: radial-gradient(circle, var(--orbit-core-halo) 0%, var(--orbit-core-halo-mid) 52%, transparent 74%); animation: orbitCorePulse 3.2s ease-in-out infinite; }
+.orbit-core-ring { position: absolute; left: 50%; top: 50%; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 9999px; border: 1.5px dashed var(--orbit-core-ring); animation: orbitCoreSpin 26s linear infinite; }
+.orbit-core-orb { position: relative; width: 76px; height: 76px; border-radius: 9999px; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 34% 32%, var(--orbit-core-highlight) 0%, var(--orbit-primary) 48%, var(--orbit-core-mid) 82%, var(--orbit-core-edge) 100%); box-shadow: 0 0 18px var(--orbit-core-shadow), inset 0 -8px 16px var(--orbit-core-inset); }
+.orbit-core-pupil { width: 12px; height: 12px; border-radius: 9999px; background: var(--orbit-core-pupil); }
+.orbit-core-badge { margin-top: 12px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 9999px; background: var(--orbit-pill-bg); border: 1px solid var(--orbit-outline-variant); font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); white-space: nowrap; }
+.orbit-core-badge-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--orbit-primary); flex: none; }
 
 /* Floating controls, top-left below the dock. */
 .orbit-controls { position: absolute; top: 16px; left: 16px; z-index: 30; display: flex; align-items: center; gap: 8px; }
-.orbit-summary { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 9999px; background: rgba(11, 16, 32, 0.9); border: 1px solid var(--orbit-outline-variant); font-family: var(--orbit-font-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.1px; font-weight: 500; color: var(--orbit-on-surface); white-space: nowrap; }
-.orbit-summary-dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--orbit-venus); flex: none; }
-.orbit-control-pill { display: inline-flex; align-items: center; padding: 2px; border-radius: 9999px; background: rgba(11, 16, 32, 0.9); border: 1px solid var(--orbit-outline-variant); }
+.orbit-summary { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 9999px; background: var(--orbit-pill-bg); border: 1px solid var(--orbit-outline-variant); font-family: var(--orbit-font-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.1px; font-weight: 500; color: var(--orbit-on-surface); white-space: nowrap; }
+.orbit-summary-dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--orbit-primary); flex: none; }
+.orbit-control-pill { display: inline-flex; align-items: center; padding: 2px; border-radius: 9999px; background: var(--orbit-pill-bg); border: 1px solid var(--orbit-outline-variant); }
 .orbit-orbit-toggle { min-height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 9999px; color: var(--orbit-primary); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; }
-.orbit-orbit-toggle:hover, .orbit-speed:hover { background: rgba(32, 43, 77, 0.5); }
+.orbit-orbit-toggle:hover, .orbit-speed:hover { background: var(--orbit-hover); }
 .orbit-speed { min-height: 24px; padding: 4px 8px; border-radius: 9999px; font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); font-variant-numeric: tabular-nums; }
 
 /* Orbit cards. */
 .orbit-card { --orbit-scale: 1; position: absolute; left: 0; top: 0; z-index: 20; display: flex; flex-direction: column; width: 224px; overflow: hidden; border-radius: 10px; border: 1px solid var(--orbit-outline-variant); background: var(--orbit-surface-container-low); color: var(--orbit-on-surface); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; will-change: transform; transform: translate3d(-9999px, -9999px, 0) translate(-50%, -50%); transition: opacity 150ms ease-out, border-color 150ms ease-out; }
 .orbit-card[data-status="waiting"] { border-color: var(--orbit-warning); }
-.orbit-card.is-satellite { width: 164px; z-index: 22; border-color: rgba(125, 211, 252, 0.5); }
+.orbit-card.is-satellite { width: 164px; z-index: 22; border-color: color-mix(in srgb, var(--orbit-primary) 42%, var(--orbit-outline-variant)); }
 .orbit-card.is-satellite[data-status="waiting"] { border-color: var(--orbit-warning); }
 .orbit-card:hover { z-index: 35; border-color: var(--orbit-primary); }
 .orbit-card.is-dragging, .orbit-card.is-dragging:hover { z-index: 45; cursor: grabbing; border-color: var(--orbit-venus); }
 .orbit-card.is-dimmed { opacity: 0.42; }
-.orbit-card-header { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 12px; background: var(--orbit-surface-container); border-bottom: 1px solid var(--orbit-outline-variant); }
+.orbit-card-header { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 12px; background: var(--orbit-surface-container); border-bottom: 1px solid var(--orbit-divider); }
 .orbit-card[data-status="waiting"] .orbit-card-header { background: var(--orbit-warning-container); border-bottom-color: var(--orbit-warning); }
 .orbit-card.is-satellite .orbit-card-header { padding: 4px 8px; }
 .orbit-card-header-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -136,56 +177,59 @@
 .orbit-card-role-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .orbit-card-role { font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); white-space: nowrap; }
 .orbit-card[data-status="waiting"] .orbit-card-role { color: var(--orbit-on-warning-container); }
-.orbit-card-subs { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 15px; font-weight: 400; color: var(--orbit-primary); white-space: nowrap; }
+.orbit-card-subs { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 15px; font-weight: 400; color: var(--orbit-on-surface-variant); white-space: nowrap; }
 .orbit-card[data-status="waiting"] .orbit-card-subs { color: var(--orbit-on-warning-container); }
 .orbit-card-header-right { display: flex; align-items: center; gap: 4px; flex: none; }
 .orbit-status-text { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .orbit-card.is-satellite .orbit-status-text { line-height: 15px; letter-spacing: 0; font-weight: 400; }
 .orbit-status-text[data-status="waiting"] { color: var(--orbit-on-warning-container); }
-.orbit-status-text[data-status="running"] { color: var(--orbit-primary); }
+.orbit-status-text[data-status="running"] { color: var(--orbit-running); }
 .orbit-status-text[data-status="done"] { color: var(--orbit-success); }
 .orbit-status-text[data-status="idle"] { color: var(--orbit-on-surface-variant); }
 .orbit-card-min { display: inline-flex; align-items: center; justify-content: center; width: var(--orbit-hit, 24px); height: var(--orbit-hit, 24px); border-radius: 9999px; color: var(--orbit-on-surface-variant); flex: none; }
 .orbit-card:not(.is-satellite)[data-status="waiting"] .orbit-card-header-right .orbit-card-min { color: var(--orbit-on-warning-container); }
-.orbit-card-min:hover { background: var(--orbit-surface-container-high); }
+.orbit-card-min:hover { background: var(--orbit-hover); color: var(--orbit-on-surface); }
+.orbit-card[data-status="waiting"] .orbit-card-min:hover { background: color-mix(in srgb, var(--orbit-warning) 18%, var(--orbit-warning-container)); color: var(--orbit-on-warning-container); }
 .orbit-card.is-satellite .orbit-card-min { width: var(--orbit-hit, 24px); height: var(--orbit-hit, 24px); color: var(--orbit-on-surface-variant); }
 .orbit-card-body { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; }
 .orbit-card-context { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 15px; font-weight: 400; color: var(--orbit-on-surface-variant); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .orbit-card-task { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--orbit-on-surface); }
 .orbit-card-footer-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; }
-.orbit-card-open { min-height: var(--orbit-hit, 24px); display: inline-flex; align-items: center; gap: 4px; font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-primary); white-space: nowrap; cursor: pointer; }
+.orbit-card-open { min-height: var(--orbit-hit, 24px); display: inline-flex; align-items: center; gap: 4px; font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); white-space: nowrap; cursor: pointer; }
+.orbit-card-open:hover { color: var(--orbit-primary); }
 .orbit-card-lines { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 15px; font-weight: 400; color: var(--orbit-outline); white-space: nowrap; }
 .orbit-card-sat-body { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 8px; }
-.orbit-card-parent { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 15px; font-weight: 400; color: var(--orbit-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.orbit-card-parent { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 15px; font-weight: 400; color: var(--orbit-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .orbit-card-sat-open { min-width: var(--orbit-hit, 24px); min-height: var(--orbit-hit, 24px); display: inline-flex; align-items: center; justify-content: center; font-family: var(--orbit-font-mono); font-size: 12px; line-height: 15px; font-weight: 400; color: var(--orbit-outline); white-space: nowrap; flex: none; cursor: pointer; }
+.orbit-card-sat-open:hover { color: var(--orbit-primary); }
 .orbit-card-sat-task { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 15px; font-weight: 400; color: var(--orbit-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.orbit-card-choices { display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: var(--orbit-surface-container); border-top: 1px solid var(--orbit-outline-variant); }
+.orbit-card-choices { display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: var(--orbit-surface-container); border-top: 1px solid var(--orbit-divider); }
 .orbit-choice { flex: 1 1 0; min-height: var(--orbit-hit, 24px); padding: 4px 8px; border-radius: 4px; background: var(--orbit-surface-container-high); color: var(--orbit-on-surface); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .orbit-choice:first-child { background: var(--orbit-warning); color: var(--orbit-on-warning); }
 .orbit-choice:hover { opacity: 0.9; }
 
 /* Terminal dialog. Portalled into .app-shell, with the orbit tokens repeated on its root. */
-.orbit-dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; padding: 24px; overflow: auto; background: rgba(7, 10, 20, 0.82); color: var(--orbit-on-surface); font-family: var(--orbit-font-body); -webkit-font-smoothing: antialiased; }
-.orbit-dialog { flex: none; margin: auto; width: 100%; max-width: 768px; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; border: 1px solid var(--orbit-primary); background: var(--orbit-surface-container-lowest); outline: none; }
-.orbit-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--orbit-surface-container); border-bottom: 1px solid var(--orbit-outline-variant); }
+.orbit-dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; padding: 24px; overflow: auto; background: var(--orbit-backdrop); color: var(--orbit-on-surface); font-family: var(--orbit-font-body); -webkit-font-smoothing: antialiased; }
+.orbit-dialog { flex: none; margin: auto; width: 100%; max-width: 768px; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--card-radius, 12px); border: 1px solid var(--orbit-outline-variant); background: var(--orbit-surface-container-lowest); outline: none; }
+.orbit-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--orbit-surface-container); border-bottom: 1px solid var(--orbit-divider); }
 .orbit-dialog-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .orbit-dialog-heading-text { display: flex; flex-direction: column; min-width: 0; }
 .orbit-dialog-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .orbit-dialog-title { font-family: var(--orbit-font-mono); font-size: 18px; line-height: 24px; font-weight: 600; color: var(--orbit-on-surface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.orbit-dialog-role { flex: none; padding: 2px 8px; border-radius: 9999px; background: var(--orbit-surface-container-high); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); white-space: nowrap; }
+.orbit-dialog-role { flex: none; padding: 2px 8px; border-radius: 9999px; background: var(--orbit-surface-container-high); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface); white-space: nowrap; }
 .orbit-dialog-task { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--orbit-on-surface-variant); overflow-wrap: anywhere; }
 .orbit-dialog-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-.orbit-dialog-time { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orbit-dialog-time { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .orbit-dialog-minimize, .orbit-dialog-back { min-height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 9999px; font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; white-space: nowrap; }
-.orbit-dialog-minimize { background: var(--orbit-surface-container-high); border: 1px solid var(--orbit-outline-variant); color: var(--orbit-on-surface-variant); }
-.orbit-dialog-minimize:hover { color: var(--orbit-on-surface); }
+.orbit-dialog-minimize { background: var(--orbit-surface-container-high); border: 1px solid var(--orbit-outline-variant); color: var(--orbit-on-surface); }
+.orbit-dialog-minimize:hover { border-color: var(--orbit-primary); background: var(--orbit-hover); }
 .orbit-dialog-back { padding: 4px 12px; background: var(--orbit-primary); color: var(--orbit-on-primary); }
 .orbit-dialog-back:hover { opacity: 0.9; }
-.orbit-dialog-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 16px; background: var(--orbit-surface-container-low); border-bottom: 1px solid var(--orbit-outline-variant); }
+.orbit-dialog-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 16px; background: var(--orbit-surface-container-low); border-bottom: 1px solid var(--orbit-divider); }
 .orbit-dialog-chip { min-height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 9999px; background: var(--orbit-surface-container); border: 1px solid var(--orbit-outline-variant); font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); white-space: nowrap; }
 .orbit-dialog-chip.is-parent { color: var(--orbit-primary); }
-.orbit-dialog-chip:hover { border-color: var(--orbit-primary); }
-.orbit-dialog-terminal { position: relative; flex: none; overflow: hidden; background: var(--orbit-surface); font-family: var(--orbit-font-mono); color: var(--orbit-on-surface-variant); }
+.orbit-dialog-chip:hover { border-color: var(--orbit-primary); background: var(--orbit-hover); }
+.orbit-dialog-terminal { position: relative; flex: none; overflow: hidden; background: var(--orbit-surface-container-lowest); font-family: var(--orbit-font-mono); color: var(--orbit-on-surface-variant); }
 .orbit-dialog-terminal > * { width: 100%; height: 100%; min-height: 0; }
 .orbit-dialog-pane-host { position: relative; }
 .orbit-pane-parking[hidden] { display: none; }
@@ -193,7 +237,7 @@
 .orbit-dialog-backdrop .orbit-dialog .pane-rename { flex: 1 1 220px; min-width: 120px; height: 28px; padding: 0 8px; border: 1px solid var(--orbit-outline-variant); border-radius: 4px; background: var(--orbit-surface); color: var(--orbit-on-surface); font-family: var(--orbit-font-mono); font-size: 18px; line-height: 24px; font-weight: 600; }
 .orbit-view .orbit-dialog .pane-rename:focus-visible,
 .orbit-dialog-backdrop .orbit-dialog .pane-rename:focus-visible { outline: 2px solid var(--orbit-primary); outline-offset: -2px; }
-.orbit-dialog-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: rgba(69, 26, 3, 0.4); border-top: 1px solid var(--orbit-warning); }
+.orbit-dialog-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: var(--orbit-warning-container); border-top: 1px solid var(--orbit-warning); }
 .orbit-dialog-choices .orbit-choice { flex: 0 0 auto; padding: 6px 12px; }
 
 @media (prefers-reduced-motion: reduce) {
