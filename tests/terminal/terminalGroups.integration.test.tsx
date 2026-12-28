@@ -366,6 +366,27 @@ describe("remembered terminal view per group", () => {
     expect(screen.queryByText("Focused")).not.toBeInTheDocument();
   });
 
+  it("focuses a split pane and returns to all panes with Escape", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("create_terminal", expect.anything()));
+    await addTerminal(user, 2);
+    await waitFor(() => expect(visiblePanes()).toHaveLength(2));
+    const first = visiblePanes()[0];
+    const firstTitle = first.querySelector(".terminal-pane-title")?.textContent ?? "";
+    await user.click(within(first).getByRole("button", { name: /^Focus / }));
+    await waitFor(() => expect(visiblePanes()).toHaveLength(1));
+    expect(screen.getByText("Focused")).toBeInTheDocument();
+    expect(activePaneTitle()).toHaveTextContent(firstTitle);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(visiblePanes()).toHaveLength(2));
+    const second = visiblePanes()[1];
+    const secondTitle = second.querySelector(".terminal-pane-title")?.textContent ?? "";
+    await user.click(within(second).getByRole("button", { name: /^Focus / }));
+    await waitFor(() => expect(visiblePanes()).toHaveLength(1));
+    expect(activePaneTitle()).toHaveTextContent(secondTitle);
+  });
+
   it("remembers a group's focused terminal and restores it when coming back", async () => {
     const user = userEvent.setup();
     render(<App />);
