@@ -20,9 +20,12 @@ export function terminalTailLines(buffer: PreviewBuffer | null | undefined, maxL
   const limit = Math.max(1, Math.min(PREVIEW_LINE_LIMIT, Math.floor(maxLines)));
   for (let index = buffer.length - 1; index >= 0 && lines.length < limit; index -= 1) {
     const line = buffer.getLine(index);
-    if (!line) continue;
-    const text = line.translateToString(true).replace(/\s+$/g, "");
-    if (!text) continue;
+    const text = line ? line.translateToString(true).replace(/\s+$/g, "") : "";
+    if (!text) {
+      // Keep blank lines inside the tail (prompt block boundaries) but skip the empty screen rows at the end.
+      if (lines.length > 0) lines.unshift("");
+      continue;
+    }
     lines.unshift(text);
   }
   return lines;

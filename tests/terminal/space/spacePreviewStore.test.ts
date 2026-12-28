@@ -20,6 +20,7 @@ describe("terminal preview store", () => {
     expect(terminalTailLines(buffer(lines))).toEqual(Array.from({ length: 32 }, (_, index) => `line-${index + 9}`));
     expect(terminalTailLines(null)).toEqual([]);
     expect(terminalTailLines(buffer(["only"]))).toEqual(["only"]);
+    expect(terminalTailLines(buffer(["old output", "", "Bash command", "rm -rf build", "", "question?", "", "  "]))).toEqual(["old output", "", "Bash command", "rm -rf build", "", "question?"]);
     expect(previewPublishInterval(true)).toBe(250);
     expect(previewPublishInterval(false)).toBe(1000);
   });

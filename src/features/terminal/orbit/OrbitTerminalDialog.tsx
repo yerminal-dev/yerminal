@@ -129,6 +129,13 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, re
       input.focus({ preventScroll: true });
       input.select();
     }
+    return () => {
+      const root = dialogRef.current;
+      if (!root?.isConnected) return;
+      const slot = terminalRef.current;
+      const target = slot?.querySelector<HTMLElement>("textarea, input, select, button, a[href], [contenteditable='true'], [tabindex]:not([tabindex='-1'])") ?? root;
+      target.focus({ preventScroll: true });
+    };
   }, [renameId]);
 
   const parentCard = card.parentId ? cards.find((item) => item.id === card.parentId) : undefined;

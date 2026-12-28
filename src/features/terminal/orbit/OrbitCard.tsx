@@ -23,7 +23,7 @@ type Props = {
 export const OrbitCard = memo(function OrbitCard({ card, parentName, dimmed, dragging, compact = false, onHoverChange, onFocusChange, onOpen, onMinimize, onChoice, onMenu, onPointerDown, onPointerMove, onPointerUp, onPointerCancel }: Props) {
   const isCompact = card.satellite || compact;
   const className = "orbit-card" + (isCompact ? " is-satellite" : "") + (dimmed ? " is-dimmed" : "") + (dragging ? " is-dragging" : "");
-  const contextLines = card.context?.split("\n").map((line) => line.trim()).filter(Boolean).slice(0, 3) ?? [];
+  const contextLines = card.context?.split("\n").map((line) => line.trim()).filter(Boolean).slice(-3) ?? [];
   const stop = (event: ReactMouseEvent) => event.stopPropagation();
   const minimizeButton = <button type="button" className="orbit-card-min" title="Minimise" aria-label={`Minimise ${card.name}`} onClick={(event) => { stop(event); onMinimize(card.id); }}>
     <NorthEastIcon />

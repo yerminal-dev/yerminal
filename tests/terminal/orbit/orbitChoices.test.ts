@@ -199,24 +199,30 @@ describe("orbit prompt parser", () => {
     expect(parseOrbitChoices(["Question?", "prefix ❯ 1. yes", "prefix 2. no"])).toEqual([]);
   });
 
-  it("returns up to eight context lines above the question and ignores box borders and inner blanks", () => {
-    const plain = parseOrbitPrompt([
-      "line 1", "line 2", "line 3", "line 4", "line 5", "line 6", "line 7", "line 8", "line 9",
+  it("extracts only the prompt block context and falls back to the last line without a safe boundary", () => {
+    const real = parseOrbitPrompt([
+      "I will check the files first.", "Read 3 files", "The build folder is stale.", "",
+      "Bash command", "", "  rm -rf build", "  Remove the build folder", "",
       "Do you want to proceed?", "❯ 1. Yes", "  2. No",
     ]);
-    expect(plain?.context).toBe("line 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9");
-    const boxed = parseOrbitPrompt([
-      "Bash command",
-      "╭────────────────╮",
-      "│                │",
-      "│ Do you want to proceed? │",
-      "│ ❯ 1. Yes       │",
-      "│   2. No        │",
-      "╰────────────────╯",
-    ]);
-    expect(boxed?.context).toBe("Bash command");
-    const separated = parseOrbitPrompt(["old output", "", "Do you want to proceed?", "❯ 1. Yes", "  2. No"]);
-    expect(separated?.context).toBe("");
+    expect(real?.context).toBe("Bash command\nrm -rf build\nRemove the build folder");
+    expect(parseOrbitPrompt([
+      "old output", "", "──────────", "rm -rf build", "Remove build folder", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("rm -rf build\nRemove build folder");
+    expect(parseOrbitPrompt([
+      "I will check.", "", "yusuf@host:~/proj$ ls", "rm -rf build", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("rm -rf build");
+    expect(parseOrbitPrompt([
+      "old output", "╭────────────╮", "│ Bash command │", "│ rm -rf build │", "│ Do you want to proceed? │", "│ ❯ 1. Yes │", "│ 2. No │", "╰────────────╯",
+    ])?.context).toBe("Bash command\nrm -rf build");
+    expect(parseOrbitPrompt([
+      "old line", "rm -rf build", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("rm -rf build");
+    expect(parseOrbitPrompt(["old output", "", "Do you want to proceed?", "❯ 1. Yes", "  2. No"])?.context).toBe("");
+    expect(parseOrbitPrompt([
+      "line 1", "line 2", "line 3", "line 4", "line 5", "line 6", "line 7", "line 8", "line 9",
+      "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("line 9");
   });
 
   it("recognises Tab/Arrow navigation hints", () => {
@@ -251,6 +257,10 @@ describe("orbit prompt parser", () => {
     const withContext = parseOrbitPrompt(["Bash command", "Proceed?", "❯ 1. Yes", "  2. No"]);
     expect(sameOrbitPrompt(prompt, withContext)).toBe(false);
     expect(sameOrbitPrompt(withContext, withContext)).toBe(true);
+    const first = parseOrbitPrompt(["old output", "", "one", "two", "three", "four", "Proceed?", "❯ 1. Yes", "  2. No"]);
+    const second = parseOrbitPrompt(["old output", "", "changed one", "two", "three", "four", "Proceed?", "❯ 1. Yes", "  2. No"]);
+    expect(first?.context).toBe("one\ntwo\nthree\nfour");
+    expect(sameOrbitPrompt(first, second)).toBe(false);
     expect(sameOrbitPrompt(prompt, null)).toBe(false);
     expect(sameOrbitPrompt(null, null)).toBe(true);
   });

@@ -7,7 +7,7 @@ import { getTerminalPreviewLines, publishTerminalLines, subscribeTerminalPreview
 import { readTerminalBuffer, terminalBufferLineCount } from "../space/terminalScreens";
 import { setSpaceNavigation } from "../space/spaceNavigation";
 import { setSpaceLook } from "../space/spaceViewStore";
-import { clearTerminalAttention, useTerminalAttentionIds } from "../terminalAttentionStore";
+import { clearTerminalAttention, markTerminalAttention, useTerminalAttentionIds } from "../terminalAttentionStore";
 import { buildOrbitCards, minimizeIdle } from "./orbitCards";
 import { parseOrbitPrompt, sameOrbitPrompt, type OrbitPrompt } from "./orbitChoices";
 import { readOrbitPrefs, writeOrbitPrefs } from "./orbitPrefs";
@@ -184,7 +184,13 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
       : current);
     setOpenId(id);
   }, [setPrefs, setOpenId]);
-  const closeDialog = useCallback(() => setOpenId(null), [setOpenId]);
+  const closeDialog = useCallback(() => {
+    if (openId) {
+      const snapshot = readTerminalBuffer(openId);
+      if (snapshot && parseOrbitPrompt(snapshot.lines)) markTerminalAttention(openId);
+    }
+    setOpenId(null);
+  }, [openId, setOpenId]);
   const toggleIdle = useCallback(() => {
     const next = minimizeIdle(cardsRef.current);
     setPrefs((current) => ({ ...current, minimizedIds: next }));

@@ -37,6 +37,20 @@ function isKeyHint(raw: string): boolean {
   return parts.length > 0 && parts.every((part) => HINT_SEGMENT.test(part));
 }
 
+function isRuleLine(raw: string): boolean {
+  const text = raw.trim();
+  return text.length >= 3 && BORDER_ONLY.test(text) && /[-_=─━═╌╍┄┈]{3,}/.test(text) && !isBoxBorder(raw);
+}
+
+function isShellPromptLine(raw: string): boolean {
+  if (parseOptionLine(raw)) return false;
+  const text = unframe(raw).text;
+  if (!text) return false;
+  if (/^\S+@\S+.*?[$#%>](?:\s|$)/.test(text)) return true;
+  if (/^(?:PS\s+[^>]+>|[A-Za-z]:\\[^>]+>)/.test(text)) return true;
+  return /^[$%#❯›](?:\s|$)/.test(text);
+}
+
 type ParsedOption = { number: number; label: string; marker: string | null; boxed: boolean };
 
 function parseOptionLine(raw: string): ParsedOption | null {
@@ -140,23 +154,39 @@ function parseBlock(tail: readonly string[]): { context: string; question: strin
   if (!question || !/[a-z0-9]/i.test(question)) return null;
   const promptLike = /[?:]$/.test(question) || /^(?:do|does|would|will|are|is|can|should|which|what|where|when|why|how|select|choose|pick|confirm|approve|allow|proceed|continue|overwrite|delete|run|apply|deploy|retry|exit|quit)\b/i.test(question);
   if (!promptLike) return null;
-  const contextLines: string[] = [];
-  let cursor = index - 1, crossedBorder = false;
+  const contextLines: { text: string; indented: boolean }[] = [];
+  const baseIndent = indentOf(questionRaw);
+  const insideBox = questionFrame.boxed;
+  let cursor = index - 1, separated = false, blankBeforeQuestion = false;
   while (cursor >= 0 && contextLines.length < 8) {
     const raw = tail[cursor] ?? "";
-    if (isKeyHint(raw)) break;
-    if (isBoxBorder(raw)) { sawBox = true; crossedBorder = true; cursor -= 1; continue; }
     if (raw.trim() === "") {
-      if (sawBox && !crossedBorder) { cursor -= 1; continue; }
+      if (insideBox) { cursor -= 1; continue; }
+      if (contextLines.length === 0) { blankBeforeQuestion = true; cursor -= 1; continue; }
+      if (contextLines.every((line) => line.indented)) { cursor -= 1; continue; }
+      separated = true;
       break;
     }
+    if (isKeyHint(raw)) break;
     if (parseOptionLine(raw)) break;
+    if (isBoxBorder(raw) || isRuleLine(raw)) { if (isBoxBorder(raw)) sawBox = true; separated = true; break; }
+    if (isShellPromptLine(raw)) { separated = true; break; }
     const text = unframe(raw).text;
     if (!text) { cursor -= 1; continue; }
-    contextLines.unshift(text);
+    const indented = indentOf(raw) > baseIndent;
+    if (!insideBox && contextLines.length > 0 && contextLines.every((line) => line.indented) && !indented) {
+      contextLines.unshift({ text, indented });
+      separated = true;
+      break;
+    }
+    contextLines.unshift({ text, indented });
     cursor -= 1;
   }
-  return { context: contextLines.join("\n"), question, options };
+  let context: string[];
+  if (separated) context = contextLines.map((line) => line.text);
+  else if (blankBeforeQuestion && !contextLines.some((line) => line.indented)) context = [];
+  else context = contextLines.length > 0 ? [contextLines[contextLines.length - 1]!.text] : [];
+  return { context: context.join("\n"), question, options };
 }
 
 /**

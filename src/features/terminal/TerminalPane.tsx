@@ -24,6 +24,7 @@ type TerminalPaneProps = {
   visible: boolean;
   detail?: "near" | "mid" | "far";
   interactive?: boolean;
+  renaming?: boolean;
   onLinkHint?: (message: string) => void;
   onFocus: (sessionId: string) => void;
   onExit: (sessionId: string, options?: TerminalExitOptions) => void;
@@ -38,7 +39,7 @@ let lastVisibleSize: { cols: number; rows: number } | null = null;
 
 export type TerminalExitOptions = { startFailed?: boolean };
 
-export function TerminalPane({ sessionId, shell, profileId, workingDirectory, active, visible, detail, interactive = true, onLinkHint, onFocus, onExit, startCommand, focusOnStart }: TerminalPaneProps) {
+export function TerminalPane({ sessionId, shell, profileId, workingDirectory, active, visible, detail, interactive = true, renaming = false, onLinkHint, onFocus, onExit, startCommand, focusOnStart }: TerminalPaneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -49,6 +50,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
   const visibleRef = useRef(visible);
   const detailRef = useRef(detail);
   const interactiveRef = useRef(interactive);
+  const renamingRef = useRef(renaming);
   const previousEffectRef = useRef<{ visible: boolean; active: boolean; detail: typeof detail; interactive: boolean } | null>(null);
   const rendererSyncRef = useRef<() => void>(() => {});
   const previewFlushRef = useRef<() => void>(() => {});
@@ -60,6 +62,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
   visibleRef.current = visible;
   detailRef.current = detail;
   interactiveRef.current = interactive;
+  renamingRef.current = renaming;
   onLinkHintRef.current = onLinkHint;
   onFocusRef.current = onFocus;
   onExitRef.current = onExit;
@@ -458,12 +461,22 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       if (detailRef.current === "near") syncTerminalViewport(terminalRef.current);
       const terminal = terminalRef.current;
       if (terminal && isTauri() && activeRef.current && interactiveRef.current && (detailRef.current === undefined || detailRef.current === "near")) {
-        if (suppressFocusRef.current) suppressFocusRef.current = false;
+        if (renamingRef.current && detailRef.current !== undefined) {
+          // In Free, the rename field owns the keyboard while it is open.
+        } else if (suppressFocusRef.current) suppressFocusRef.current = false;
         else terminal.focus();
       }
     });
     return () => cancelAnimationFrame(frameId);
   }, [active, visible, sessionId, detail, interactive]);
+
+  useEffect(() => {
+    if (!renaming || detail === undefined) return;
+    const host = hostRef.current;
+    if (!host || !(document.activeElement instanceof Node) || !host.contains(document.activeElement)) return;
+    const terminal = terminalRef.current as unknown as { blur?: () => void } | null;
+    if (terminal && typeof terminal.blur === "function") terminal.blur();
+  }, [renaming, detail]);
 
   useEffect(() => {
     rendererSyncRef.current();

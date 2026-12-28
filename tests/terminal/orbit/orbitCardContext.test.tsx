@@ -34,7 +34,7 @@ describe("orbit card context", () => {
     const fourLines = "deploy prod\nfirst description\nsecond description\nthird description";
     rerender(<OrbitStage cards={[card(fourLines)]} {...props} />);
     const context = container.querySelector<HTMLElement>(".orbit-card-context")!;
-    expect(context.textContent).toBe("deploy prod\nfirst description\nsecond description");
+    expect(context.textContent).toBe("first description\nsecond description\nthird description");
     expect(context.getAttribute("title")).toBe(fourLines);
     expect(container.querySelector<HTMLElement>(".orbit-card-lines")?.textContent).toBe("3 lines");
     expect(lastHeight()).toBe(140);

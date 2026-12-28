@@ -179,6 +179,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
             visible={spaceActive ? orbitOpen : Boolean(paneRect)}
             detail={spaceActive ? (orbitOpen ? "near" : "far") : undefined}
             interactive={spaceActive ? orbitOpen : undefined}
+            renaming={editingTerminalId === terminal.id}
             onLinkHint={onLinkHint}
             onFocus={onFocus}
             onExit={onExit}

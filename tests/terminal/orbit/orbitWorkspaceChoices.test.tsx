@@ -159,11 +159,15 @@ describe("orbit answer choices", () => {
     expect(view.container.querySelector('.orbit-card[data-orbit-card-id="b"]')).toHaveClass("is-dimmed");
   });
 
-  it("shows up to three context lines command first and keeps the full context in the title", async () => {
+  it("shows the prompt block's context, preferring the lines nearest the question, with the full text in the title", async () => {
     writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
     const view = renderLayout().view;
     await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(1));
-    const lines = ["deploy prod", "first description", "second description", "third description", "Do you want to proceed?", "❯ 1. Yes", "2. No"];
+    const lines = [
+      "I will check the files first.", "Read 3 files", "The build folder is stale.", "",
+      "Bash command", "", "  rm -rf build", "  Remove the build folder", "  It deletes build output", "",
+      "Do you want to proceed?", "❯ 1. Yes", "2. No",
+    ];
     tauri.liveBuffers.set("a", lines);
     act(() => { publishTerminalLines("a", lines); markTerminalAttention("a"); });
     const context = await waitFor(() => {
@@ -171,8 +175,24 @@ describe("orbit answer choices", () => {
       expect(node).toBeTruthy();
       return node as HTMLElement;
     });
-    expect(context.textContent).toBe("deploy prod\nfirst description\nsecond description");
-    expect(context.getAttribute("title")).toBe("deploy prod\nfirst description\nsecond description\nthird description");
+    expect(context.textContent).toBe("rm -rf build\nRemove the build folder\nIt deletes build output");
+    expect(context.getAttribute("title")).toBe("Bash command\nrm -rf build\nRemove the build folder\nIt deletes build output");
+  });
+
+  it("sets the card waiting after a prompt that arrived while its dialog was open", async () => {
+    writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
+    const view = renderLayout().view;
+    await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(1));
+    const card = view.container.querySelector<HTMLElement>('.orbit-card[data-orbit-card-id="a"]')!;
+    fireEvent.click(within(card).getByRole("button", { name: "Open terminal" }));
+    const dialog = await screen.findByRole("dialog", { name: "a" });
+    const lines = ["Bash command", "rm -rf build", "Do you want to proceed?", "❯ 1. Yes", "  2. No"];
+    tauri.liveBuffers.set("a", lines);
+    act(() => { publishTerminalLines("a", lines); });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Back to orbit" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(view.container.querySelector(".orbit-card")?.getAttribute("data-status")).toBe("waiting"), { timeout: 1500 });
+    await waitFor(() => expect(within(view.container.querySelector<HTMLElement>(".orbit-card")!).getByRole("button", { name: "1. Yes" })).toBeInTheDocument(), { timeout: 1500 });
   });
 
   it("portals the dialog into the app shell and unmounts it cleanly on Split and workspace switch while keeping the terminal node", async () => {
