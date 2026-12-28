@@ -277,14 +277,16 @@ describe("orbit workspace integration", () => {
     writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
     const { view, setMode } = renderLayout({}, (node) => <StrictMode>{node}</StrictMode>);
     await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(2));
-    const nodeA = view.container.querySelector('.orbit-card[data-orbit-card-id="a"] .terminal-instance');
+    const nodeA = view.container.querySelector('.orbit-pane-parking[data-orbit-parking="a"] .terminal-instance');
+    expect(nodeA).not.toBeNull();
     fireEvent.click(view.container.querySelector('.orbit-card[data-orbit-card-id="a"]')!);
-    await screen.findByRole("dialog", { name: "a" });
+    const dialog = await screen.findByRole("dialog", { name: "a" });
+    await waitFor(() => expect(dialog.querySelector(".terminal-instance")).toBe(nodeA));
     setMode("tiled");
     await waitFor(() => expect(view.container.querySelector(".orbit-card")).toBeNull());
     setMode("floating");
-    const dialog = await screen.findByRole("dialog", { name: "a" });
-    await waitFor(() => expect(dialog.querySelector(".terminal-instance")).toBe(nodeA));
+    const reopened = await screen.findByRole("dialog", { name: "a" });
+    await waitFor(() => expect(reopened.querySelector(".terminal-instance")).toBe(nodeA));
   });
   it("moves focus to the minimised chip when a terminal is minimised from its dialog", async () => {
     writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });

@@ -218,8 +218,9 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
   }, [setPrefs, setOpenId]);
   const closeDialog = useCallback(() => {
     if (openId) {
-      const snapshot = readTerminalBuffer(openId);
-      if (snapshot && parseOrbitPrompt(snapshot.lines)) markTerminalAttention(openId);
+      const snapshot = readTerminalBuffer(openId), live = snapshot ? parseOrbitPrompt(snapshot.lines) : null, answered = answeredRef.current.get(openId);
+      if (live && (!answered || !sameOrbitPrompt(live, answered))) markTerminalAttention(openId);
+      else if (live && answered) clearTerminalAttention(openId);
     }
     setOpenId(null);
   }, [openId, setOpenId]);
