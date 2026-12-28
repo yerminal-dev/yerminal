@@ -43,6 +43,8 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, re
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    let keyboardRestore = false;
+    try { keyboardRestore = Boolean(previous?.matches(":focus-visible")); } catch { keyboardRestore = false; }
     const focusInitial = () => {
       const slot = terminalRef.current;
       const target = renameRef.current?.inputRef.current
@@ -94,9 +96,12 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, re
         (chip ?? document.querySelector<HTMLElement>(".orbit-stage"))?.focus({ preventScroll: true });
       };
       if (previous?.isConnected) {
+        previous.setAttribute("data-orbit-focus-restore", keyboardRestore ? "keyboard" : "pointer");
         previous.focus({ preventScroll: true });
+        previous.removeAttribute("data-orbit-focus-restore");
         requestAnimationFrame(() => {
-          if (!previous.isConnected || !document.activeElement || document.activeElement === document.body) restoreFallback();
+          const active = document.activeElement;
+          if (!active || active === document.body) restoreFallback();
         });
       } else restoreFallback();
     };

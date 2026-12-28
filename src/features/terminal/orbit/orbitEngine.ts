@@ -15,11 +15,7 @@ export function createOrbitEngine(): OrbitEngine {
   const clamp = (v: number, min: number, max: number) => (min > max ? (min + max) / 2 : Math.max(min, Math.min(max, v)));
   const alphaFor = (base: number, dt: number) => 1 - Math.pow(1 - base, dt * 60);
   function satRef(): OrbitSize | null { for (const st of states.values()) if (st.node.satellite) return st.size; return null; }
-  function effSize(st: NodeState, compact: boolean, ref: OrbitSize | null): OrbitSize {
-    if (!compact || st.node.satellite) return st.size;
-    const base = ref ?? { width: 164, height: 90 };
-    return { width: Math.min(st.size.width, base.width), height: Math.min(st.size.height, base.height) };
-  }
+  function effSize(st: NodeState, compact: boolean, ref: OrbitSize | null): OrbitSize { return !compact || st.node.satellite ? st.size : (ref ?? { width: 164, height: 103 }); }
   function ringRadii(ring: number, area: OrbitSize, scaleValue: number): { rx: number; ry: number } {
     const baseRx = Math.min(390, area.width * 0.33), baseRy = Math.min(240, area.height * 0.32), factor = RING_FACTOR[Math.min(ring, RING_FACTOR.length - 1)] ?? 1;
     if (factor < 1) return { rx: baseRx * factor, ry: baseRy * factor };
@@ -335,7 +331,7 @@ export function createOrbitEngine(): OrbitEngine {
     }
     const layoutArea = active.content;
     if (content.width < layoutArea.width || content.height < layoutArea.height) content = { ...layoutArea };
-    const bounds = { width: Math.max(content.width, layoutArea.width), height: Math.max(content.height, layoutArea.height) };
+    const bounds = layoutArea;
     if (options.moving && !drag && safeDt > 0) {
       orbitPhase += SPEED * options.speed * safeDt;
       for (const [id, sat] of info.satellite) { const st = states.get(id); if (!sat && st && !st.returning) st.angle += SPEED * options.speed * safeDt; }
@@ -394,6 +390,10 @@ export function createOrbitEngine(): OrbitEngine {
     }
     return { points, scale, core: { x: layoutArea.width / 2, y: layoutArea.height / 2 }, rings: info.rings.map((ring) => ringRadii(ring, layoutArea, scale)), compact: active.compact, content: { ...content } };
   }
-  function settling(): boolean { return [...states.values()].some((st) => st.returning); }
+  function settling(): boolean {
+    if ([...states.values()].some((st) => st.returning)) return true;
+    const active = fit ?? (fit = computeFit(assignLayout()));
+    return Math.abs(scale - active.scale) > 0.002 || content.width > active.content.width + 0.5 || content.height > active.content.height + 0.5;
+  }
   return { setNodes, setStage, setDrag, step, settling };
 }

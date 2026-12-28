@@ -34,10 +34,8 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
   const suppressClickIdRef = useRef<string | null>(null), hiddenRef = useRef(typeof document !== "undefined" ? Boolean(document.hidden) : false), reducedRef = useRef(false);
   const observerRef = useRef<ResizeObserver | null>(null), observedElsRef = useRef(new Set<Element>()), onStageSizeRef = useRef(onStageSize);
   if (engineRef.current !== engine) { engineRef.current = engine; nodesSigRef.current = ""; }
-  cardsRef.current = cards;
-  prefsRef.current = prefs;
-  openIdRef.current = openId;
-  onStageSizeRef.current = onStageSize;
+  cardsRef.current = cards; prefsRef.current = prefs;
+  openIdRef.current = openId; onStageSizeRef.current = onStageSize;
   const visibleCards = cards.filter((card) => !card.minimized), visibleIds = new Set(visibleCards.map((card) => card.id));
   const links = visibleCards.flatMap((card) => card.parentId && card.parentId !== card.id && visibleIds.has(card.parentId) ? [{ childId: card.id, parentId: card.parentId }] : []);
   const cardsById = new Map(cards.map((card) => [card.id, card]));
@@ -215,17 +213,20 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
     const shouldRun = () => {
       if (reducedRef.current || hiddenRef.current) return false;
       if (draggingRef.current !== null || engineRef.current.settling()) return true;
-      return prefsRef.current.running && openIdRef.current === null && hoveredRef.current === null && focusedRef.current === null;
+      return !uiPaused();
     };
-    const paused = () => reducedRef.current || hiddenRef.current || openIdRef.current !== null || draggingRef.current !== null || hoveredRef.current !== null || focusedRef.current !== null || !prefsRef.current.running;
     const advance = (dt: number) => {
-      const reduced = reducedRef.current, hidden = hiddenRef.current, open = openIdRef.current !== null, dragging = draggingRef.current !== null;
-      const hovered = hoveredRef.current !== null, focused = focusedRef.current !== null, prefs = prefsRef.current;
-      const moving = prefs.running && !reduced && !hidden && !open && !dragging && !hovered && !focused;
-      const settling = engineRef.current.settling();
-      const stepDt = !reduced && !hidden && dt > 0 && (dragging || settling || (moving && !open)) ? dt : 0;
-      writeFrame(engineRef.current.step(stepDt, { moving, speed: prefs.speed }));
-      setPausedAttr(paused());
+      const reduced = reducedRef.current, hidden = hiddenRef.current, dragging = draggingRef.current !== null;
+      const pausedNow = uiPaused(), settling = engineRef.current.settling(), speed = prefsRef.current.speed;
+      if (reduced && settling) {
+        let frame = engineRef.current.step(60, { moving: false, speed });
+        for (let index = 0; index < 4 && engineRef.current.settling(); index += 1) frame = engineRef.current.step(60, { moving: false, speed });
+        writeFrame(frame);
+      } else {
+        const stepDt = !reduced && !hidden && dt > 0 && (dragging || settling || !pausedNow) ? dt : 0;
+        writeFrame(engineRef.current.step(stepDt, { moving: !pausedNow, speed }));
+      }
+      setPausedAttr(pausedNow);
     };
     const cancel = () => { if (rafRef.current !== null) { cancelAnimationFrame(rafRef.current); rafRef.current = null; } };
     const schedule = () => {
@@ -248,7 +249,7 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
     const onMedia = (event: MediaQueryListEvent) => { reducedRef.current = event.matches; wakeRef.current(); };
     document.addEventListener("visibilitychange", onVisibility);
     media?.addEventListener?.("change", onMedia);
-    setPausedAttr(paused());
+    setPausedAttr(uiPaused());
     wakeRef.current();
     return () => {
       if (rafRef.current !== null) { cancelAnimationFrame(rafRef.current); rafRef.current = null; }
@@ -256,7 +257,7 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
       media?.removeEventListener?.("change", onMedia);
       wakeRef.current = () => {};
     };
-  }, [writeFrame, setPausedAttr]);
+  }, [writeFrame, setPausedAttr, uiPaused]);
   useEffect(() => {
     if (!openId) return;
     hoveredRef.current = null; setHoveredId(null);

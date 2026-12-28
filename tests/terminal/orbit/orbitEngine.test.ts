@@ -3,7 +3,7 @@ import { createOrbitEngine } from "../../../src/features/terminal/orbit/orbitEng
 import type { OrbitFrame, OrbitNode, OrbitPoint, OrbitSize } from "../../../src/features/terminal/orbit/orbitTypes";
 
 const MAIN = { width: 224, height: 146 };
-const SAT = { width: 164, height: 90 };
+const SAT = { width: 164, height: 103 };
 const CORE_HALF = 66;
 
 function scene(count: number): OrbitNode[] {
@@ -94,7 +94,49 @@ describe("orbit engine layout", () => {
       }, 30000);
     }
   }
-
+  it("lays out compact main cards at the drawn satellite height even when full cards are shorter", () => {
+    const engine = createOrbitEngine();
+    engine.setStage({ width: 640, height: 480 });
+    const short = { width: 224, height: 70 };
+    const nodes: OrbitNode[] = Array.from({ length: 40 }, (_, index) => ({ id: `s${index}`, satellite: false, size: short }));
+    engine.setNodes(nodes);
+    const frame = engine.step(0, { moving: false, speed: 1 });
+    expect(frame.compact).toBe(true);
+    const drawn = { width: 164, height: 103 };
+    const boxes = nodes.map((node) => { const point = frame.points[node.id] as OrbitPoint; return { x: point.x, y: point.y, hw: (drawn.width * frame.scale) / 2, hh: (drawn.height * frame.scale) / 2 }; });
+    for (let i = 0; i < boxes.length; i += 1) for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i], b = boxes[j];
+      expect(Math.abs(a.x - b.x) >= a.hw + b.hw - 0.5 || Math.abs(a.y - b.y) >= a.hh + b.hh - 0.5).toBe(true);
+    }
+  });
+  it("grows the scale back and shrinks the content area while paused and with a reduced-motion step", () => {
+    const paused = createOrbitEngine(), reduced = createOrbitEngine();
+    paused.setStage({ width: 900, height: 500 });
+    paused.setNodes(scene(40));
+    let frame = paused.step(0, { moving: false, speed: 1 });
+    for (let step = 0; step < 300 && paused.settling(); step += 1) frame = paused.step(1 / 60, { moving: false, speed: 1 });
+    const compactScale = frame.scale;
+    expect(frame.content.width).toBeGreaterThan(900);
+    expect(frame.content.height).toBeGreaterThan(500);
+    paused.setNodes(scene(6));
+    expect(paused.settling()).toBe(true);
+    for (let step = 0; step < 600 && paused.settling(); step += 1) frame = paused.step(1 / 60, { moving: false, speed: 1 });
+    expect(paused.settling()).toBe(false);
+    expect(frame.scale).toBeGreaterThan(compactScale);
+    expect(frame.content.width).toBeLessThanOrEqual(900);
+    expect(frame.content.height).toBeLessThanOrEqual(500);
+    reduced.setStage({ width: 900, height: 500 });
+    reduced.setNodes(scene(40));
+    reduced.step(0, { moving: false, speed: 1 });
+    reduced.setNodes(scene(6));
+    expect(reduced.settling()).toBe(true);
+    let snapped = reduced.step(60, { moving: false, speed: 1 });
+    for (let step = 0; step < 5 && reduced.settling(); step += 1) snapped = reduced.step(60, { moving: false, speed: 1 });
+    expect(reduced.settling()).toBe(false);
+    expect(snapped.content.width).toBeLessThanOrEqual(900);
+    expect(snapped.content.height).toBeLessThanOrEqual(500);
+    expect(snapped.scale).toBeCloseTo(frame.scale, 3);
+  });
   it("uses reference geometry for up to eight nodes", () => {
     const engine = createOrbitEngine();
     const nodes = scene(8);
@@ -106,7 +148,6 @@ describe("orbit engine layout", () => {
     expect(frame.rings[0]?.rx).toBeCloseTo(Math.min(390, 1440 * 0.33), 5);
     expect(frame.rings[0]?.ry).toBeCloseTo(Math.min(240, 800 * 0.32), 5);
   });
-
   it("adds and removes nodes without moving the other cards", () => {
     const engine = createOrbitEngine();
     const stage = { width: 1200, height: 760 };

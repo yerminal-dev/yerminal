@@ -1,0 +1,174 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createRef, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const tauri = vi.hoisted(() => ({
+  invoke: vi.fn(), isTauri: vi.fn(() => true), listen: vi.fn(async () => () => {}), open: vi.fn(async () => null),
+  revealItemInDir: vi.fn(async () => undefined), openUrl: vi.fn(async () => undefined), readText: vi.fn(async () => null),
+  writeText: vi.fn(async () => undefined), onFocusChanged: vi.fn(async () => () => {}), resizes: [] as Array<{ cols: number; rows: number }>, focusCalls: 0, liveBuffers: new Map<string, string[]>(),
+}));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: tauri.invoke, isTauri: tauri.isTauri,
+  Channel: class { id = 1; onmessage: unknown; constructor(onmessage?: unknown) { this.onmessage = onmessage; } },
+}));
+vi.mock("@tauri-apps/api/event", () => ({ listen: tauri.listen }));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onFocusChanged: tauri.onFocusChanged }) }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: tauri.open }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: tauri.openUrl, revealItemInDir: tauri.revealItemInDir }));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ readText: tauri.readText, writeText: tauri.writeText }));
+vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
+vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class { onContextLoss() { return { dispose() {} }; } dispose() {} } }));
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    options: Record<string, unknown> = {};
+    cols = 80;
+    rows = 24;
+    element: HTMLElement | null = null;
+    sessionId = "";
+    get buffer() {
+      const lines = tauri.liveBuffers.get(this.sessionId) ?? [];
+      return { active: { length: lines.length, getLine: (index: number) => lines[index] === undefined ? undefined : { translateToString: () => lines[index] } } };
+    }
+    loadAddon(addon: { terminal?: unknown }) { addon.terminal = this; }
+    resize(cols: number, rows: number) { this.cols = cols; this.rows = rows; tauri.resizes.push({ cols, rows }); }
+    open(element: HTMLElement) {
+      this.element = element;
+      this.sessionId = (element.closest(".terminal-instance")?.getAttribute("aria-label") ?? "").replace(/^Terminal /, "");
+    }
+    writeln() {} write() {} blur() {} onData() {} dispose() {} attachCustomKeyEventHandler() {} paste() {}
+    focus() { tauri.focusCalls += 1; }
+    hasSelection() { return false; } getSelection() { return ""; } clearSelection() {}
+  },
+}));
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    terminal: { element: HTMLElement | null; resize: (cols: number, rows: number) => void } | undefined;
+    fit() {
+      const host = this.terminal?.element;
+      const hidden = Boolean(host?.closest("[hidden]"));
+      const width = host?.clientWidth ?? 1024;
+      const height = host?.clientHeight ?? 768;
+      this.terminal?.resize(hidden ? 11 : Math.max(2, Math.floor(width / 8)), hidden ? 5 : Math.max(2, Math.floor(height / 16)));
+    }
+  },
+}));
+vi.mock("../../../src/features/terminal/terminalLinks", () => ({ registerUrlLinks: () => ({ dispose: () => {} }) }));
+import { TerminalWorkspaceLayout } from "../../../src/features/terminal/TerminalWorkspaceLayout";
+import { defaultSpaceDoc, writeSpaceDoc } from "../../../src/features/terminal/space/spaceStorage";
+import { publishTerminalLines, resetTerminalPreviews } from "../../../src/features/terminal/space/spacePreviewStore";
+import { markTerminalAttention, resetTerminalAttention } from "../../../src/features/terminal/terminalAttentionStore";
+import type { TerminalSession } from "../../../src/features/terminal/terminalTypes";
+
+const terminal = (id: string, overrides: Partial<TerminalSession> = {}): TerminalSession => ({
+  id, name: id, shell: "bash", shellLabel: "bash", workingDirectory: null, exited: false, openedAt: Date.now() - 60_000, ...overrides,
+});
+const group = { id: "g1", name: "Group 1", layout: null, activeTerminalId: "a", terminalIds: ["a"] };
+function renderLayout(terminals: TerminalSession[] = [terminal("a", { agentStatus: "waiting" })]) {
+  const noop = () => {};
+  const ids = terminals.map((item) => item.id);
+  const props: Parameters<typeof TerminalWorkspaceLayout>[0] = {
+    layout: null, focusedTerminalId: null, terminals, visibleTerminalIds: ids, workspaceId: "w-orbit",
+    onDockToTiledLayout: noop, onModeState: noop, activeTerminalId: ids[0], onFocus: noop, onExit: noop, onClose: noop,
+    onMove: noop, onResize: noop, groups: [{ ...group, activeTerminalId: ids[0], terminalIds: ids }], activeGroupId: "g1", editingTerminalId: null, terminalNameDraft: "",
+    nameInputRef: createRef<HTMLInputElement>(), onBeginRename: noop, onChangeRenameDraft: noop, onSaveRename: noop,
+    onCancelRename: noop, onMoveToGroup: noop, onSplit: noop, onToggleFocus: noop,
+  };
+  return render(<TerminalWorkspaceLayout {...props} />);
+}
+const writeCalls = () => tauri.invoke.mock.calls.filter(([command]) => command === "write_terminal");
+
+beforeEach(() => {
+  localStorage.clear();
+  resetTerminalPreviews();
+  resetTerminalAttention();
+  tauri.liveBuffers.clear();
+  tauri.invoke.mockReset();
+  tauri.invoke.mockImplementation(async (command: string) => (command === "attach_terminal_output" ? { events: [], throughSequence: 0 } : undefined));
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) { return this.closest(".orbit-dialog-terminal") ? 600 : 1024; });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) { return this.closest(".orbit-dialog-terminal") ? 300 : 768; });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 1024, bottom: 768, width: 1024, height: 768, toJSON: () => ({}) } as DOMRect);
+});
+afterEach(() => { cleanup(); resetTerminalPreviews(); resetTerminalAttention(); vi.restoreAllMocks(); });
+
+describe("orbit answer choices", () => {
+  it("shows context and refuses to send when only the context changed", async () => {
+    writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
+    const view = renderLayout();
+    await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(1));
+    const lines = ["Bash command", "Do you want to proceed?", "❯ 1. Yes", "2. No"];
+    const live = ["DROP DATABASE", "Do you want to proceed?", "❯ 1. Yes", "2. No"];
+    tauri.liveBuffers.set("a", lines);
+    act(() => { publishTerminalLines("a", lines); markTerminalAttention("a"); });
+    const yes = await screen.findByRole("button", { name: "1. Yes" }, { timeout: 1500 });
+    expect(view.container.querySelector(".orbit-card-context")?.textContent).toBe("Bash command");
+    expect(view.container.querySelector(".orbit-card-context")?.getAttribute("title")).toBe("Bash command");
+    tauri.liveBuffers.set("a", live);
+    fireEvent.click(yes);
+    expect(writeCalls()).toHaveLength(0);
+    await waitFor(() => expect(view.container.querySelector(".orbit-card-context")?.textContent).toBe("DROP DATABASE"));
+    expect(view.container.querySelector(".orbit-card-task")?.textContent).toBe("Do you want to proceed?");
+    fireEvent.click(screen.getByRole("button", { name: "1. Yes" }));
+    await waitFor(() => expect(writeCalls()).toHaveLength(1));
+    expect(writeCalls()[0][1]).toEqual({ sessionId: "a", data: "1" });
+  });
+
+  it("does not pause or dim after pointer-opening a card and closing its dialog", async () => {
+    writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
+    const original = Element.prototype.matches;
+    let focusVisible = false;
+    vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+      if (selector === ":focus-visible") return focusVisible;
+      return original.call(this, selector);
+    });
+    const view = renderLayout([terminal("a"), terminal("b")]);
+    await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(2));
+    const open = view.container.querySelector<HTMLElement>('.orbit-card[data-orbit-card-id="a"]')!.querySelector<HTMLElement>(".orbit-card-open")!;
+    open.focus();
+    expect(view.container.querySelector(".orbit-card.is-dimmed")).toBeNull();
+    fireEvent.click(open);
+    const dialog = await screen.findByRole("dialog", { name: "a" });
+    await waitFor(() => expect(open).not.toHaveFocus());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Back to orbit" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(open).toHaveFocus());
+    expect(view.container.querySelector(".orbit-card.is-dimmed")).toBeNull();
+    expect(view.container.querySelector<HTMLElement>(".orbit-stage")!.dataset.paused).toBe("false");
+    void focusVisible;
+  });
+
+  it("still pauses and dims when a keyboard-focused card opens and closes its dialog", async () => {
+    writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
+    const original = Element.prototype.matches;
+    vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+      if (selector === ":focus-visible") return true;
+      return original.call(this, selector);
+    });
+    const view = renderLayout([terminal("a"), terminal("b")]);
+    await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(2));
+    const open = view.container.querySelector<HTMLElement>('.orbit-card[data-orbit-card-id="a"]')!.querySelector<HTMLElement>(".orbit-card-open")!;
+    open.focus();
+    await waitFor(() => expect(view.container.querySelector<HTMLElement>(".orbit-stage")!.dataset.paused).toBe("true"));
+    fireEvent.click(open);
+    const dialog = await screen.findByRole("dialog", { name: "a" });
+    await waitFor(() => expect(open).not.toHaveFocus());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Back to orbit" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(view.container.querySelector<HTMLElement>(".orbit-stage")!.dataset.paused).toBe("true"));
+    expect(view.container.querySelector('.orbit-card[data-orbit-card-id="b"]')).toHaveClass("is-dimmed");
+  });
+
+  it("releases the lock when the write fails so the answer can be retried", async () => {
+    writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
+    tauri.invoke.mockImplementation(async (command: string) => {
+      if (command === "write_terminal") throw new Error("closed");
+      return command === "attach_terminal_output" ? { events: [], throughSequence: 0 } : undefined;
+    });
+    const view = renderLayout();
+    await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(1));
+    const lines = ["Bash command", "Do you want to proceed?", "❯ 1. Yes", "2. No"];
+    tauri.liveBuffers.set("a", lines);
+    act(() => { publishTerminalLines("a", lines); markTerminalAttention("a"); });
+    fireEvent.click(await screen.findByRole("button", { name: "1. Yes" }, { timeout: 1500 }));
+    await waitFor(() => expect(writeCalls()).toHaveLength(1));
+    expect(await screen.findByRole("button", { name: "1. Yes" })).toBeInTheDocument();
+  });
+});
