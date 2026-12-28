@@ -77,7 +77,7 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
     if (!rings) return;
     while (rings.childElementCount < frame.rings.length) {
       const ellipse = document.createElementNS("http://www.w3.org/2000/svg", "ellipse");
-      for (const [name, value] of [["fill", "none"], ["stroke", "rgba(253, 186, 116, 0.18)"], ["stroke-width", "1.2"], ["stroke-dasharray", "6 8"]]) ellipse.setAttribute(name, value);
+      ellipse.setAttribute("class", "orbit-ring");
       rings.appendChild(ellipse);
     }
     while (rings.childElementCount > frame.rings.length) rings.lastElementChild?.remove();
@@ -364,18 +364,25 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
       <div className="orbit-stage-content" style={frameView.content.width > 0 ? { width: frameView.content.width, height: frameView.content.height } : undefined}>
     <svg className="orbit-stage-svg" aria-hidden="true">
       <defs>
-        <marker id="dep-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#38BDF8" /></marker>
-        <marker id="dep-arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7DD3FC" /></marker>
+        <marker id="dep-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path className="orbit-arrow" d="M 0 1.5 L 9 5 L 0 8.5 z" /></marker>
+        <marker id="dep-arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path className="orbit-arrow is-active" d="M 0 1.5 L 9 5 L 0 8.5 z" /></marker>
       </defs>
       <g ref={ringsRef} />
       <g>
-        {visibleCards.filter((card) => !card.satellite).map((card) => <line key={card.id} className="orbit-tether" data-orbit-tether={card.id} stroke={card.status === "waiting" ? "#FBBF24" : "#FDBA74"} strokeOpacity={card.status === "waiting" ? 0.62 : 0.26} strokeWidth="1.2" />)}
+        {visibleCards.filter((card) => !card.satellite).map((card) => {
+          const active = Boolean(focusId && focusId === card.id);
+          const dimmed = Boolean(focusId && !related.has(card.id));
+          const className = "orbit-tether" + (card.status === "waiting" ? " is-waiting" : "") + (active ? " is-active" : "") + (dimmed ? " is-dimmed" : "");
+          return <line key={card.id} className={className} data-orbit-tether={card.id} />;
+        })}
       </g>
       <g>
         {links.map((link) => {
           const linked = Boolean(focusId && (link.childId === focusId || link.parentId === focusId));
+          const dimmed = Boolean(focusId && !linked);
           const card = cardsById.get(link.childId);
-          return <path key={link.childId} data-orbit-link={link.childId} fill="none" stroke={linked ? "#7DD3FC" : "#38BDF8"} strokeOpacity={!focusId ? 0.52 : linked ? 0.95 : 0.16} strokeWidth={!focusId ? 1.6 : linked ? 2.4 : 1.2} strokeDasharray={card?.satellite ? "4 3" : "5 5"} markerEnd={linked ? "url(#dep-arrow-active)" : "url(#dep-arrow)"} />;
+          const className = "orbit-link" + (card?.satellite ? " is-satellite" : "") + (linked ? " is-active" : "") + (dimmed ? " is-dimmed" : "");
+          return <path key={link.childId} className={className} data-orbit-link={link.childId} markerEnd={linked ? "url(#dep-arrow-active)" : "url(#dep-arrow)"} />;
         })}
       </g>
     </svg>
