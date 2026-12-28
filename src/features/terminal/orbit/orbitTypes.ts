@@ -33,7 +33,6 @@ export type OrbitFrame = {
   scale: number;
   core: OrbitPoint;
   rings: readonly { rx: number; ry: number }[];
-  hubs: Readonly<Record<string, OrbitPoint>>;
   compact: boolean;
   content: OrbitSize;
 };
