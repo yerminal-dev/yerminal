@@ -1,0 +1,71 @@
+import { useState, type ReactNode } from "react";
+import type { OrbitCardData, OrbitChoice, OrbitEngine, OrbitPrefs, OrbitSize } from "./orbitTypes";
+import { OrbitControls } from "./OrbitControls";
+import { OrbitDock } from "./OrbitDock";
+import { OrbitStage } from "./OrbitStage";
+import { OrbitTerminalDialog } from "./OrbitTerminalDialog";
+import "./orbit-view.css";
+
+type Props = {
+  cards: readonly OrbitCardData[];
+  engine: OrbitEngine;
+  prefs: OrbitPrefs;
+  openId: string | null;
+  onOpen(id: string): void;
+  onCloseDialog(): void;
+  onPrefsChange(next: OrbitPrefs): void;
+  onToggleIdle(): void;
+  onChoice(id: string, choice: OrbitChoice): void;
+  onCardMenu(id: string, event: React.MouseEvent): void;
+  terminalSlot: ReactNode;
+};
+
+export function OrbitView({ cards, engine, prefs, openId, onOpen, onCloseDialog, onPrefsChange, onToggleIdle, onChoice, onCardMenu, terminalSlot }: Props) {
+  const [stageSize, setStageSize] = useState<OrbitSize>({ width: 0, height: 0 });
+  const orbiting = cards.filter((card) => !card.minimized);
+  const openCard = openId ? cards.find((card) => card.id === openId) ?? null : null;
+
+  const minimize = (id: string) => {
+    if (prefs.minimizedIds.includes(id)) return;
+    onPrefsChange({ ...prefs, minimizedIds: [...prefs.minimizedIds, id] });
+  };
+  const restore = (id: string) => {
+    if (!prefs.minimizedIds.includes(id)) return;
+    onPrefsChange({ ...prefs, minimizedIds: prefs.minimizedIds.filter((item) => item !== id) });
+  };
+  const minimizeAndClose = (id: string) => {
+    minimize(id);
+    onCloseDialog();
+  };
+  const jump = (id: string) => {
+    const target = cards.find((card) => card.id === id);
+    if (target?.minimized) restore(id);
+    onOpen(id);
+  };
+
+  return <div className="orbit-view">
+    <OrbitDock cards={cards} onRestore={restore} onToggleIdle={onToggleIdle} />
+    <OrbitStage
+      cards={cards}
+      engine={engine}
+      prefs={prefs}
+      openId={openId}
+      onOpen={onOpen}
+      onChoice={onChoice}
+      onCardMenu={onCardMenu}
+      onMinimize={minimize}
+      onStageSize={setStageSize}
+      controls={<OrbitControls terminalCount={cards.length} orbitCount={orbiting.length} prefs={prefs} onPrefsChange={onPrefsChange} />}
+    />
+    {openCard && <OrbitTerminalDialog
+      card={openCard}
+      cards={cards}
+      stageHeight={stageSize.height}
+      terminalSlot={terminalSlot}
+      onJump={jump}
+      onMinimize={minimizeAndClose}
+      onClose={onCloseDialog}
+      onChoice={onChoice}
+    />}
+  </div>;
+}
