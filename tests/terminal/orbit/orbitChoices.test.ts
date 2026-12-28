@@ -205,7 +205,7 @@ describe("orbit prompt parser", () => {
       "Bash command", "", "  rm -rf build", "  Remove the build folder", "",
       "Do you want to proceed?", "❯ 1. Yes", "  2. No",
     ]);
-    expect(real?.context).toBe("Bash command\nrm -rf build\nRemove the build folder");
+    expect(real?.context).toBe("rm -rf build\nRemove the build folder");
     expect(parseOrbitPrompt([
       "old output", "", "──────────", "rm -rf build", "Remove build folder", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
     ])?.context).toBe("rm -rf build\nRemove build folder");
@@ -218,11 +218,87 @@ describe("orbit prompt parser", () => {
     expect(parseOrbitPrompt([
       "old line", "rm -rf build", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
     ])?.context).toBe("rm -rf build");
-    expect(parseOrbitPrompt(["old output", "", "Do you want to proceed?", "❯ 1. Yes", "  2. No"])?.context).toBe("");
+    expect(parseOrbitPrompt(["old output", "", "Do you want to proceed?", "❯ 1. Yes", "  2. No"])?.context).toBe("old output");
     expect(parseOrbitPrompt([
       "line 1", "line 2", "line 3", "line 4", "line 5", "line 6", "line 7", "line 8", "line 9",
       "Do you want to proceed?", "❯ 1. Yes", "  2. No",
     ])?.context).toBe("line 9");
+  });
+
+  it("handles context block edge cases strictly without using indentation", () => {
+    // indented command after a blank line
+    expect(parseOrbitPrompt([
+      "Earlier output above blank", "", "  rm -rf indented-dir", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("rm -rf indented-dir");
+    // command plus indented description
+    expect(parseOrbitPrompt([
+      "Earlier output", "", "rm -rf build", "  Remove the build folder", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("rm -rf build\nRemove the build folder");
+    // two blank lines directly above the question
+    expect(parseOrbitPrompt([
+      "Earlier output", "", "rm -rf build", "", "", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("rm -rf build");
+    // no context at all
+    expect(parseOrbitPrompt(["Do you want to proceed?", "❯ 1. Yes", "  2. No"])?.context).toBe("");
+    expect(parseOrbitPrompt(["", "", "Do you want to proceed?", "❯ 1. Yes", "  2. No"])?.context).toBe("");
+    expect(parseOrbitPrompt(["──────────", "Do you want to proceed?", "❯ 1. Yes", "  2. No"])?.context).toBe("");
+    // rule line above
+    expect(parseOrbitPrompt([
+      "Earlier output", "────────────", "npm run deploy", "Deploy to staging", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("npm run deploy\nDeploy to staging");
+    // box with a title, blank line, command and description
+    expect(parseOrbitPrompt([
+      "╭─────────────────────────╮",
+      "│ Bash command            │",
+      "│                         │",
+      "│ rm -rf build            │",
+      "│ Remove the build folder │",
+      "│ Do you want to proceed? │",
+      "│ ❯ 1. Yes                │",
+      "│   2. No                 │",
+      "╰─────────────────────────╯",
+    ])?.context).toBe("Bash command\nrm -rf build\nRemove the build folder");
+    // boxed prompt with earlier output above the box
+    expect(parseOrbitPrompt([
+      "Earlier output line 1",
+      "Earlier output line 2",
+      "╭─────────────────────────╮",
+      "│ rm -rf build            │",
+      "│ Do you want to proceed? │",
+      "│ ❯ 1. Yes                │",
+      "│   2. No                 │",
+      "╰─────────────────────────╯",
+    ])?.context).toBe("rm -rf build");
+    // block of 12 lines with a boundary above keeps the 8 nearest lines
+    const twelve = Array.from({ length: 12 }, (_, idx) => `cmd ${idx + 1}`);
+    expect(parseOrbitPrompt([
+      "Earlier output", "", ...twelve, "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe(twelve.slice(-8).join("\n"));
+    // block of 12 lines with no boundary keeps only the line directly above the question
+    expect(parseOrbitPrompt([
+      ...twelve, "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("cmd 12");
+    // command that itself starts with "$ ": stops as shell prompt outside a box, kept inside a box
+    expect(parseOrbitPrompt([
+      "Earlier output", "", "$ rm -rf build", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("");
+    expect(parseOrbitPrompt([
+      "╭─────────────────────────╮",
+      "│ $ rm -rf build          │",
+      "│ Do you want to proceed? │",
+      "│ ❯ 1. Yes                │",
+      "│   2. No                 │",
+      "╰─────────────────────────╯",
+    ])?.context).toBe("$ rm -rf build");
+    // very long command line is preserved in full
+    const longCmd = `curl https://example.com/${"segment/".repeat(40)}file.tar.gz`;
+    expect(parseOrbitPrompt([
+      "Earlier output", "", longCmd, "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe(longCmd);
+    // same question with a different command is not the same prompt
+    const firstCmd = parseOrbitPrompt(["Earlier output", "", "rm -rf dist", "Do you want to proceed?", "❯ 1. Yes", "  2. No"]);
+    const secondCmd = parseOrbitPrompt(["Earlier output", "", "rm -rf src", "Do you want to proceed?", "❯ 1. Yes", "  2. No"]);
+    expect(sameOrbitPrompt(firstCmd, secondCmd)).toBe(false);
   });
 
   it("recognises Tab/Arrow navigation hints", () => {
