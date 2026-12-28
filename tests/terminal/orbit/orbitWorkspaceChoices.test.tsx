@@ -65,14 +65,17 @@ const group = { id: "g1", name: "Group 1", layout: null, activeTerminalId: "a", 
 function renderLayout(terminals: TerminalSession[] = [terminal("a", { agentStatus: "waiting" })]) {
   const noop = () => {};
   const ids = terminals.map((item) => item.id);
+  let setMode: (mode: "tiled" | "floating") => void = () => {};
   const props: Parameters<typeof TerminalWorkspaceLayout>[0] = {
     layout: null, focusedTerminalId: null, terminals, visibleTerminalIds: ids, workspaceId: "w-orbit",
-    onDockToTiledLayout: noop, onModeState: noop, activeTerminalId: ids[0], onFocus: noop, onExit: noop, onClose: noop,
+    onDockToTiledLayout: noop, onModeState: (_mode, setter) => { setMode = setter; }, activeTerminalId: ids[0], onFocus: noop, onExit: noop, onClose: noop,
     onMove: noop, onResize: noop, groups: [{ ...group, activeTerminalId: ids[0], terminalIds: ids }], activeGroupId: "g1", editingTerminalId: null, terminalNameDraft: "",
     nameInputRef: createRef<HTMLInputElement>(), onBeginRename: noop, onChangeRenameDraft: noop, onSaveRename: noop,
     onCancelRename: noop, onMoveToGroup: noop, onSplit: noop, onToggleFocus: noop,
   };
-  return render(<TerminalWorkspaceLayout {...props} />);
+  const wrap = (node: ReactNode) => <div className="app-shell">{node}</div>;
+  const view = render(wrap(<TerminalWorkspaceLayout {...props} />));
+  return { view, props, setMode: (mode: "tiled" | "floating") => act(() => setMode(mode)) };
 }
 const writeCalls = () => tauri.invoke.mock.calls.filter(([command]) => command === "write_terminal");
 
@@ -92,7 +95,7 @@ afterEach(() => { cleanup(); resetTerminalPreviews(); resetTerminalAttention(); 
 describe("orbit answer choices", () => {
   it("shows context and refuses to send when only the context changed", async () => {
     writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
-    const view = renderLayout();
+    const view = renderLayout().view;
     await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(1));
     const lines = ["Bash command", "Do you want to proceed?", "❯ 1. Yes", "2. No"];
     const live = ["DROP DATABASE", "Do you want to proceed?", "❯ 1. Yes", "2. No"];
@@ -119,7 +122,7 @@ describe("orbit answer choices", () => {
       if (selector === ":focus-visible") return focusVisible;
       return original.call(this, selector);
     });
-    const view = renderLayout([terminal("a"), terminal("b")]);
+    const view = renderLayout([terminal("a"), terminal("b")]).view;
     await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(2));
     const open = view.container.querySelector<HTMLElement>('.orbit-card[data-orbit-card-id="a"]')!.querySelector<HTMLElement>(".orbit-card-open")!;
     open.focus();
@@ -142,7 +145,7 @@ describe("orbit answer choices", () => {
       if (selector === ":focus-visible") return true;
       return original.call(this, selector);
     });
-    const view = renderLayout([terminal("a"), terminal("b")]);
+    const view = renderLayout([terminal("a"), terminal("b")]).view;
     await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(2));
     const open = view.container.querySelector<HTMLElement>('.orbit-card[data-orbit-card-id="a"]')!.querySelector<HTMLElement>(".orbit-card-open")!;
     open.focus();
@@ -156,13 +159,56 @@ describe("orbit answer choices", () => {
     expect(view.container.querySelector('.orbit-card[data-orbit-card-id="b"]')).toHaveClass("is-dimmed");
   });
 
+  it("shows up to three context lines command first and keeps the full context in the title", async () => {
+    writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
+    const view = renderLayout().view;
+    await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(1));
+    const lines = ["deploy prod", "first description", "second description", "third description", "Do you want to proceed?", "❯ 1. Yes", "2. No"];
+    tauri.liveBuffers.set("a", lines);
+    act(() => { publishTerminalLines("a", lines); markTerminalAttention("a"); });
+    const context = await waitFor(() => {
+      const node = view.container.querySelector(".orbit-card-context");
+      expect(node).toBeTruthy();
+      return node as HTMLElement;
+    });
+    expect(context.textContent).toBe("deploy prod\nfirst description\nsecond description");
+    expect(context.getAttribute("title")).toBe("deploy prod\nfirst description\nsecond description\nthird description");
+  });
+
+  it("portals the dialog into the app shell and unmounts it cleanly on Split and workspace switch while keeping the terminal node", async () => {
+    writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
+    writeSpaceDoc("w-other", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
+    const { view, props, setMode } = renderLayout([terminal("a"), terminal("b")]);
+    await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(2));
+    const appShell = view.container.querySelector<HTMLElement>(".app-shell")!;
+    const scrollport = view.container.querySelector<HTMLElement>(".terminal-layout-scrollport")!;
+    const nodeA = view.container.querySelector<HTMLElement>('[data-orbit-parking="a"] .terminal-instance');
+    expect(nodeA).toBeTruthy();
+    fireEvent.click(within(view.container.querySelector<HTMLElement>('.orbit-card[data-orbit-card-id="a"]')!).getByRole("button", { name: "Open terminal" }));
+    const dialog = await screen.findByRole("dialog", { name: "a" });
+    expect(scrollport.contains(dialog)).toBe(false);
+    expect(appShell.querySelector(".orbit-dialog-backdrop")?.parentElement).toBe(appShell);
+    expect(dialog.contains(nodeA)).toBe(true);
+    setMode("tiled");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(appShell.querySelector(".orbit-dialog-backdrop")).toBeNull();
+    await waitFor(() => expect(view.container.querySelector('.terminal-pane-frame[data-terminal-id="a"] .terminal-instance')).toBe(nodeA));
+    setMode("floating");
+    const reopened = await screen.findByRole("dialog", { name: "a" });
+    await waitFor(() => expect(reopened.querySelector(".terminal-instance")).toBe(nodeA));
+    view.rerender(<div className="app-shell"><TerminalWorkspaceLayout {...props} workspaceId="w-other" /></div>);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.querySelector(".orbit-dialog-backdrop")).toBeNull();
+    expect(nodeA?.isConnected).toBe(true);
+  });
+
   it("releases the lock when the write fails so the answer can be retried", async () => {
     writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
     tauri.invoke.mockImplementation(async (command: string) => {
       if (command === "write_terminal") throw new Error("closed");
       return command === "attach_terminal_output" ? { events: [], throughSequence: 0 } : undefined;
     });
-    const view = renderLayout();
+    const view = renderLayout().view;
     await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(1));
     const lines = ["Bash command", "Do you want to proceed?", "❯ 1. Yes", "2. No"];
     tauri.liveBuffers.set("a", lines);

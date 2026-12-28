@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import type { OrbitCardData, OrbitChoice } from "./orbitTypes";
 import { ArrowUpwardIcon, CloseFullscreenIcon, NorthEastIcon, SubdirectoryArrowRightIcon } from "./orbitIcons";
 import { PaneRenameInput } from "../TerminalPaneMenu";
@@ -136,7 +137,7 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, re
   if (card.parentId && parentName) links.push({ id: card.parentId, name: parentName, kind: "parent" });
   for (const child of cards) if (child.parentId === card.id) links.push({ id: child.id, name: child.name, kind: "child" });
 
-  return <div className="orbit-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+  const dialog = <div className="orbit-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <article ref={dialogRef} className="orbit-dialog" role="dialog" aria-modal="true" aria-labelledby={rename ? undefined : "orbit-dialog-title"} aria-label={rename ? card.name : undefined} tabIndex={-1}>
       <header className="orbit-dialog-header">
         <div className="orbit-dialog-heading">
@@ -175,4 +176,6 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, re
       </footer>}
     </article>
   </div>;
+  const portalHost = document.querySelector<HTMLElement>(".app-shell") ?? document.body;
+  return createPortal(dialog, portalHost);
 }

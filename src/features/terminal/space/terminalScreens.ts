@@ -173,11 +173,16 @@ export function readTerminalBuffer(id: string, maxLines = 64): TerminalBufferSna
   return { lines, lineCount, signature: `${lineCount}\u0001${lines.join("\n")}` };
 }
 
-/** The real number of lines in the terminal buffer, not the truncated preview lines. */
+/** The real number of lines in the terminal buffer up to the last non-empty line, not the padded screen rows. */
 export function terminalBufferLineCount(id: string): number {
   const buffer = entries.get(id)?.terminal.buffer?.active;
   const length = buffer?.length;
-  return typeof length === "number" && Number.isFinite(length) && length > 0 ? length : 0;
+  if (typeof length !== "number" || !Number.isFinite(length) || length <= 0) return 0;
+  for (let index = length - 1; index >= 0; index -= 1) {
+    const text = buffer?.getLine?.(index)?.translateToString(true) ?? "";
+    if (text.trim().length > 0) return index + 1;
+  }
+  return 0;
 }
 
 /** Reading one screen takes a few milliseconds, so a frame reads only what fits and leaves the rest to the next ones. */

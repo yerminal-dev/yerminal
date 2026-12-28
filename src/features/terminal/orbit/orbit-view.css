@@ -1,6 +1,7 @@
 /* Orbit view: port of the reference terminal orbit screen, scoped to .orbit-view. */
 
-.orbit-view {
+.orbit-view,
+.orbit-dialog-backdrop {
   --orbit-surface: #070a14;
   --orbit-surface-container-lowest: #0b1020;
   --orbit-surface-container-low: #11182e;
@@ -25,6 +26,8 @@
   --orbit-mars: #fb7185;
   --orbit-font-body: "Instrument Sans", "Segoe UI", sans-serif;
   --orbit-font-mono: "Red Hat Mono", "Consolas", monospace;
+}
+.orbit-view {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -44,10 +47,14 @@
   background-size: 380px 240px;
   -webkit-font-smoothing: antialiased;
 }
-.orbit-view, .orbit-view * { box-sizing: border-box; }
-.orbit-view :where(button) { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.orbit-view :where(h2, p) { margin: 0; }
-.orbit-view :where(button:focus-visible, [tabindex]:focus-visible) { outline: 2px solid var(--orbit-primary); outline-offset: 2px; }
+.orbit-view, .orbit-view *,
+.orbit-dialog-backdrop, .orbit-dialog-backdrop * { box-sizing: border-box; }
+.orbit-view :where(button),
+.orbit-dialog-backdrop :where(button) { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.orbit-view :where(h2, p),
+.orbit-dialog-backdrop :where(h2, p) { margin: 0; }
+.orbit-view :where(button:focus-visible, [tabindex]:focus-visible),
+.orbit-dialog-backdrop :where(button:focus-visible, [tabindex]:focus-visible) { outline: 2px solid var(--orbit-primary); outline-offset: 2px; }
 .orbit-icon { width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: middle; }
 .orbit-tabular { font-variant-numeric: tabular-nums; }
 
@@ -143,7 +150,7 @@
 .orbit-card-min:hover { background: var(--orbit-surface-container-high); }
 .orbit-card.is-satellite .orbit-card-min { width: var(--orbit-hit, 24px); height: var(--orbit-hit, 24px); color: var(--orbit-on-surface-variant); }
 .orbit-card-body { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; }
-.orbit-card-context { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 15px; font-weight: 400; color: var(--orbit-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orbit-card-context { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 15px; font-weight: 400; color: var(--orbit-on-surface-variant); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .orbit-card-task { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--orbit-on-surface); }
 .orbit-card-footer-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; }
 .orbit-card-open { min-height: var(--orbit-hit, 24px); display: inline-flex; align-items: center; gap: 4px; font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-primary); white-space: nowrap; cursor: pointer; }
@@ -157,8 +164,8 @@
 .orbit-choice:first-child { background: var(--orbit-warning); color: var(--orbit-on-warning); }
 .orbit-choice:hover { opacity: 0.9; }
 
-/* Terminal dialog. */
-.orbit-dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; padding: 24px; overflow: auto; background: rgba(7, 10, 20, 0.82); }
+/* Terminal dialog. Portalled into .app-shell, with the orbit tokens repeated on its root. */
+.orbit-dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; padding: 24px; overflow: auto; background: rgba(7, 10, 20, 0.82); color: var(--orbit-on-surface); font-family: var(--orbit-font-body); -webkit-font-smoothing: antialiased; }
 .orbit-dialog { flex: none; margin: auto; width: 100%; max-width: 768px; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; border: 1px solid var(--orbit-primary); background: var(--orbit-surface-container-lowest); outline: none; }
 .orbit-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--orbit-surface-container); border-bottom: 1px solid var(--orbit-outline-variant); }
 .orbit-dialog-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -182,11 +189,14 @@
 .orbit-dialog-terminal > * { width: 100%; height: 100%; min-height: 0; }
 .orbit-dialog-pane-host { position: relative; }
 .orbit-pane-parking[hidden] { display: none; }
-.orbit-view .orbit-dialog .pane-rename { flex: 1 1 220px; min-width: 120px; height: 28px; padding: 0 8px; border: 1px solid var(--orbit-outline-variant); border-radius: 4px; background: var(--orbit-surface); color: var(--orbit-on-surface); font-family: var(--orbit-font-mono); font-size: 18px; line-height: 24px; font-weight: 600; }
-.orbit-view .orbit-dialog .pane-rename:focus-visible { outline: 2px solid var(--orbit-primary); outline-offset: -2px; }
+.orbit-view .orbit-dialog .pane-rename,
+.orbit-dialog-backdrop .orbit-dialog .pane-rename { flex: 1 1 220px; min-width: 120px; height: 28px; padding: 0 8px; border: 1px solid var(--orbit-outline-variant); border-radius: 4px; background: var(--orbit-surface); color: var(--orbit-on-surface); font-family: var(--orbit-font-mono); font-size: 18px; line-height: 24px; font-weight: 600; }
+.orbit-view .orbit-dialog .pane-rename:focus-visible,
+.orbit-dialog-backdrop .orbit-dialog .pane-rename:focus-visible { outline: 2px solid var(--orbit-primary); outline-offset: -2px; }
 .orbit-dialog-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: rgba(69, 26, 3, 0.4); border-top: 1px solid var(--orbit-warning); }
 .orbit-dialog-choices .orbit-choice { flex: 0 0 auto; padding: 6px 12px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .orbit-view *, .orbit-view *::before, .orbit-view *::after { animation: none !important; transition: none !important; }
+  .orbit-view *, .orbit-view *::before, .orbit-view *::after,
+  .orbit-dialog-backdrop *, .orbit-dialog-backdrop *::before, .orbit-dialog-backdrop *::after { animation: none !important; transition: none !important; }
 }
