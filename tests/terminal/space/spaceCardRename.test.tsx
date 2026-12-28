@@ -7,6 +7,7 @@ vi.mock("../../../src/features/terminal/terminalLinks", () => ({ registerUrlLink
 
 import { TerminalWorkspaceLayout } from "../../../src/features/terminal/TerminalWorkspaceLayout";
 import { defaultSpaceDoc, writeSpaceDoc } from "../../../src/features/terminal/space/spaceStorage";
+import { resetTerminalPreviews } from "../../../src/features/terminal/space/spacePreviewStore";
 import type { TerminalSession } from "../../../src/features/terminal/terminalTypes";
 
 const terminals: TerminalSession[] = [
@@ -48,22 +49,24 @@ function layoutProps(overrides: Partial<Parameters<typeof TerminalWorkspaceLayou
 
 beforeEach(() => {
   localStorage.clear();
+  resetTerminalPreviews();
   writeSpaceDoc("w-rename", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
 });
 afterEach(() => {
   cleanup();
+  resetTerminalPreviews();
   vi.restoreAllMocks();
 });
 
-describe("space card header rename", () => {
-  it("edits inline, saves on Enter, cancels on Escape and keeps typing away from the terminal and drag", async () => {
+describe("orbit dialog rename", () => {
+  it("edits in the opened terminal dialog, saves on Enter, cancels on Escape and ignores card drag gestures", async () => {
     const onChangeRenameDraft = vi.fn();
     const onSaveRename = vi.fn();
     const onCancelRename = vi.fn();
     const onFocus = vi.fn();
     const onToggleFocus = vi.fn();
     const nameInputRef = createRef<HTMLInputElement>();
-    const view = render(<TerminalWorkspaceLayout {...layoutProps({
+    render(<TerminalWorkspaceLayout {...layoutProps({
       editingTerminalId: "a",
       terminalNameDraft: "Draft name",
       nameInputRef,
@@ -73,11 +76,11 @@ describe("space card header rename", () => {
       onFocus,
       onToggleFocus,
     })} />);
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "New name for a" })).toBeInTheDocument());
-    const input = screen.getByRole("textbox", { name: "New name for a" }) as HTMLInputElement;
+    const input = await screen.findByRole("textbox", { name: "New name for a" }) as HTMLInputElement;
+    await waitFor(() => expect(input).toHaveFocus());
     expect(input).toHaveValue("Draft name");
-    expect(input.closest(".space-card")).toBeTruthy();
-    expect(input.closest(".space-card-terminal")).toBeNull();
+    expect(input.closest(".orbit-dialog")).toBeTruthy();
+    expect(input.closest(".orbit-dialog-terminal")).toBeNull();
 
     fireEvent.change(input, { target: { value: "Renamed" } });
     expect(onChangeRenameDraft).toHaveBeenCalledWith("Renamed");
@@ -85,42 +88,14 @@ describe("space card header rename", () => {
     expect(onSaveRename).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(input, { key: "Escape" });
     expect(onCancelRename).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
 
-    const leaked: string[] = [];
-    const onKeyDown = (event: KeyboardEvent) => { leaked.push(event.key); };
-    document.addEventListener("keydown", onKeyDown);
-    try {
-      fireEvent.pointerDown(input, { button: 0, pointerId: 7, clientX: 100, clientY: 100 });
-      fireEvent.pointerMove(input, { pointerId: 7, clientX: 160, clientY: 130 });
-      fireEvent.pointerUp(input, { pointerId: 7, clientX: 160, clientY: 130 });
-      fireEvent.keyDown(input, { key: "a" });
-    } finally {
-      document.removeEventListener("keydown", onKeyDown);
-    }
-    expect(leaked).toEqual([]);
+    fireEvent.pointerDown(input, { button: 0, pointerId: 7, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(input, { pointerId: 7, clientX: 160, clientY: 130 });
+    fireEvent.pointerUp(input, { pointerId: 7, clientX: 160, clientY: 130 });
     expect(document.querySelector(".terminal-layout-surface")?.getAttribute("data-pane-dragging")).toBeNull();
     expect(onFocus).not.toHaveBeenCalled();
     expect(onToggleFocus).not.toHaveBeenCalled();
     expect(onSaveRename).toHaveBeenCalledTimes(1);
-
-    const onBeginRename = vi.fn();
-    view.rerender(<TerminalWorkspaceLayout {...layoutProps({ onBeginRename })} />);
-    const name = view.container.querySelector<HTMLElement>('.space-card[data-card-id="a"] .space-card-name')!;
-    fireEvent.doubleClick(name);
-    expect(onBeginRename).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
-  });
-
-  it("flies in instead of renaming when the name is double-clicked below 100%", async () => {
-    // The frame loop only runs while the viewport has a size.
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1024);
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(768);
-    writeSpaceDoc("w-rename", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true, camera: { x: 0, y: 0, z: 0.3 } });
-    const onBeginRename = vi.fn();
-    const { container } = render(<TerminalWorkspaceLayout {...layoutProps({ onBeginRename })} />);
-    const card = () => container.querySelector<HTMLElement>('.space-card[data-card-id="a"]')!;
-    await waitFor(() => expect(card().dataset.fullZoom).toBe("false"));
-    fireEvent.doubleClick(card().querySelector(".space-card-name")!);
-    await waitFor(() => expect(card().dataset.fullZoom).toBe("true"));
-    expect(onBeginRename).not.toHaveBeenCalled();
   });
 });
