@@ -12,12 +12,13 @@ export type BuildOrbitCardsInput = {
   linesOf: (id: string) => readonly string[];
   now: number;
   lineCountOf?: (id: string) => number;
+  isActive?: (id: string) => boolean;
 };
 
-function resolveStatus(terminal: TerminalSession, attention: boolean): OrbitStatus {
+function resolveStatus(terminal: TerminalSession, attention: boolean, hasLiveDescendant: boolean, outputActive: () => boolean): OrbitStatus {
   if (attention || terminal.agentStatus === "waiting") return "waiting";
   if (terminal.exited || terminal.agentStatus === "exited" || terminal.agentStatus === "reported") return "done";
-  if (!terminal.profileId) return "idle";
+  if (!terminal.profileId) return hasLiveDescendant || outputActive() ? "running" : "idle";
   return "running";
 }
 
@@ -86,11 +87,38 @@ function countOf(id: string, lines: readonly string[], lineCountOf?: (id: string
   return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
 }
 
+function isLiveDescendantCandidate(terminal: TerminalSession): boolean {
+  return !terminal.exited && (terminal.agentStatus === undefined || terminal.agentStatus === "running" || terminal.agentStatus === "waiting");
+}
+
 export function buildOrbitCards(input: BuildOrbitCardsInput): OrbitCardData[] {
-  const { terminals, attentionIds, linesOf, now, lineCountOf } = input;
+  const { terminals, attentionIds, linesOf, now, lineCountOf, isActive } = input;
   const minimizedSet = new Set(input.minimizedIds);
   const byId = new Map<string, TerminalSession>();
-  for (const terminal of terminals) byId.set(terminal.id, terminal);
+  const children = new Map<string, string[]>();
+  for (const terminal of terminals) {
+    byId.set(terminal.id, terminal);
+    const parentId = parentIdOf(terminal);
+    if (!parentId) continue;
+    const list = children.get(parentId);
+    if (list) list.push(terminal.id);
+    else children.set(parentId, [terminal.id]);
+  }
+  const hasLiveDescendant = (id: string): boolean => {
+    const stack = [...(children.get(id) ?? [])];
+    const seen = new Set<string>([id]);
+    while (stack.length > 0) {
+      const childId = stack.pop()!;
+      if (seen.has(childId)) continue;
+      seen.add(childId);
+      const child = byId.get(childId);
+      if (!child) continue;
+      if (isLiveDescendantCandidate(child)) return true;
+      const next = children.get(childId);
+      if (next) stack.push(...next);
+    }
+    return false;
+  };
 
   const satelliteById = new Map<string, boolean>();
   const linesById = new Map<string, readonly string[]>();
@@ -109,7 +137,7 @@ export function buildOrbitCards(input: BuildOrbitCardsInput): OrbitCardData[] {
   }
 
   return terminals.map((terminal) => {
-    const status = resolveStatus(terminal, attentionIds.has(terminal.id));
+    const status = resolveStatus(terminal, attentionIds.has(terminal.id), hasLiveDescendant(terminal.id), () => isActive?.(terminal.id) === true);
     const lines = linesById.get(terminal.id) ?? [];
     const prompt = status === "waiting" ? parseOrbitPrompt(lines) : null;
     const choices: readonly OrbitChoice[] = prompt?.choices ?? [];

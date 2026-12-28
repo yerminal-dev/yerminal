@@ -23,6 +23,7 @@ function build(
     lines?: Record<string, readonly string[]>;
     now?: number;
     lineCountOf?: (id: string) => number;
+    isActive?: (id: string) => boolean;
   } = {},
 ) {
   const lines = options.lines ?? {};
@@ -33,6 +34,7 @@ function build(
     linesOf: (id) => lines[id] ?? [],
     now: options.now ?? NOW,
     ...(options.lineCountOf ? { lineCountOf: options.lineCountOf } : {}),
+    ...(options.isActive ? { isActive: options.isActive } : {}),
   });
 }
 
@@ -205,6 +207,65 @@ describe("buildOrbitCards", () => {
     ]);
     expect(fallbackName[0].parentName).toBe("closed parent");
     expect(fallbackName[0].satellite).toBe(false);
+  });
+
+
+  it("returns no cards for no terminals", () => {
+    expect(build([])).toEqual([]);
+  });
+
+  it("treats a plain shell as running only from a live descendant", () => {
+    const root = terminal({ id: "root", openedAt: NOW - 180_000 });
+    const child = terminal({ id: "child", parentId: "root", agentStatus: "running" });
+    expect(build([root])[0].status).toBe("idle");
+    expect(build([root, child])[0].status).toBe("running");
+    expect(build([root, child])[0].time).toBe("3m");
+    expect(build([terminal({ id: "root", parentId: "root" })])[0].status).toBe("idle");
+    expect(build([terminal({ id: "plain", parentId: "root" }), root])[0].status).toBe("idle");
+    expect(build([root, terminal({ id: "waits", parentId: "root", agentStatus: "waiting" }), ])[0].status).toBe("running");
+    expect(build([root, terminal({ id: "plain", parentId: "root" })])[0].status).toBe("running");
+    expect(build([root, terminal({ id: "exited", parentId: "root", exited: true, agentStatus: "running" })])[0].status).toBe("idle");
+    expect(build([root, terminal({ id: "reported", parentId: "root", agentStatus: "reported" })])[0].status).toBe("idle");
+    expect(build([root, terminal({ id: "waiting", parentId: "root", agentStatus: "waiting" })])[0].status).toBe("running");
+  });
+
+  it("counts a running grandchild even when its parent is reported and counts minimised children", () => {
+    const root = terminal({ id: "root", openedAt: NOW - 60_000 });
+    const child = terminal({ id: "child", parentId: "root", agentStatus: "reported" });
+    const grandchild = terminal({ id: "grand", parentId: "child", agentStatus: "running" });
+    expect(build([root, child, grandchild])[0].status).toBe("running");
+    expect(build([root, child, grandchild], { minimizedIds: ["child", "grand"] })[0].status).toBe("running");
+    expect(build([root, terminal({ id: "minimised", parentId: "root", agentStatus: "running" })], { minimizedIds: ["minimised"] })[0].status).toBe("running");
+    expect(build([root, terminal({ id: "exited", parentId: "root", exited: true }), terminal({ id: "grand", parentId: "exited", agentStatus: "running" })])[0].status).toBe("running");
+  });
+
+  it("does not hang on a parent cycle", () => {
+    const cards = build([
+      terminal({ id: "a", parentId: "b" }),
+      terminal({ id: "b", parentId: "a" }),
+    ]);
+    expect(cards.map((card) => [card.id, card.status])).toEqual([["a", "running"], ["b", "running"]]);
+  });
+
+  it("uses output activity for plain shells and keeps profile agents unchanged", () => {
+    const shell = terminal({ id: "shell", openedAt: NOW - 120_000 });
+    expect(build([shell])[0]).toMatchObject({ status: "idle", time: "Idle" });
+    expect(build([shell], { lines: { shell: ["user@host:~$ "] } })[0]).toMatchObject({ status: "idle", time: "Idle" });
+    expect(build([shell], { isActive: () => true })[0]).toMatchObject({ status: "running", time: "2m" });
+    expect(build([terminal({ id: "shell" })], { isActive: () => true })[0].time).toBe("");
+    expect(build([terminal({ id: "agent", profileId: "p", agentStatus: "running" })], { isActive: () => false })[0].status).toBe("running");
+    expect(build([terminal({ id: "wait", profileId: "p", agentStatus: "waiting" })], { isActive: () => true })[0].status).toBe("waiting");
+    expect(build([terminal({ id: "done", profileId: "p", agentStatus: "reported" })], { isActive: () => true })[0].status).toBe("done");
+  });
+
+  it("lets attention win over activity and keeps running shells out of minimise idle", () => {
+    const cards = build([
+      terminal({ id: "busy", openedAt: NOW - 60_000 }),
+      terminal({ id: "asked", openedAt: NOW - 60_000 }),
+      terminal({ id: "idle", openedAt: NOW - 60_000 }),
+    ], { attentionIds: ["asked"], isActive: (id) => id === "busy" || id === "asked" });
+    expect(cards.map((card) => [card.id, card.status])).toEqual([["busy", "running"], ["asked", "waiting"], ["idle", "idle"]]);
+    expect(minimizeIdle(cards)).toEqual(["idle"]);
   });
 
   it("re-exports the idle toggle for callers of the card module", () => {

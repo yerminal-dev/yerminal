@@ -195,6 +195,52 @@ describe("orbit answer choices", () => {
     await waitFor(() => expect(within(view.container.querySelector<HTMLElement>(".orbit-card")!).getByRole("button", { name: "1. Yes" })).toBeInTheDocument(), { timeout: 1500 });
   });
 
+
+  it("marks a plain shell running on output activity and returns it to idle after the activity expires", async () => {
+    writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
+    const view = renderLayout([terminal("a")]).view;
+    await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(1));
+    const now = Date.now();
+    publishTerminalLines("a", ["working"], now - 8_500);
+    publishTerminalLines("a", ["still working"], now - 500);
+    await waitFor(() => expect(view.container.querySelector<HTMLElement>(".orbit-card")?.getAttribute("data-status")).toBe("running"), { timeout: 1500 });
+    await waitFor(() => expect(view.container.querySelector<HTMLElement>(".orbit-card")?.getAttribute("data-status")).toBe("idle"), { timeout: 2500 });
+  });
+
+  it("keeps the terminal open in the dialog inactive and re-evaluates activity after the page becomes visible", async () => {
+    writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
+    const first = renderLayout([terminal("a")]).view;
+    await waitFor(() => expect(first.container.querySelectorAll(".orbit-card")).toHaveLength(1));
+    const card = first.container.querySelector<HTMLElement>(".orbit-card")!;
+    fireEvent.click(within(card).getByRole("button", { name: "Open terminal" }));
+    const dialog = await screen.findByRole("dialog", { name: "a" });
+    let now = Date.now();
+    publishTerminalLines("a", ["echo one"], now - 5_000);
+    publishTerminalLines("a", ["echo two"], now - 500);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+    expect(card.getAttribute("data-status")).toBe("idle");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Back to orbit" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(card.getAttribute("data-status")).toBe("running"), { timeout: 1500 });
+    cleanup();
+    resetTerminalPreviews();
+
+    const second = renderLayout([terminal("a")]).view;
+    await waitFor(() => expect(second.container.querySelectorAll(".orbit-card")).toHaveLength(1));
+    now = Date.now();
+    publishTerminalLines("a", ["work one"], now - 9_000);
+    publishTerminalLines("a", ["work two"], now - 100);
+    await waitFor(() => expect(second.container.querySelector<HTMLElement>(".orbit-card")?.getAttribute("data-status")).toBe("running"), { timeout: 1500 });
+    let hidden = true;
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
+    expect(second.container.querySelector<HTMLElement>(".orbit-card")?.getAttribute("data-status")).toBe("running");
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(second.container.querySelector<HTMLElement>(".orbit-card")?.getAttribute("data-status")).toBe("idle"), { timeout: 1500 });
+  });
+
   it("portals the dialog into the app shell and unmounts it cleanly on Split and workspace switch while keeping the terminal node", async () => {
     writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
     writeSpaceDoc("w-other", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
