@@ -3,18 +3,16 @@ import { invoke } from "@tauri-apps/api/core";
 import type { TerminalSession } from "../terminalTypes";
 import type { TerminalLayoutMode } from "../space/spaceTypes";
 import { readSpaceDoc, writeSpaceDoc } from "../space/spaceStorage";
-import { getTerminalPreviewLines, subscribeTerminalPreview } from "../space/spacePreviewStore";
+import { getTerminalPreviewLines, publishTerminalLines, subscribeTerminalPreview } from "../space/spacePreviewStore";
 import { readTerminalBuffer, terminalBufferLineCount } from "../space/terminalScreens";
 import { setSpaceNavigation } from "../space/spaceNavigation";
 import { setSpaceLook } from "../space/spaceViewStore";
 import { clearTerminalAttention, useTerminalAttentionIds } from "../terminalAttentionStore";
 import { buildOrbitCards, minimizeIdle } from "./orbitCards";
-import { parseOrbitPrompt, sameOrbitPrompt } from "./orbitChoices";
+import { parseOrbitPrompt, sameOrbitPrompt, type OrbitPrompt } from "./orbitChoices";
 import { readOrbitPrefs, writeOrbitPrefs } from "./orbitPrefs";
 import { createOrbitEngine } from "./orbitEngine";
 import type { OrbitCardData, OrbitChoice, OrbitEngine, OrbitPrefs } from "./orbitTypes";
-
-type OrbitPrompt = NonNullable<ReturnType<typeof parseOrbitPrompt>>;
 import { OrbitView } from "./OrbitView";
 
 type ModeArgs = {
@@ -59,7 +57,7 @@ function sameCard(first: OrbitCardData, second: OrbitCardData): boolean {
     && first.status === second.status && first.time === second.time && first.task === second.task
     && first.lineCount === second.lineCount && first.parentId === second.parentId
     && first.parentName === second.parentName && first.satellite === second.satellite
-    && first.childCount === second.childCount && first.minimized === second.minimized
+    && first.context === second.context && first.childCount === second.childCount && first.minimized === second.minimized
     && sameChoices(first.choices, second.choices);
 }
 
@@ -129,7 +127,7 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
   const [cards, setCards] = useState<readonly OrbitCardData[]>(() => buildOrbitCards({
     terminals, attentionIds, minimizedIds: prefs.minimizedIds, linesOf: getTerminalPreviewLines, lineCountOf: terminalBufferLineCount, now: Date.now(),
   }));
-  const answeredRef = useRef(new Map<string, { prompt: OrbitPrompt; signature: string }>());
+  const answeredRef = useRef(new Map<string, OrbitPrompt>());
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
   const previewTimerRef = useRef<number | null>(null);
@@ -143,7 +141,8 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     });
     for (const [id, lock] of [...answeredRef.current]) {
       const snapshot = readTerminalBuffer(id);
-      if (!snapshot || snapshot.signature !== lock.signature) { answeredRef.current.delete(id); continue; }
+      const live = snapshot ? parseOrbitPrompt(snapshot.lines) : null;
+      if (!live || !sameOrbitPrompt(live, lock)) { answeredRef.current.delete(id); continue; }
       next = next.map((card) => card.id === id && card.choices.length > 0 ? { ...card, choices: [] } : card);
     }
     const merged = mergeCards(cardsRef.current, next);
@@ -195,20 +194,28 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     const snapshot = readTerminalBuffer(id);
     const livePrompt = snapshot ? parseOrbitPrompt(snapshot.lines) : null;
     const card = cardsRef.current.find((item) => item.id === id);
-    if (!snapshot || !livePrompt || !card || card.status !== "waiting" || card.choices.length < 2) return;
-    const shown: OrbitPrompt = { question: card.task, choices: card.choices };
-    if (!sameOrbitPrompt(livePrompt, shown)) return;
+    if (!snapshot) return;
+    const shown: OrbitPrompt | null = card && card.status === "waiting" && card.choices.length >= 2
+      ? { context: card.context ?? "", question: card.task, choices: card.choices }
+      : null;
+    if (!livePrompt || !shown || !sameOrbitPrompt(livePrompt, shown)) {
+      publishTerminalLines(id, snapshot.lines.slice(-32));
+      rebuildNow();
+      return;
+    }
     const option = livePrompt.choices.find((item) => item.input === choice.input && item.label === choice.label);
     if (!option) return;
-    answeredRef.current.set(id, { prompt: livePrompt, signature: snapshot.signature });
+    answeredRef.current.set(id, livePrompt);
     const hiddenCards = cardsRef.current.map((item) => item.id === id ? { ...item, choices: [] } : item);
     cardsRef.current = hiddenCards;
     setCards(hiddenCards);
     clearTerminalAttention(id);
     void invoke("write_terminal", { sessionId: id, data: option.input }).catch((error: unknown) => {
+      answeredRef.current.delete(id);
+      rebuildNow();
       onLinkHintRef.current?.(`Could not send choice: ${String(error)}`);
     });
-  }, []);
+  }, [rebuildNow]);
   const onCardMenu = useCallback((id: string, event: ReactMouseEvent) => {
     const terminal = terminalsRef.current.find((item) => item.id === id);
     if (terminal) openPaneMenu(terminal, event);

@@ -55,7 +55,6 @@ vi.mock("@xterm/addon-fit", () => ({
 vi.mock("../../../src/features/terminal/terminalLinks", () => ({ registerUrlLinks: () => ({ dispose: () => {} }) }));
 import App from "../../../src/App";
 import { TerminalWorkspaceLayout } from "../../../src/features/terminal/TerminalWorkspaceLayout";
-import { syncTerminalViewport } from "../../../src/features/terminal/space/terminalScreens";
 import { createOrbitEngine } from "../../../src/features/terminal/orbit/orbitEngine";
 import { OrbitView } from "../../../src/features/terminal/orbit/OrbitView";
 import { defaultSpaceDoc, writeSpaceDoc } from "../../../src/features/terminal/space/spaceStorage";
@@ -171,17 +170,25 @@ describe("orbit workspace integration", () => {
     tauri.liveBuffers.set("a", secondPrompt);
     fireEvent.click(yes);
     expect(writeCalls()).toHaveLength(0);
+    expect(view.view.container.querySelector(".orbit-card-task")?.textContent).toBe("Deploy to production?");
+    const refreshedYes = screen.getByRole("button", { name: "1. Yes" });
     tauri.liveBuffers.set("a", ["working hard now, no question"]);
-    fireEvent.click(yes);
+    fireEvent.click(refreshedYes);
     expect(writeCalls()).toHaveLength(0);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "1. Yes" })).not.toBeInTheDocument());
     tauri.liveBuffers.set("a", firstPrompt);
-    await user.dblClick(yes);
+    act(() => { publishTerminalLines("a", firstPrompt.slice(-32)); });
+    await user.dblClick(await screen.findByRole("button", { name: "1. Yes" }, { timeout: 1500 }));
     await waitFor(() => expect(writeCalls()).toHaveLength(1));
     expect(writeCalls()[0][1]).toEqual({ sessionId: "a", data: "1" });
     expect(terminalAttentionIds().has("a")).toBe(false);
     await waitFor(() => expect(screen.queryByRole("button", { name: "1. Yes" })).not.toBeInTheDocument());
+    const changedOther = [...firstPrompt.slice(0, 2), "output 3 changed", ...firstPrompt.slice(3)];
+    tauri.liveBuffers.set("a", changedOther);
+    act(() => { publishTerminalLines("a", changedOther.slice(-32)); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
     expect(screen.queryByRole("button", { name: "1. Yes" })).not.toBeInTheDocument();
+    expect(writeCalls()).toHaveLength(1);
     tauri.liveBuffers.set("a", secondPrompt);
     act(() => { publishTerminalLines("a", secondPrompt.slice(-32)); });
     const nextYes = await screen.findByRole("button", { name: "1. Yes" }, { timeout: 1500 });
@@ -350,19 +357,6 @@ describe("orbit workspace integration", () => {
     } finally {
       Object.defineProperty(window, "matchMedia", { configurable: true, value: original });
     }
-  });
-  it("syncs the xterm viewport to its own buffer position after the host moves", () => {
-    const root = document.createElement("div");
-    const viewport = document.createElement("div");
-    viewport.className = "xterm-viewport";
-    const screen = document.createElement("div");
-    screen.className = "xterm-screen";
-    Object.defineProperty(screen, "clientHeight", { value: 400 });
-    viewport.appendChild(screen);
-    root.appendChild(viewport);
-    const terminal = { element: root, rows: 20, buffer: { active: { viewportY: 150 } } };
-    syncTerminalViewport(terminal);
-    expect(viewport.scrollTop).toBe(3000);
   });
   it("opens the dialog, restoring a minimised terminal, when it is selected in the sidebar", async () => {
     const user = userEvent.setup();

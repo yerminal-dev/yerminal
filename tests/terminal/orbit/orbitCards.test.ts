@@ -132,6 +132,7 @@ describe("buildOrbitCards", () => {
       },
     });
     expect(cards[0].task).toBe("Approve changes to src/routes.ts?");
+    expect(cards[0].context).toBe("Working...");
     expect(cards[0].choices).toEqual([{ label: "Yes", input: "1" }, { label: "No", input: "2" }]);
     expect(cards[1].task).toBe("Running checks");
     expect(cards[1].choices).toEqual([]);

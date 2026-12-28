@@ -23,6 +23,7 @@ type Props = {
 export const OrbitCard = memo(function OrbitCard({ card, parentName, dimmed, dragging, compact = false, onHoverChange, onFocusChange, onOpen, onMinimize, onChoice, onMenu, onPointerDown, onPointerMove, onPointerUp, onPointerCancel }: Props) {
   const isCompact = card.satellite || compact;
   const className = "orbit-card" + (isCompact ? " is-satellite" : "") + (dimmed ? " is-dimmed" : "") + (dragging ? " is-dragging" : "");
+  const contextLine = card.context?.split("\n").map((line) => line.trim()).filter(Boolean).pop() ?? "";
   const stop = (event: ReactMouseEvent) => event.stopPropagation();
   const minimizeButton = <button type="button" className="orbit-card-min" title="Minimise" aria-label={`Minimise ${card.name}`} onClick={(event) => { stop(event); onMinimize(card.id); }}>
     <NorthEastIcon />
@@ -36,7 +37,14 @@ export const OrbitCard = memo(function OrbitCard({ card, parentName, dimmed, dra
     aria-label={card.name}
     onPointerEnter={() => onHoverChange(card.id, true)}
     onPointerLeave={() => onHoverChange(card.id, false)}
-    onFocus={() => onFocusChange?.(card.id, true)}
+    onFocus={(event) => {
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      const restore = target?.closest<HTMLElement>("[data-orbit-focus-restore]")?.dataset.orbitFocusRestore;
+      if (restore === "pointer") return;
+      let visible = restore === "keyboard";
+      if (!visible && target) { try { visible = target.matches(":focus-visible"); } catch { visible = true; } }
+      if (visible) onFocusChange?.(card.id, true);
+    }}
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget instanceof Node ? event.relatedTarget : null)) onFocusChange?.(card.id, false); }}
     onPointerDown={(event) => onPointerDown(card, event)}
     onPointerMove={(event) => onPointerMove(card, event)}
@@ -86,6 +94,7 @@ export const OrbitCard = memo(function OrbitCard({ card, parentName, dimmed, dra
           </div>
         </header>
         <div className="orbit-card-body">
+          {contextLine && <p className="orbit-card-context" title={card.context}>{contextLine}</p>}
           {card.task && <p className="orbit-card-task">{card.task}</p>}
           <div className="orbit-card-footer-row">
             <button type="button" className="orbit-card-open" onClick={(event) => { stop(event); onOpen(card.id); }}><OpenFullscreenIcon /><span>Open terminal</span></button>

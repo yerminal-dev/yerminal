@@ -8,6 +8,7 @@ describe("orbit prompt parser", () => {
       "❯ 1. Yes",
       "  2. No",
     ])).toEqual({
+      context: "",
       question: "Do you want to proceed?",
       choices: [
         { label: "Yes", input: "1" },
@@ -30,6 +31,7 @@ describe("orbit prompt parser", () => {
       "  2. second option",
       "  3. third option",
       "  4. fourth option",
+      "Esc to cancel",
     ])).toEqual([
       { label: "first option", input: "1" },
       { label: "second option", input: "2" },
@@ -197,12 +199,58 @@ describe("orbit prompt parser", () => {
     expect(parseOrbitChoices(["Question?", "prefix ❯ 1. yes", "prefix 2. no"])).toEqual([]);
   });
 
-  it("compares prompts by question and all options", () => {
+  it("returns up to eight context lines above the question and ignores box borders and inner blanks", () => {
+    const plain = parseOrbitPrompt([
+      "line 1", "line 2", "line 3", "line 4", "line 5", "line 6", "line 7", "line 8", "line 9",
+      "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ]);
+    expect(plain?.context).toBe("line 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9");
+    const boxed = parseOrbitPrompt([
+      "Bash command",
+      "╭────────────────╮",
+      "│                │",
+      "│ Do you want to proceed? │",
+      "│ ❯ 1. Yes       │",
+      "│   2. No        │",
+      "╰────────────────╯",
+    ]);
+    expect(boxed?.context).toBe("Bash command");
+    const separated = parseOrbitPrompt(["old output", "", "Do you want to proceed?", "❯ 1. Yes", "  2. No"]);
+    expect(separated?.context).toBe("");
+  });
+
+  it("recognises Tab/Arrow navigation hints", () => {
+    expect(parseOrbitChoices([
+      "Do you want to proceed?",
+      "❯ 1. Yes",
+      "  2. No",
+      "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+    ])).toEqual([{ label: "Yes", input: "1" }, { label: "No", input: "2" }]);
+  });
+
+  it("rejects ambiguous quote markers and short indent continuations", () => {
+    expect(parseOrbitChoices([
+      "Reply to this:",
+      "> 1. use redis",
+      "2. keep it simple",
+    ])).toEqual([]);
+    expect(parseOrbitChoices([
+      "Do you want to proceed?",
+      "❯ 1. a",
+      "2. b",
+      "   ok running now",
+    ])).toEqual([]);
+  });
+
+  it("compares prompts by context, question and all options", () => {
     const prompt = parseOrbitPrompt(["Proceed?", "❯ 1. Yes", "  2. No"]);
     expect(sameOrbitPrompt(prompt, prompt)).toBe(true);
     expect(sameOrbitPrompt(prompt, parseOrbitPrompt(["Proceed?", "  1. Yes", "❯ 2. No"]))).toBe(true);
     expect(sameOrbitPrompt(prompt, parseOrbitPrompt(["Deploy?", "❯ 1. Yes", "  2. No"]))).toBe(false);
     expect(sameOrbitPrompt(prompt, parseOrbitPrompt(["Proceed?", "❯ 1. Yes", "  2. Not now"]))).toBe(false);
+    const withContext = parseOrbitPrompt(["Bash command", "Proceed?", "❯ 1. Yes", "  2. No"]);
+    expect(sameOrbitPrompt(prompt, withContext)).toBe(false);
+    expect(sameOrbitPrompt(withContext, withContext)).toBe(true);
     expect(sameOrbitPrompt(prompt, null)).toBe(false);
     expect(sameOrbitPrompt(null, null)).toBe(true);
   });

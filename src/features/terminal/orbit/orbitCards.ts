@@ -129,6 +129,7 @@ export function buildOrbitCards(input: BuildOrbitCardsInput): OrbitCardData[] {
       status,
       time,
       task,
+      ...(prompt?.context ? { context: prompt.context } : {}),
       lineCount: countOf(terminal.id, lines, lineCountOf),
       choices,
       ...(parentId ? { parentId } : {}),

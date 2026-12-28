@@ -1,6 +1,6 @@
 import type { OrbitChoice } from "./orbitTypes";
 
-export type OrbitPrompt = { question: string; choices: readonly OrbitChoice[] };
+export type OrbitPrompt = { context: string; question: string; choices: readonly OrbitChoice[] };
 
 type Frame = { text: string; inner: string; boxed: boolean };
 
@@ -10,7 +10,7 @@ const BORDER_ONLY = /^[\s╭╮╰╯┌┐└┘├┤┬┴┼─━═╌╍�
 const BOX_CORNER = /[╭╮╰╯┌┐└┘]/;
 const SELECTION_MARKER = /^[❯›>][ \t]*/;
 const NUMBERED = /^([1-9])[.)][ \t]+(.+)$/;
-const KEY_TOKEN = "(?:esc(?:ape)?|enter|return|tab|shift\\+tab|space|home|end|page ?up|page ?down|arrows?|arrow keys?|up\\/down|left\\/right|[↑↓←→/]+|(?:ctrl|cmd|alt|shift)\\+[^\\s]+)";
+const KEY_TOKEN = "(?:esc(?:ape)?|enter|return|tab\\s*\\/\\s*(?:arrow keys?|arrows?)|tab|shift\\+tab|space|home|end|page ?up|page ?down|arrows?|arrow keys?|up\\/down|left\\/right|[↑↓←→/]+|(?:ctrl|cmd|alt|shift)\\+[^\\s]+)";
 const HINT_SEGMENT = new RegExp(`^(?:press\\s+|use\\s+)?${KEY_TOKEN}(?:\\s+(?:keys?|or\\s+${KEY_TOKEN}))?\\s+to\\s+[a-z][a-z0-9 ,/'()-]*$`, "i");
 
 function unframe(raw: string): Frame {
@@ -37,21 +37,22 @@ function isKeyHint(raw: string): boolean {
   return parts.length > 0 && parts.every((part) => HINT_SEGMENT.test(part));
 }
 
-type ParsedOption = { number: number; label: string; marker: boolean };
+type ParsedOption = { number: number; label: string; marker: string | null; boxed: boolean };
 
 function parseOptionLine(raw: string): ParsedOption | null {
-  let text = unframe(raw).text;
-  let marker = false;
+  const frame = unframe(raw);
+  let text = frame.text;
+  let marker: string | null = null;
   const markerMatch = text.match(SELECTION_MARKER);
   if (markerMatch) {
-    marker = true;
+    marker = markerMatch[0].trimStart().charAt(0);
     text = text.slice(markerMatch[0].length).trimStart();
   }
   const match = text.match(NUMBERED);
   if (!match) return null;
   const label = (match[2] ?? "").trim();
   if (!label) return null;
-  return { number: Number(match[1]), label, marker };
+  return { number: Number(match[1]), label, marker, boxed: frame.boxed };
 }
 
 function indentOf(raw: string): number {
@@ -66,6 +67,7 @@ function isContinuationCandidate(raw: string): boolean {
 }
 
 function continuationTexts(raws: readonly string[], ownerRaw: string): string[] | null {
+  if (raws.length > 0 && unframe(ownerRaw).text.trim().length < 12) return null;
   const ownerIndent = indentOf(ownerRaw);
   const texts: string[] = [];
   for (const raw of raws) {
@@ -75,18 +77,17 @@ function continuationTexts(raws: readonly string[], ownerRaw: string): string[] 
   return texts;
 }
 
-function parseBlock(tail: readonly string[]): { question: string; options: ParsedOption[] } | null {
+function parseBlock(tail: readonly string[]): { context: string; question: string; options: ParsedOption[] } | null {
   let end = tail.length - 1;
+  let sawBox = false, sawHint = false;
   while (end >= 0) {
     const raw = tail[end] ?? "";
-    if (raw.trim() === "" || isBoxBorder(raw) || isKeyHint(raw)) {
-      end -= 1;
-      continue;
-    }
-    break;
+    if (raw.trim() === "") end -= 1;
+    else if (isBoxBorder(raw)) { sawBox = true; end -= 1; }
+    else if (isKeyHint(raw)) { sawHint = true; end -= 1; }
+    else break;
   }
   if (end < 0) return null;
-
   let optionIndex = end;
   const trailingRaw: string[] = [];
   while (optionIndex >= 0 && !parseOptionLine(tail[optionIndex] ?? "")) {
@@ -95,21 +96,19 @@ function parseBlock(tail: readonly string[]): { question: string; options: Parse
     optionIndex -= 1;
   }
   if (optionIndex < 0) return null;
-
   const trailing = continuationTexts(trailingRaw, tail[optionIndex] ?? "");
   if (!trailing) return null;
   const optionsRev: ParsedOption[] = [];
   let pending = trailing;
   let index = optionIndex;
   while (index >= 0) {
-    const option = parseOptionLine(tail[index] ?? "");
+    const raw = tail[index] ?? "";
+    const option = parseOptionLine(raw);
     if (!option) return null;
+    if (option.boxed) sawBox = true;
     const label = pending.length > 0 ? `${option.label} ${pending.join(" ")}` : option.label;
     optionsRev.push({ ...option, label });
-    if (option.number === 1) {
-      index -= 1;
-      break;
-    }
+    if (option.number === 1) { index -= 1; break; }
     let before = index - 1;
     const contRaw: string[] = [];
     while (before >= 0 && !parseOptionLine(tail[before] ?? "")) {
@@ -125,22 +124,39 @@ function parseBlock(tail: readonly string[]): { question: string; options: Parse
     pending = cont;
     index = before;
   }
-
   const options = optionsRev.reverse();
   if (options.length < 2 || options.length > 4) return null;
-  for (let position = 0; position < options.length; position += 1) {
-    if (options[position]?.number !== position + 1) return null;
-  }
-  if (options.filter((option) => option.marker).length !== 1) return null;
-
+  for (let position = 0; position < options.length; position += 1) if (options[position]?.number !== position + 1) return null;
+  const markers = options.filter((option) => option.marker !== null);
+  if (markers.length !== 1) return null;
+  const marker = markers[0]!.marker!;
+  if (marker === ">" && !sawBox && !sawHint) return null;
   if (index < 0) return null;
   const questionRaw = tail[index] ?? "";
   if (isBoxBorder(questionRaw) || isKeyHint(questionRaw) || parseOptionLine(questionRaw)) return null;
-  const question = unframe(questionRaw).text;
+  const questionFrame = unframe(questionRaw);
+  if (questionFrame.boxed) sawBox = true;
+  const question = questionFrame.text;
   if (!question || !/[a-z0-9]/i.test(question)) return null;
   const promptLike = /[?:]$/.test(question) || /^(?:do|does|would|will|are|is|can|should|which|what|where|when|why|how|select|choose|pick|confirm|approve|allow|proceed|continue|overwrite|delete|run|apply|deploy|retry|exit|quit)\b/i.test(question);
   if (!promptLike) return null;
-  return { question, options };
+  const contextLines: string[] = [];
+  let cursor = index - 1, crossedBorder = false;
+  while (cursor >= 0 && contextLines.length < 8) {
+    const raw = tail[cursor] ?? "";
+    if (isKeyHint(raw)) break;
+    if (isBoxBorder(raw)) { sawBox = true; crossedBorder = true; cursor -= 1; continue; }
+    if (raw.trim() === "") {
+      if (sawBox && !crossedBorder) { cursor -= 1; continue; }
+      break;
+    }
+    if (parseOptionLine(raw)) break;
+    const text = unframe(raw).text;
+    if (!text) { cursor -= 1; continue; }
+    contextLines.unshift(text);
+    cursor -= 1;
+  }
+  return { context: contextLines.join("\n"), question, options };
 }
 
 /**
@@ -153,6 +169,7 @@ export function parseOrbitPrompt(lines: readonly string[]): OrbitPrompt | null {
   const parsed = parseBlock(tail);
   if (!parsed) return null;
   return {
+    context: parsed.context,
     question: parsed.question,
     choices: parsed.options.map((option) => ({ label: option.label, input: String(option.number) })),
   };
@@ -164,7 +181,7 @@ export function parseOrbitChoices(lines: readonly string[]): OrbitChoice[] {
 
 export function sameOrbitPrompt(a: OrbitPrompt | null | undefined, b: OrbitPrompt | null | undefined): boolean {
   if (!a || !b) return !a && !b;
-  if (a.question !== b.question || a.choices.length !== b.choices.length) return false;
+  if (a.context !== b.context || a.question !== b.question || a.choices.length !== b.choices.length) return false;
   return a.choices.every((choice, index) => {
     const other = b.choices[index];
     return !!other && choice.input === other.input && choice.label === other.label;

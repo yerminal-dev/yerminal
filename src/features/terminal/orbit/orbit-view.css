@@ -143,6 +143,7 @@
 .orbit-card-min:hover { background: var(--orbit-surface-container-high); }
 .orbit-card.is-satellite .orbit-card-min { width: var(--orbit-hit, 24px); height: var(--orbit-hit, 24px); color: var(--orbit-on-surface-variant); }
 .orbit-card-body { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; }
+.orbit-card-context { font-family: var(--orbit-font-mono); font-size: 12px; line-height: 15px; font-weight: 400; color: var(--orbit-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .orbit-card-task { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--orbit-on-surface); }
 .orbit-card-footer-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; }
 .orbit-card-open { min-height: var(--orbit-hit, 24px); display: inline-flex; align-items: center; gap: 4px; font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-primary); white-space: nowrap; cursor: pointer; }

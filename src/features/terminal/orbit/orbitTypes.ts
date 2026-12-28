@@ -7,6 +7,8 @@ export type OrbitCardData = {
   status: OrbitStatus;
   time: string;
   task: string;
+  /** Last meaningful context lines above the question, shown as the command line. */
+  context?: string;
   lineCount: number;
   choices: readonly OrbitChoice[];
   parentId?: string;
