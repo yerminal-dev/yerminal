@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import type { OrbitCardData, OrbitChoice, OrbitEngine, OrbitPrefs, OrbitSize } from "./orbitTypes";
 import { OrbitControls } from "./OrbitControls";
 import { OrbitDock } from "./OrbitDock";
 import { OrbitStage } from "./OrbitStage";
-import { OrbitTerminalDialog } from "./OrbitTerminalDialog";
+import { OrbitTerminalDialog, type OrbitRename } from "./OrbitTerminalDialog";
 import "./orbit-view.css";
 
 type Props = {
@@ -18,30 +18,31 @@ type Props = {
   onChoice(id: string, choice: OrbitChoice): void;
   onCardMenu(id: string, event: React.MouseEvent): void;
   terminalSlot: ReactNode;
+  rename?: OrbitRename;
 };
 
-export function OrbitView({ cards, engine, prefs, openId, onOpen, onCloseDialog, onPrefsChange, onToggleIdle, onChoice, onCardMenu, terminalSlot }: Props) {
+export function OrbitView({ cards, engine, prefs, openId, onOpen, onCloseDialog, onPrefsChange, onToggleIdle, onChoice, onCardMenu, terminalSlot, rename }: Props) {
   const [stageSize, setStageSize] = useState<OrbitSize>({ width: 0, height: 0 });
   const orbiting = cards.filter((card) => !card.minimized);
   const openCard = openId ? cards.find((card) => card.id === openId) ?? null : null;
 
-  const minimize = (id: string) => {
+  const minimize = useCallback((id: string) => {
     if (prefs.minimizedIds.includes(id)) return;
     onPrefsChange({ ...prefs, minimizedIds: [...prefs.minimizedIds, id] });
-  };
-  const restore = (id: string) => {
+  }, [prefs, onPrefsChange]);
+  const restore = useCallback((id: string) => {
     if (!prefs.minimizedIds.includes(id)) return;
     onPrefsChange({ ...prefs, minimizedIds: prefs.minimizedIds.filter((item) => item !== id) });
-  };
-  const minimizeAndClose = (id: string) => {
+  }, [prefs, onPrefsChange]);
+  const minimizeAndClose = useCallback((id: string) => {
     minimize(id);
     onCloseDialog();
-  };
-  const jump = (id: string) => {
+  }, [minimize, onCloseDialog]);
+  const jump = useCallback((id: string) => {
     const target = cards.find((card) => card.id === id);
     if (target?.minimized) restore(id);
     onOpen(id);
-  };
+  }, [cards, restore, onOpen]);
 
   return <div className="orbit-view">
     <OrbitDock cards={cards} onRestore={restore} onToggleIdle={onToggleIdle} />
@@ -62,6 +63,7 @@ export function OrbitView({ cards, engine, prefs, openId, onOpen, onCloseDialog,
       cards={cards}
       stageHeight={stageSize.height}
       terminalSlot={terminalSlot}
+      rename={rename?.id === openCard.id ? rename : undefined}
       onJump={jump}
       onMinimize={minimizeAndClose}
       onClose={onCloseDialog}

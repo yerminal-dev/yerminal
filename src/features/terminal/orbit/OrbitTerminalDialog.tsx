@@ -1,12 +1,23 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import type { OrbitCardData, OrbitChoice } from "./orbitTypes";
 import { ArrowUpwardIcon, CloseFullscreenIcon, NorthEastIcon, SubdirectoryArrowRightIcon } from "./orbitIcons";
+import { PaneRenameInput } from "../TerminalPaneMenu";
+
+export type OrbitRename = {
+  id: string;
+  draft: string;
+  inputRef: RefObject<HTMLInputElement | null>;
+  onChange(value: string): void;
+  onSave(): void;
+  onCancel(): void;
+};
 
 type Props = {
   card: OrbitCardData;
   cards: readonly OrbitCardData[];
   stageHeight: number;
   terminalSlot: ReactNode;
+  rename?: OrbitRename;
   onJump(id: string): void;
   onMinimize(id: string): void;
   onClose(): void;
@@ -15,11 +26,14 @@ type Props = {
 
 const FOCUSABLE = "button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable='true'], [tabindex]:not([tabindex='-1'])";
 
-export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, onJump, onMinimize, onClose, onChoice }: Props) {
+export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, rename, onJump, onMinimize, onClose, onChoice }: Props) {
   const dialogRef = useRef<HTMLElement>(null);
   const terminalRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
+  const renameRef = useRef(rename);
   onCloseRef.current = onClose;
+  renameRef.current = rename;
+  const renameId = rename?.id ?? null;
   const basis = stageHeight > 0 ? stageHeight : (typeof window !== "undefined" ? window.innerHeight * 0.78 : 640);
   const minHeight = Math.max(200, Math.ceil(basis * 0.6));
   const maxHeight = Math.max(minHeight, Math.floor(basis * 0.92));
@@ -34,7 +48,9 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, on
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusInitial = () => {
       const slot = terminalRef.current;
-      const target = slot?.querySelector<HTMLElement>("textarea, input, select, button, a[href], [contenteditable='true'], [tabindex]:not([tabindex='-1'])") ?? dialogRef.current;
+      const target = renameRef.current?.inputRef.current
+        ?? slot?.querySelector<HTMLElement>("textarea, input, select, button, a[href], [contenteditable='true'], [tabindex]:not([tabindex='-1'])")
+        ?? dialogRef.current;
       target?.focus({ preventScroll: true });
     };
     const raf = requestAnimationFrame(focusInitial);
@@ -42,7 +58,8 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, on
       if (event.key === "Escape") {
         const active = document.activeElement;
         const insideTerminal = active instanceof Node && Boolean(terminalRef.current?.contains(active));
-        if (!insideTerminal) {
+        const insideRename = active instanceof HTMLElement && active.classList.contains("pane-rename");
+        if (!insideTerminal && !insideRename) {
           event.preventDefault();
           event.stopPropagation();
           onCloseRef.current();
@@ -84,11 +101,22 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, on
     const raf = requestAnimationFrame(() => {
       if (document.activeElement instanceof Node && root.contains(document.activeElement)) return;
       const slot = terminalRef.current;
-      const target = slot?.querySelector<HTMLElement>("textarea, input, select, button, a[href], [contenteditable='true'], [tabindex]:not([tabindex='-1'])") ?? root;
+      const target = renameRef.current?.inputRef.current
+        ?? slot?.querySelector<HTMLElement>("textarea, input, select, button, a[href], [contenteditable='true'], [tabindex]:not([tabindex='-1'])")
+        ?? root;
       target.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(raf);
   }, [card.id]);
+
+  useEffect(() => {
+    if (!renameId) return;
+    const input = renameRef.current?.inputRef.current;
+    if (input) {
+      input.focus({ preventScroll: true });
+      input.select();
+    }
+  }, [renameId]);
 
   const parentCard = card.parentId ? cards.find((item) => item.id === card.parentId) : undefined;
   const parentName = card.parentName ?? parentCard?.name;
@@ -124,13 +152,15 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, on
   };
 
   return <div className="orbit-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <article ref={dialogRef} className="orbit-dialog" role="dialog" aria-modal="true" aria-labelledby="orbit-dialog-title" tabIndex={-1}>
+    <article ref={dialogRef} className="orbit-dialog" role="dialog" aria-modal="true" aria-labelledby={rename ? undefined : "orbit-dialog-title"} aria-label={rename ? card.name : undefined} tabIndex={-1}>
       <header className="orbit-dialog-header">
         <div className="orbit-dialog-heading">
           <span className="orbit-dot orbit-dot-lg" data-status={card.status} aria-hidden="true" />
           <div className="orbit-dialog-heading-text">
             <div className="orbit-dialog-title-row">
-              <h2 id="orbit-dialog-title" className="orbit-dialog-title">{card.name}</h2>
+              {rename
+                ? <PaneRenameInput terminalName={card.name} value={rename.draft} inputRef={rename.inputRef} onChange={rename.onChange} onSave={rename.onSave} onCancel={rename.onCancel} />
+                : <h2 id="orbit-dialog-title" className="orbit-dialog-title">{card.name}</h2>}
               {card.role && <span className="orbit-dialog-role">{card.role}</span>}
             </div>
             {card.task && <p className="orbit-dialog-task">{card.task}</p>}
@@ -157,7 +187,7 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, on
       </div>
       <div className="orbit-dialog-resize" role="separator" aria-orientation="horizontal" aria-label="Resize terminal" title="Drag to resize terminal" onPointerDown={onResizeDown} onPointerMove={onResizeMove} onPointerUp={onResizeEnd} onPointerCancel={onResizeEnd} />
       {card.status === "waiting" && card.choices.length >= 2 && card.choices.length <= 4 && <footer className="orbit-dialog-choices">
-        {card.choices.map((choice, index) => <button key={`${choice.input}-${index}`} type="button" className="orbit-choice" onClick={() => onChoice(card.id, choice)}>{choice.label}</button>)}
+        {card.choices.map((choice, index) => <button key={`${choice.input}-${index}`} type="button" className="orbit-choice" onClick={() => onChoice(card.id, choice)}>{`${choice.input}. ${choice.label}`}</button>)}
       </footer>}
     </article>
   </div>;

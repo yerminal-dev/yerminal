@@ -1,4 +1,4 @@
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import { memo, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { OrbitCardData, OrbitChoice } from "./orbitTypes";
 import { NorthEastIcon, OpenFullscreenIcon } from "./orbitIcons";
 
@@ -18,7 +18,7 @@ type Props = {
   onPointerCancel(card: OrbitCardData, event: ReactPointerEvent<HTMLElement>): void;
 };
 
-export function OrbitCard({ card, parentName, dimmed, dragging, onHoverChange, onOpen, onMinimize, onChoice, onMenu, onPointerDown, onPointerMove, onPointerUp, onPointerCancel }: Props) {
+export const OrbitCard = memo(function OrbitCard({ card, parentName, dimmed, dragging, onHoverChange, onOpen, onMinimize, onChoice, onMenu, onPointerDown, onPointerMove, onPointerUp, onPointerCancel }: Props) {
   const className = "orbit-card" + (card.satellite ? " is-satellite" : "") + (dimmed ? " is-dimmed" : "") + (dragging ? " is-dragging" : "");
   const stop = (event: ReactMouseEvent) => event.stopPropagation();
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
@@ -68,7 +68,7 @@ export function OrbitCard({ card, parentName, dimmed, dragging, onHoverChange, o
         </header>
         <div className="orbit-card-sat-body">
           {parentName ? <span className="orbit-card-parent">{`↳ ${parentName}`}</span> : <span />}
-          <span className="orbit-card-sat-open">Open terminal</span>
+          <span className="orbit-card-sat-open">Open</span>
         </div>
       </>
       : <>
@@ -96,8 +96,8 @@ export function OrbitCard({ card, parentName, dimmed, dragging, onHoverChange, o
           </div>
         </div>
         {card.status === "waiting" && card.choices.length >= 2 && card.choices.length <= 4 && <footer className="orbit-card-choices">
-          {card.choices.map((choice, index) => <button key={`${choice.input}-${index}`} type="button" className="orbit-choice" onClick={(event) => { stop(event); onChoice(card.id, choice); }}>{choice.label}</button>)}
+          {card.choices.map((choice, index) => <button key={`${choice.input}-${index}`} type="button" className="orbit-choice" onClick={(event) => { stop(event); onChoice(card.id, choice); }}>{`${choice.input}. ${choice.label}`}</button>)}
         </footer>}
       </>}
   </article>;
-}
+});

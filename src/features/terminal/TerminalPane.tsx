@@ -378,8 +378,9 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       }
       releaseLegacy();
       if (detailRef.current !== "near") {
+        if (detailRef.current === "far") releaseManaged();
         // The slot stays until another terminal needs it: flying out and back in then costs nothing.
-        if (managedSlot) webglRenderers.request(sessionId, terminal, 1);
+        else if (managedSlot) webglRenderers.request(sessionId, terminal, 1);
         return;
       }
       if (managedSlot) {
@@ -450,7 +451,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
     if (detail !== undefined && detail !== "near") return;
     // In Space only a real size change may refit. The GPU renderer's cells are a fraction narrower than the DOM
     // renderer's, so refitting on every selection would send the shell a new column count for the same box.
-    const inSpace = detail !== undefined && previous?.detail !== undefined;
+    const inSpace = detail === "near" && previous?.detail === "near";
     const frameId = requestAnimationFrame(() => {
       if (!inSpace) resizeSyncRef.current(true);
       const terminal = terminalRef.current;
