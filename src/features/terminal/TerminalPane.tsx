@@ -398,7 +398,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
     const resizeObserver = new ResizeObserver(() => {
       if (!visibleRef.current || disposed || !hostHasSize()) return;
       fitAndSchedulePtyResize();
-      syncTerminalViewport(terminalRef.current);
+      if (detailRef.current === "near") syncTerminalViewport(terminalRef.current);
     });
     resizeObserver.observe(hostRef.current);
     const appearanceRoot = hostRef.current.closest(".app-shell");
@@ -455,7 +455,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
     const inSpace = detail === "near" && previous?.detail === "near";
     const frameId = requestAnimationFrame(() => {
       if (!inSpace) resizeSyncRef.current(true);
-      syncTerminalViewport(terminalRef.current);
+      if (detailRef.current === "near") syncTerminalViewport(terminalRef.current);
       const terminal = terminalRef.current;
       if (terminal && isTauri() && activeRef.current && interactiveRef.current && (detailRef.current === undefined || detailRef.current === "near")) {
         if (suppressFocusRef.current) suppressFocusRef.current = false;

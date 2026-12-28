@@ -122,19 +122,35 @@ export function subscribeTerminalScreens(listener: () => void): () => void {
 }
 
 
-/** Moving the terminal box resets the browser viewport scrollTop while xterm keeps its own ydisp; put it back. */
+/**
+ * Moving the terminal box resets the browser viewport scrollTop while xterm keeps its own ydisp.
+ * At the bottom scroll to the exact maximum; in the middle ask xterm to refresh its viewport, which uses its
+ * own fractional row height instead of a rounded CSS pixel height.
+ */
 export function syncTerminalViewport(terminal: unknown): void {
-  const term = terminal as { buffer?: { active?: { viewportY?: number } }; element?: HTMLElement | null; rows?: number } | null;
-  const element = term?.element;
-  const viewport = element?.querySelector<HTMLElement>(".xterm-viewport");
-  const screen = element?.querySelector<HTMLElement>(".xterm-screen");
-  const rows = term?.rows;
-  const viewportY = term?.buffer?.active?.viewportY;
-  if (!viewport || !screen || !rows || rows <= 0 || typeof viewportY !== "number" || !Number.isFinite(viewportY)) return;
-  const rowHeight = screen.clientHeight / rows;
-  if (!Number.isFinite(rowHeight) || rowHeight <= 0) return;
-  const top = Math.round(viewportY * rowHeight);
-  if (Math.abs(viewport.scrollTop - top) > 1) viewport.scrollTop = top;
+  const term = terminal as {
+    buffer?: { active?: { viewportY?: number; baseY?: number; length?: number } };
+    element?: HTMLElement | null;
+    _core?: { viewport?: { syncScrollArea?: (force?: boolean) => void; _refresh?: (force?: boolean) => void } };
+  } | null;
+  const buffer = term?.buffer?.active;
+  if (!term || !buffer) return;
+  const viewportY = buffer.viewportY, baseY = buffer.baseY;
+  if (typeof viewportY !== "number" || typeof baseY !== "number" || !Number.isFinite(viewportY) || !Number.isFinite(baseY)) return;
+  const viewport = term.element?.querySelector<HTMLElement>(".xterm-viewport");
+  const view = term._core?.viewport;
+  if (viewportY === baseY) {
+    if (viewport) { viewport.scrollTop = viewport.scrollHeight; return; }
+    if (typeof view?.syncScrollArea === "function") view.syncScrollArea(true);
+    return;
+  }
+  if (typeof view?._refresh === "function") {
+    view._refresh(true);
+    return;
+  }
+  if (!viewport) return;
+  const length = buffer.length;
+  if (typeof length === "number" && length > 0 && viewport.scrollHeight > 0) viewport.scrollTop = (viewport.scrollHeight / length) * viewportY;
 }
 
 /** Theme or font changed: colours and cell size are read again on the next paint. */
