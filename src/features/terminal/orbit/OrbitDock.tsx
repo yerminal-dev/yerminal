@@ -20,7 +20,7 @@ export function OrbitDock({ cards, onRestore, onToggleIdle }: Props) {
         <div className="orbit-dock-items">
           {minimized.length === 0
             ? <span className="orbit-dock-empty">No minimised terminals</span>
-            : minimized.map((card) => <button key={card.id} type="button" className="orbit-dock-chip" onClick={() => onRestore(card.id)} title={`Restore ${card.name}`}>
+            : minimized.map((card) => <button key={card.id} type="button" className="orbit-dock-chip" data-orbit-dock-chip={card.id} onClick={() => onRestore(card.id)} title={`Restore ${card.name}`}>
               <span className="orbit-dot" data-status={card.status} aria-hidden="true" />
               <span className="orbit-dock-chip-name">{card.name}</span>
               {card.time && <span className="orbit-dock-time">{card.time}</span>}

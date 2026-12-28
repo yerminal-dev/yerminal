@@ -4,14 +4,17 @@ import type { TerminalSession } from "../terminalTypes";
 import type { TerminalLayoutMode } from "../space/spaceTypes";
 import { readSpaceDoc, writeSpaceDoc } from "../space/spaceStorage";
 import { getTerminalPreviewLines, subscribeTerminalPreview } from "../space/spacePreviewStore";
+import { readTerminalBuffer, terminalBufferLineCount } from "../space/terminalScreens";
 import { setSpaceNavigation } from "../space/spaceNavigation";
 import { setSpaceLook } from "../space/spaceViewStore";
 import { clearTerminalAttention, useTerminalAttentionIds } from "../terminalAttentionStore";
 import { buildOrbitCards, minimizeIdle } from "./orbitCards";
-import { parseOrbitChoices } from "./orbitChoices";
+import { parseOrbitPrompt, sameOrbitPrompt } from "./orbitChoices";
 import { readOrbitPrefs, writeOrbitPrefs } from "./orbitPrefs";
 import { createOrbitEngine } from "./orbitEngine";
 import type { OrbitCardData, OrbitChoice, OrbitEngine, OrbitPrefs } from "./orbitTypes";
+
+type OrbitPrompt = NonNullable<ReturnType<typeof parseOrbitPrompt>>;
 import { OrbitView } from "./OrbitView";
 
 type ModeArgs = {
@@ -111,8 +114,8 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
       return { workspaceId, prefs: next };
     });
   }, [workspaceId]);
-  const engineRef = useRef<{ workspaceId: string; engine: OrbitEngine }>({ workspaceId, engine: createOrbitEngine() });
-  if (engineRef.current.workspaceId !== workspaceId) engineRef.current = { workspaceId, engine: createOrbitEngine() };
+  const engineRef = useRef<{ workspaceId: string; engine: OrbitEngine } | null>(null);
+  if (!engineRef.current || engineRef.current.workspaceId !== workspaceId) engineRef.current = { workspaceId, engine: createOrbitEngine() };
   const engine = engineRef.current.engine;
   const terminalsRef = useRef(terminals);
   const attentionRef = useRef(attentionIds);
@@ -124,8 +127,9 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
   onLinkHintRef.current = onLinkHint;
 
   const [cards, setCards] = useState<readonly OrbitCardData[]>(() => buildOrbitCards({
-    terminals, attentionIds, minimizedIds: prefs.minimizedIds, linesOf: getTerminalPreviewLines, now: Date.now(),
+    terminals, attentionIds, minimizedIds: prefs.minimizedIds, linesOf: getTerminalPreviewLines, lineCountOf: terminalBufferLineCount, now: Date.now(),
   }));
+  const answeredRef = useRef(new Map<string, { prompt: OrbitPrompt; signature: string }>());
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
   const previewTimerRef = useRef<number | null>(null);
@@ -133,10 +137,15 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
   const liveDirtyRef = useRef(false);
   const rebuildCards = useCallback(() => {
     if (pageHidden()) { liveDirtyRef.current = true; return; }
-    const next = buildOrbitCards({
+    let next = buildOrbitCards({
       terminals: terminalsRef.current, attentionIds: attentionRef.current, minimizedIds: prefsRef.current.minimizedIds,
-      linesOf: getTerminalPreviewLines, now: Date.now(),
+      linesOf: getTerminalPreviewLines, lineCountOf: terminalBufferLineCount, now: Date.now(),
     });
+    for (const [id, lock] of [...answeredRef.current]) {
+      const snapshot = readTerminalBuffer(id);
+      if (!snapshot || snapshot.signature !== lock.signature) { answeredRef.current.delete(id); continue; }
+      next = next.map((card) => card.id === id && card.choices.length > 0 ? { ...card, choices: [] } : card);
+    }
     const merged = mergeCards(cardsRef.current, next);
     if (!merged.changed) return;
     cardsRef.current = merged.cards;
@@ -181,16 +190,22 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     const next = minimizeIdle(cardsRef.current);
     setPrefs((current) => ({ ...current, minimizedIds: next }));
   }, [setPrefs]);
-  const choiceLocksRef = useRef(new Map<string, number>());
   const onChoice = useCallback((id: string, choice: OrbitChoice) => {
-    const now = Date.now();
-    if (now < (choiceLocksRef.current.get(id) ?? 0)) return;
-    const options = parseOrbitChoices(getTerminalPreviewLines(id));
-    const match = options.find((option) => option.input === choice.input && option.label === choice.label);
-    if (!match) return;
-    choiceLocksRef.current.set(id, now + 300);
+    if (answeredRef.current.has(id)) return;
+    const snapshot = readTerminalBuffer(id);
+    const livePrompt = snapshot ? parseOrbitPrompt(snapshot.lines) : null;
+    const card = cardsRef.current.find((item) => item.id === id);
+    if (!snapshot || !livePrompt || !card || card.status !== "waiting" || card.choices.length < 2) return;
+    const shown: OrbitPrompt = { question: card.task, choices: card.choices };
+    if (!sameOrbitPrompt(livePrompt, shown)) return;
+    const option = livePrompt.choices.find((item) => item.input === choice.input && item.label === choice.label);
+    if (!option) return;
+    answeredRef.current.set(id, { prompt: livePrompt, signature: snapshot.signature });
+    const hiddenCards = cardsRef.current.map((item) => item.id === id ? { ...item, choices: [] } : item);
+    cardsRef.current = hiddenCards;
+    setCards(hiddenCards);
     clearTerminalAttention(id);
-    void invoke("write_terminal", { sessionId: id, data: match.input }).catch((error: unknown) => {
+    void invoke("write_terminal", { sessionId: id, data: option.input }).catch((error: unknown) => {
       onLinkHintRef.current?.(`Could not send choice: ${String(error)}`);
     });
   }, []);
@@ -236,24 +251,34 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
 
   const dialogHostRef = useRef<HTMLDivElement>(null);
   const movedHostRef = useRef<{ id: string; host: HTMLElement; home: HTMLElement } | null>(null);
-  useLayoutEffect(() => {
+  const moveHost = useCallback(() => {
     if (!active) { movedHostRef.current = null; return; }
     const moved = movedHostRef.current;
     if (moved && moved.id !== openId) {
       if (moved.home.isConnected) moved.home.appendChild(moved.host);
       movedHostRef.current = null;
     }
-    if (!openId || movedHostRef.current?.id === openId) return;
+    if (!openId) return;
     const root = surfaceRef.current;
     const target = dialogHostRef.current;
     if (!root || !target) return;
+    if (movedHostRef.current?.id === openId) {
+      if (movedHostRef.current.host.parentNode !== target) target.appendChild(movedHostRef.current.host);
+      return;
+    }
     const park = Array.from(root.querySelectorAll<HTMLElement>("[data-orbit-parking]")).find((element) => element.dataset.orbitParking === openId) ?? null;
     const home = park?.firstElementChild as HTMLElement | null;
     const host = home?.firstElementChild as HTMLElement | null;
     if (!home || !host) return;
     target.appendChild(host);
     movedHostRef.current = { id: openId, host, home };
-  }, [active, openId, terminals, surfaceRef]);
+  }, [active, openId, surfaceRef]);
+  useLayoutEffect(() => { moveHost(); }, [moveHost, terminals]);
+  useEffect(() => {
+    moveHost();
+    const raf = requestAnimationFrame(moveHost);
+    return () => cancelAnimationFrame(raf);
+  }, [moveHost, terminals]);
 
   const terminalKey = terminals.map((terminal) => [
     terminal.id, terminal.name, terminal.profileId ?? "", terminal.shellLabel, terminal.parentId ?? "",

@@ -13,7 +13,7 @@ export function OrbitControls({ terminalCount, orbitCount, prefs, onPrefsChange 
   return <div className="orbit-controls">
     <div className="orbit-summary">
       <span className="orbit-summary-dot" aria-hidden="true" />
-      <span>{`${terminalCount} terminals · ${orbitCount} in orbit`}</span>
+      <span>{`${terminalCount} ${terminalCount === 1 ? "terminal" : "terminals"} · ${orbitCount} in orbit`}</span>
     </div>
     <div className="orbit-control-pill">
       <button type="button" className="orbit-orbit-toggle" aria-pressed={prefs.running} title={prefs.running ? "Pause orbit" : "Resume orbit"} onClick={() => onPrefsChange({ ...prefs, running: !prefs.running })}>

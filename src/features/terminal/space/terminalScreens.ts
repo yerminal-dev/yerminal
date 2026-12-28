@@ -1,5 +1,6 @@
 import type { IBufferCell, ITheme, Terminal } from "@xterm/xterm";
 import { mixColors, parseCssColor, type RgbColor } from "./spaceColors";
+import { terminalTailLines } from "./spacePreviewStore";
 
 /** A stretch of equally styled cells; `back` is only set when it differs from the terminal background. */
 export type ScreenRun = { col: number; cells: number; text: string; color: RgbColor; bold: boolean; back?: RgbColor };
@@ -120,12 +121,47 @@ export function subscribeTerminalScreens(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+
+/** Moving the terminal box resets the browser viewport scrollTop while xterm keeps its own ydisp; put it back. */
+export function syncTerminalViewport(terminal: unknown): void {
+  const term = terminal as { buffer?: { active?: { viewportY?: number } }; element?: HTMLElement | null; rows?: number } | null;
+  const element = term?.element;
+  const viewport = element?.querySelector<HTMLElement>(".xterm-viewport");
+  const screen = element?.querySelector<HTMLElement>(".xterm-screen");
+  const rows = term?.rows;
+  const viewportY = term?.buffer?.active?.viewportY;
+  if (!viewport || !screen || !rows || rows <= 0 || typeof viewportY !== "number" || !Number.isFinite(viewportY)) return;
+  const rowHeight = screen.clientHeight / rows;
+  if (!Number.isFinite(rowHeight) || rowHeight <= 0) return;
+  const top = Math.round(viewportY * rowHeight);
+  if (Math.abs(viewport.scrollTop - top) > 1) viewport.scrollTop = top;
+}
+
 /** Theme or font changed: colours and cell size are read again on the next paint. */
 export function invalidateTerminalScreens(): void {
   for (const entry of entries.values()) {
     entry.dirty = true;
     entry.size = "";
   }
+}
+
+export type TerminalBufferSnapshot = { lines: string[]; lineCount: number; signature: string };
+
+/** Reads the live xterm buffer of a session, independent of the throttled preview cache. */
+export function readTerminalBuffer(id: string, maxLines = 64): TerminalBufferSnapshot | null {
+  const entry = entries.get(id);
+  const buffer = entry?.terminal.buffer?.active;
+  if (!buffer) return null;
+  const lines = terminalTailLines(buffer, maxLines);
+  const lineCount = Number.isFinite(buffer.length) && buffer.length > 0 ? buffer.length : 0;
+  return { lines, lineCount, signature: `${lineCount}\u0001${lines.join("\n")}` };
+}
+
+/** The real number of lines in the terminal buffer, not the truncated preview lines. */
+export function terminalBufferLineCount(id: string): number {
+  const buffer = entries.get(id)?.terminal.buffer?.active;
+  const length = buffer?.length;
+  return typeof length === "number" && Number.isFinite(length) && length > 0 ? length : 0;
 }
 
 /** Reading one screen takes a few milliseconds, so a frame reads only what fits and leaves the rest to the next ones. */

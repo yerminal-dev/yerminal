@@ -1,4 +1,4 @@
-import { memo, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { OrbitCardData, OrbitChoice } from "./orbitTypes";
 import { NorthEastIcon, OpenFullscreenIcon } from "./orbitIcons";
 
@@ -7,7 +7,9 @@ type Props = {
   parentName?: string;
   dimmed: boolean;
   dragging: boolean;
+  compact?: boolean;
   onHoverChange(id: string, hovered: boolean): void;
+  onFocusChange?(id: string, focused: boolean): void;
   onOpen(id: string): void;
   onMinimize(id: string): void;
   onChoice(id: string, choice: OrbitChoice): void;
@@ -18,16 +20,10 @@ type Props = {
   onPointerCancel(card: OrbitCardData, event: ReactPointerEvent<HTMLElement>): void;
 };
 
-export const OrbitCard = memo(function OrbitCard({ card, parentName, dimmed, dragging, onHoverChange, onOpen, onMinimize, onChoice, onMenu, onPointerDown, onPointerMove, onPointerUp, onPointerCancel }: Props) {
-  const className = "orbit-card" + (card.satellite ? " is-satellite" : "") + (dimmed ? " is-dimmed" : "") + (dragging ? " is-dragging" : "");
+export const OrbitCard = memo(function OrbitCard({ card, parentName, dimmed, dragging, compact = false, onHoverChange, onFocusChange, onOpen, onMinimize, onChoice, onMenu, onPointerDown, onPointerMove, onPointerUp, onPointerCancel }: Props) {
+  const isCompact = card.satellite || compact;
+  const className = "orbit-card" + (isCompact ? " is-satellite" : "") + (dimmed ? " is-dimmed" : "") + (dragging ? " is-dragging" : "");
   const stop = (event: ReactMouseEvent) => event.stopPropagation();
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onOpen(card.id);
-    }
-  };
   const minimizeButton = <button type="button" className="orbit-card-min" title="Minimise" aria-label={`Minimise ${card.name}`} onClick={(event) => { stop(event); onMinimize(card.id); }}>
     <NorthEastIcon />
   </button>;
@@ -36,10 +32,12 @@ export const OrbitCard = memo(function OrbitCard({ card, parentName, dimmed, dra
     data-orbit-card-id={card.id}
     data-status={card.status}
     data-satellite={card.satellite ? "true" : undefined}
+    data-compact={compact ? "true" : undefined}
     aria-label={card.name}
-    tabIndex={0}
     onPointerEnter={() => onHoverChange(card.id, true)}
     onPointerLeave={() => onHoverChange(card.id, false)}
+    onFocus={() => onFocusChange?.(card.id, true)}
+    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget instanceof Node ? event.relatedTarget : null)) onFocusChange?.(card.id, false); }}
     onPointerDown={(event) => onPointerDown(card, event)}
     onPointerMove={(event) => onPointerMove(card, event)}
     onPointerUp={(event) => onPointerUp(card, event)}
@@ -52,9 +50,8 @@ export const OrbitCard = memo(function OrbitCard({ card, parentName, dimmed, dra
       event.preventDefault();
       onMenu(card.id, event);
     }}
-    onKeyDown={handleKeyDown}
   >
-    {card.satellite
+    {isCompact
       ? <>
         <header className="orbit-card-header">
           <div className="orbit-card-header-left">
@@ -67,8 +64,8 @@ export const OrbitCard = memo(function OrbitCard({ card, parentName, dimmed, dra
           </div>
         </header>
         <div className="orbit-card-sat-body">
-          {parentName ? <span className="orbit-card-parent">{`↳ ${parentName}`}</span> : <span />}
-          <span className="orbit-card-sat-open">Open</span>
+          {parentName ? <span className="orbit-card-parent">{`↳ ${parentName}`}</span> : <span className="orbit-card-sat-task">{card.task}</span>}
+          <button type="button" className="orbit-card-sat-open" onClick={(event) => { stop(event); onOpen(card.id); }}>Open</button>
         </div>
       </>
       : <>
@@ -91,8 +88,8 @@ export const OrbitCard = memo(function OrbitCard({ card, parentName, dimmed, dra
         <div className="orbit-card-body">
           {card.task && <p className="orbit-card-task">{card.task}</p>}
           <div className="orbit-card-footer-row">
-            <span className="orbit-card-open"><OpenFullscreenIcon /><span>Open terminal</span></span>
-            <span className="orbit-card-lines">{`${card.lineCount} lines`}</span>
+            <button type="button" className="orbit-card-open" onClick={(event) => { stop(event); onOpen(card.id); }}><OpenFullscreenIcon /><span>Open terminal</span></button>
+            <span className="orbit-card-lines">{`${card.lineCount} ${card.lineCount === 1 ? "line" : "lines"}`}</span>
           </div>
         </div>
         {card.status === "waiting" && card.choices.length >= 2 && card.choices.length <= 4 && <footer className="orbit-card-choices">
