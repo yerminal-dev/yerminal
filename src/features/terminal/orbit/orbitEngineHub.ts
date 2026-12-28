@@ -1,0 +1,317 @@
+import type { OrbitPoint, OrbitSize } from "./orbitTypes";
+import { ORBIT_HUB_SIZE } from "./orbitTypes";
+import { clamp, CORE, CTRL_H, CTRL_W, GAP, MARGIN, type Entry } from "./orbitEngineGeom";
+
+export type HubGroup = { id: string; mainIds: string[] };
+export type GroupCard = { id: string; width: number; height: number };
+export type GroupLayout = {
+  offsets: Map<string, OrbitPoint>;
+  maxRadius: number;
+  maxDiag: number;
+  reachX: number;
+  reachY: number;
+};
+
+type Placed = { x: number; y: number; hw: number; hh: number };
+
+export function collectGroups(nodes: readonly { id: string; satellite: boolean; groupId?: string }[]): { hubsActive: boolean; groups: HubGroup[] } {
+  let hubsActive = false;
+  for (const node of nodes) if (node.groupId !== undefined) hubsActive = true;
+  if (!hubsActive) return { hubsActive: false, groups: [] };
+  const byId = new Map<string, HubGroup>();
+  for (const node of nodes) {
+    const id = node.groupId ?? "";
+    let group = byId.get(id);
+    if (!group) {
+      group = { id, mainIds: [] };
+      byId.set(id, group);
+    }
+    if (!node.satellite) group.mainIds.push(node.id);
+  }
+  return { hubsActive: true, groups: [...byId.values()] };
+}
+
+function axisOut(u: number, p: number, d: number): number {
+  if (Math.abs(u) < 1e-9) return Infinity;
+  return (Math.sign(u) * p + d) / Math.abs(u);
+}
+
+function layerRadius(cards: readonly GroupCard[], inner: readonly Placed[], phi: number, gap: number, hubHw: number, hubHh: number): number {
+  const n = cards.length;
+  const us = cards.map((_, i) => {
+    const a = phi + (Math.PI * 2 * i) / n;
+    return { x: Math.cos(a), y: Math.sin(a), hw: (cards[i]?.width ?? 0) / 2, hh: (cards[i]?.height ?? 0) / 2 };
+  });
+  let radius = 0;
+  for (const u of us) {
+    const tx = Math.abs(u.x) > 1e-9 ? (u.hw + hubHw + gap) / Math.abs(u.x) : Infinity;
+    const ty = Math.abs(u.y) > 1e-9 ? (u.hh + hubHh + gap) / Math.abs(u.y) : Infinity;
+    radius = Math.max(radius, Math.min(tx, ty));
+  }
+  for (let i = 0; i < us.length; i += 1) {
+    for (let j = i + 1; j < us.length; j += 1) {
+      const a = us[i]!, b = us[j]!;
+      const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
+      const tx = dx > 1e-9 ? (a.hw + b.hw + gap) / dx : Infinity;
+      const ty = dy > 1e-9 ? (a.hh + b.hh + gap) / dy : Infinity;
+      radius = Math.max(radius, Math.min(tx, ty));
+    }
+  }
+  for (let guard = 0; guard <= inner.length + 2; guard += 1) {
+    let next = radius;
+    for (const u of us) {
+      for (const p of inner) {
+        const curX = radius * u.x, curY = radius * u.y;
+        const dx = u.hw + p.hw + gap, dy = u.hh + p.hh + gap;
+        if (Math.abs(curX - p.x) >= dx - 1e-9 || Math.abs(curY - p.y) >= dy - 1e-9) continue;
+        const needX = Math.max(radius, axisOut(u.x, p.x, dx));
+        const needY = Math.max(radius, axisOut(u.y, p.y, dy));
+        const need = Math.min(needX, needY);
+        if (Number.isFinite(need) && need > next) next = need;
+      }
+    }
+    if (next <= radius + 1e-7) break;
+    radius = next;
+  }
+  return radius;
+}
+
+export function layoutGroupCards(cards: readonly GroupCard[], gap = GAP, preferred?: ReadonlyMap<string, number>): GroupLayout {
+  const offsets = new Map<string, OrbitPoint>();
+  if (cards.length === 0) return { offsets, maxRadius: 0, maxDiag: 0, reachX: 0, reachY: 0 };
+  const hubHw = ORBIT_HUB_SIZE.width / 2, hubHh = ORBIT_HUB_SIZE.height / 2;
+  const inner: Placed[] = [];
+  let maxRadius = 0, maxDiag = 0, reachX = 0, reachY = 0, index = 0, layer = 0;
+  while (index < cards.length) {
+    const capacity = 4 * (layer + 1);
+    const layerCards = cards.slice(index, index + capacity);
+    index += layerCards.length;
+    const n = layerCards.length;
+    const preferredCandidates: number[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const pref = preferred?.get(layerCards[i]!.id);
+      if (pref !== undefined) preferredCandidates.push(pref - (Math.PI * 2 * i) / n);
+    }
+    let bestR = Infinity, bestPhi = 0, bestScore = Infinity;
+    const consider = (phi: number, scorePreferred: boolean) => {
+      const r = layerRadius(layerCards, inner, phi, gap, hubHw, hubHh);
+      if (!scorePreferred) { if (r < bestR - 1e-7) { bestR = r; bestPhi = phi; } return; }
+      let score = 0;
+      for (let i = 0; i < n; i += 1) {
+        const pref = preferred?.get(layerCards[i]!.id);
+        if (pref === undefined) continue;
+        const diff = Math.atan2(Math.sin(pref - phi - (Math.PI * 2 * i) / n), Math.cos(pref - phi - (Math.PI * 2 * i) / n));
+        score += diff * diff;
+      }
+      if (score < bestScore - 1e-9 || (Math.abs(score - bestScore) <= 1e-9 && r < bestR - 1e-7)) { bestScore = score; bestR = r; bestPhi = phi; }
+    };
+    if (preferredCandidates.length > 0) for (const phi of preferredCandidates) consider(phi, true);
+    else for (let k = 0; k < 24; k += 1) consider((k * Math.PI * 2) / 24, false);
+    for (let i = 0; i < n; i += 1) {
+      const card = layerCards[i]!;
+      const a = bestPhi + (Math.PI * 2 * i) / n;
+      const x = bestR * Math.cos(a), y = bestR * Math.sin(a);
+      const hw = card.width / 2, hh = card.height / 2;
+      offsets.set(card.id, { x, y });
+      inner.push({ x, y, hw, hh });
+      maxRadius = Math.max(maxRadius, bestR);
+      maxDiag = Math.max(maxDiag, Math.hypot(hw, hh));
+      reachX = Math.max(reachX, Math.abs(x) + hw);
+      reachY = Math.max(reachY, Math.abs(y) + hh);
+    }
+    layer += 1;
+  }
+  return { offsets, maxRadius, maxDiag, reachX, reachY };
+}
+
+export function hubOrbit(baseRx: number, baseRy: number, groups: readonly { radius: number; reach: number }[], hubScale: number, margin: number): { rx: number; ry: number } {
+  if (groups.length < 2) return { rx: baseRx, ry: baseRy };
+  const radii = groups.map((group) => group.radius).sort((a, b) => b - a);
+  const reaches = groups.map((group) => group.reach).sort((a, b) => b - a);
+  const needCard = Math.max(2 * (radii[0] ?? 0), (reaches[0] ?? 0) + (reaches[1] ?? 0)) + margin;
+  const hubDiag = Math.hypot(ORBIT_HUB_SIZE.width / 2, ORBIT_HUB_SIZE.height / 2) * hubScale;
+  const maxReach = reaches[0] ?? 0;
+  const coreNeed = CORE + Math.max(maxReach, hubDiag) + margin;
+  const need = Math.max(needCard, 2 * hubDiag + margin);
+  const factor = 2 * Math.sin(Math.PI / groups.length);
+  const minBase = Math.min(baseRx, baseRy);
+  const minorNeed = Math.max(need / factor, coreNeed);
+  if (minBase < 1e-6) {
+    const ratio = baseRx > 1e-6 && baseRy > 1e-6 ? baseRx / baseRy : 390 / 240;
+    if (ratio >= 1) return { rx: minorNeed * ratio, ry: minorNeed };
+    return { rx: minorNeed, ry: minorNeed / ratio };
+  }
+  const k = Math.max(1, minorNeed / minBase);
+  return { rx: baseRx * k, ry: baseRy * k };
+}
+
+export function nearestGapAngle(raw: readonly number[], target: number): number {
+  const twoPi = Math.PI * 2;
+  if (raw.length === 0) return ((target % twoPi) + twoPi) % twoPi;
+  const angles = raw.map((a) => ((a % twoPi) + twoPi) % twoPi).sort((a, b) => a - b);
+  let best = angles[0] ?? 0, bestDiff = Infinity;
+  for (let i = 0; i < angles.length; i += 1) {
+    const cur = angles[i] ?? 0;
+    const next = i + 1 < angles.length ? angles[i + 1] ?? cur + twoPi : (angles[0] ?? 0) + twoPi;
+    const mid = cur + (next - cur) / 2;
+    const diff = Math.abs(Math.atan2(Math.sin(mid - target), Math.cos(mid - target)));
+    if (diff < bestDiff) { bestDiff = diff; best = mid; }
+  }
+  return ((best % twoPi) + twoPi) % twoPi;
+}
+
+export function shortestAngle(delta: number): number {
+  return Math.atan2(Math.sin(delta), Math.cos(delta));
+}
+
+export function placeHubOnOrbit(angle: number, rx: number, ry: number, core: OrbitPoint, hw: number, hh: number, bounds: OrbitSize, gap: number, clampBounds = true): OrbitPoint {
+  let tx = core.x + rx * Math.cos(angle), ty = core.y + ry * Math.sin(angle);
+  const ox = CORE + hw + gap - Math.abs(tx - core.x), oy = CORE + hh + gap - Math.abs(ty - core.y);
+  if (ox > 0 && oy > 0) {
+    if (ox < oy) tx += ox * (tx >= core.x ? 1 : -1); else ty += oy * (ty >= core.y ? 1 : -1);
+  }
+  const needR = CTRL_W + MARGIN - (tx - hw), needD = CTRL_H + MARGIN - (ty - hh);
+  if (needR > 0 && needD > 0) {
+    if (tx + needR <= bounds.width - hw - MARGIN && (needR <= needD || ty + needD > bounds.height - hh - MARGIN)) tx += needR; else ty += needD;
+  }
+  if (clampBounds) {
+    tx = clamp(tx, hw + MARGIN, bounds.width - hw - MARGIN);
+    ty = clamp(ty, hh + MARGIN, bounds.height - hh - MARGIN);
+  }
+  return { x: tx, y: ty };
+}
+
+export type HubBox = { id: string; x: number; y: number; hw: number; hh: number };
+
+export function resolveHubCollisions(hubs: HubBox[], area: OrbitSize, bounds: OrbitSize, gap: number): void {
+  const cx = area.width / 2, cy = area.height / 2;
+  for (let iter = 0; iter < 24; iter += 1) {
+    let changed = false;
+    for (let i = 0; i < hubs.length; i += 1) {
+      const a = hubs[i]!;
+      for (let j = i + 1; j < hubs.length; j += 1) {
+        const b = hubs[j]!;
+        const dx = b.x - a.x, dy = b.y - a.y, ox = a.hw + b.hw + gap - Math.abs(dx), oy = a.hh + b.hh + gap - Math.abs(dy);
+        if (ox <= 0 || oy <= 0) continue;
+        changed = true;
+        if (ox < oy) {
+          const push = (dx >= 0 ? 1 : -1) * ox / 2;
+          a.x -= push; b.x += push;
+        } else {
+          const push = (dy >= 0 ? 1 : -1) * oy / 2;
+          a.y -= push; b.y += push;
+        }
+      }
+    }
+    for (const h of hubs) {
+      const dx = h.x - cx, dy = h.y - cy, ox = CORE + h.hw + gap - Math.abs(dx), oy = CORE + h.hh + gap - Math.abs(dy);
+      if (ox > 0 && oy > 0) {
+        changed = true;
+        if (ox < oy) h.x += ox * (dx >= 0 ? 1 : -1); else h.y += oy * (dy >= 0 ? 1 : -1);
+      }
+      const needR = CTRL_W + MARGIN - (h.x - h.hw), needD = CTRL_H + MARGIN - (h.y - h.hh);
+      if (needR > 0 && needD > 0) {
+        changed = true;
+        const maxX = bounds.width - h.hw - MARGIN, maxY = bounds.height - h.hh - MARGIN;
+        const rightOk = h.x + needR <= maxX + 1e-6, downOk = h.y + needD <= maxY + 1e-6;
+        if (rightOk && (!downOk || needR <= needD)) h.x += needR; else if (downOk) h.y += needD;
+        else if (rightOk) h.x += needR; else if (needR <= needD) h.x += needR; else h.y += needD;
+      }
+      const nx = clamp(h.x, h.hw + MARGIN, bounds.width - h.hw - MARGIN), ny = clamp(h.y, h.hh + MARGIN, bounds.height - h.hh - MARGIN);
+      if (Math.abs(nx - h.x) > 1e-6 || Math.abs(ny - h.y) > 1e-6) { changed = true; h.x = nx; h.y = ny; }
+    }
+    if (!changed) break;
+  }
+}
+
+export type RectObstacle = { minX: number; maxX: number; minY: number; maxY: number };
+
+function insideRect(x: number, y: number, box: RectObstacle): boolean {
+  return x > box.minX && x < box.maxX && y > box.minY && y < box.maxY;
+}
+
+function segmentHitsBox(ax: number, ay: number, bx: number, by: number, box: RectObstacle): boolean {
+  const dx = bx - ax, dy = by - ay;
+  let t0 = 0, t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-12) return q >= 0;
+    const r = q / p;
+    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+    else { if (r < t0) return false; if (r < t1) t1 = r; }
+    return true;
+  };
+  return clip(-dx, ax - box.minX) && clip(dx, box.maxX - ax) && clip(-dy, ay - box.minY) && clip(dy, box.maxY - ay) && t0 <= t1;
+}
+
+function cornerTarget(start: OrbitPoint, target: OrbitPoint, box: RectObstacle): OrbitPoint {
+  const m = 2;
+  const corners = [
+    { x: box.minX - m, y: box.minY - m },
+    { x: box.maxX + m, y: box.minY - m },
+    { x: box.maxX + m, y: box.maxY + m },
+    { x: box.minX - m, y: box.maxY + m },
+  ];
+  const nodes = [...corners, start, target];
+  const dist = nodes.map(() => Infinity), prev = nodes.map(() => -1), used = nodes.map(() => false);
+  dist[4] = 0;
+  const link = (a: number, b: number) => {
+    const d = Math.hypot(nodes[a]!.x - nodes[b]!.x, nodes[a]!.y - nodes[b]!.y);
+    if (dist[a]! + d < dist[b]!) { dist[b] = dist[a]! + d; prev[b] = a; }
+  };
+  for (let step = 0; step < 6; step += 1) {
+    let u = -1;
+    for (let i = 0; i < 6; i += 1) if (!used[i] && (u < 0 || dist[i]! < dist[u]!)) u = i;
+    if (u < 0 || !Number.isFinite(dist[u]!)) break;
+    used[u] = true;
+    if (u === 4) {
+      for (let i = 0; i < 4; i += 1) {
+        const d = Math.hypot(nodes[4]!.x - corners[i]!.x, nodes[4]!.y - corners[i]!.y);
+        if (d < 1e-6 || !segmentHitsBox(start.x, start.y, corners[i]!.x, corners[i]!.y, box)) link(4, i);
+      }
+    } else if (u < 4) {
+      const next = (u + 1) % 4, other = (u + 3) % 4;
+      link(u, next); link(u, other);
+      if (Math.hypot(corners[u]!.x - target.x, corners[u]!.y - target.y) < 1e-6 || !segmentHitsBox(corners[u]!.x, corners[u]!.y, target.x, target.y, box)) link(u, 5);
+    }
+  }
+  let node = 5;
+  if (!Number.isFinite(dist[node]!)) return corners[0]!;
+  const path: number[] = [];
+  while (node >= 0) { path.unshift(node); node = prev[node]!; }
+  for (const id of path) {
+    if (id < 4) {
+      const corner = corners[id]!;
+      if (Math.hypot(corner.x - start.x, corner.y - start.y) > 1e-3) return corner;
+    }
+  }
+  return target;
+}
+
+export function steerAround(start: OrbitPoint, target: OrbitPoint, obstacles: readonly RectObstacle[]): OrbitPoint {
+  for (const box of obstacles) {
+    if (insideRect(start.x, start.y, box) || insideRect(target.x, target.y, box)) continue;
+    if (!segmentHitsBox(start.x, start.y, target.x, target.y, box)) continue;
+    return cornerTarget(start, target, box);
+  }
+  return target;
+}
+
+export function ownershipConflict(groups: readonly { id: string; mainIds: readonly string[] }[], hubs: Map<string, OrbitPoint>, entries: readonly Entry[]): boolean {
+  if (hubs.size < 2) return false;
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  for (const group of groups) {
+    const ownHub = hubs.get(group.id);
+    if (!ownHub) continue;
+    for (const id of group.mainIds) {
+      const entry = byId.get(id);
+      if (!entry) continue;
+      const own = Math.hypot(entry.x - ownHub.x, entry.y - ownHub.y);
+      for (const [otherId, otherHub] of hubs) {
+        if (otherId === group.id) continue;
+        const other = Math.hypot(entry.x - otherHub.x, entry.y - otherHub.y);
+        if (other - own <= 0.01) return true;
+      }
+    }
+  }
+  return false;
+}

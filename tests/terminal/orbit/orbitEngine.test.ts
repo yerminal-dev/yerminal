@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createOrbitEngine } from "../../../src/features/terminal/orbit/orbitEngine";
+import { ORBIT_HUB_SIZE } from "../../../src/features/terminal/orbit/orbitTypes";
 import type { OrbitFrame, OrbitNode, OrbitPoint, OrbitSize } from "../../../src/features/terminal/orbit/orbitTypes";
 
 const MAIN = { width: 224, height: 146 };
@@ -397,4 +399,356 @@ describe("orbit engine drag", () => {
       assertNoOverlap(frame, crowded);
     }
   }, 30000);
+});
+
+
+const TALL = { width: 224, height: 215 };
+const HUB_STAGES: OrbitSize[] = [
+  { width: 960, height: 560 },
+  { width: 1440, height: 800 },
+  { width: 1900, height: 980 },
+];
+
+type GroupSpec = { id?: string; main: number; satellites?: number; sizes?: readonly OrbitSize[] };
+
+function hubScene(groups: readonly GroupSpec[]): OrbitNode[] {
+  const nodes: OrbitNode[] = [];
+  let count = 0;
+  for (const group of groups) {
+    const ids: string[] = [];
+    for (let i = 0; i < group.main; i += 1) {
+      const id = `n${count++}`;
+      ids.push(id);
+      nodes.push({
+        id,
+        satellite: false,
+        size: group.sizes?.[i % group.sizes.length] ?? MAIN,
+        ...(group.id !== undefined ? { groupId: group.id } : {}),
+      });
+    }
+    for (let i = 0; i < (group.satellites ?? 0); i += 1) {
+      const id = `n${count++}`;
+      const parentId = ids[i % ids.length];
+      nodes.push({
+        id,
+        parentId,
+        satellite: true,
+        size: SAT,
+        ...(group.id !== undefined ? { groupId: group.id } : {}),
+      });
+    }
+  }
+  return nodes;
+}
+
+function expectedHubIds(nodes: readonly OrbitNode[]): string[] {
+  if (!nodes.some((node) => node.groupId !== undefined)) return [];
+  return [...new Set(nodes.map((node) => node.groupId ?? ""))].sort();
+}
+
+type HubOptions = { skipOwnership?: boolean };
+
+function assertHubFrame(frame: OrbitFrame, nodes: readonly OrbitNode[], options: HubOptions = {}): void {
+  const tolerance = 0.5, eps = 1e-6, scale = frame.scale;
+  expect(frame.scale).toBeGreaterThanOrEqual(0.6 - 1e-9);
+  expect(frame.scale).toBeLessThanOrEqual(1 + 1e-9);
+  expect(frame.content.width).toBeGreaterThan(0);
+  expect(frame.content.height).toBeGreaterThan(0);
+  expect(frame.core.x).toBeCloseTo(frame.content.width / 2, 5);
+  expect(frame.core.y).toBeCloseTo(frame.content.height / 2, 5);
+  expect(Object.keys(frame.points).sort()).toEqual(nodes.map((node) => node.id).sort());
+  expect(Object.keys(frame.hubs).sort()).toEqual(expectedHubIds(nodes));
+
+  const cardRects = nodes.map((node) => {
+    const point = frame.points[node.id] as OrbitPoint;
+    expect(Number.isFinite(point.x) && Number.isFinite(point.y)).toBe(true);
+    const size = frame.compact && !node.satellite ? SAT : node.size;
+    return { node, x: point.x, y: point.y, hw: (size.width * scale) / 2, hh: (size.height * scale) / 2 };
+  });
+  const hubs = Object.entries(frame.hubs).map(([id, point]) => {
+    expect(Number.isFinite(point.x) && Number.isFinite(point.y)).toBe(true);
+    return { id, x: point.x, y: point.y, hw: (ORBIT_HUB_SIZE.width * scale) / 2, hh: (ORBIT_HUB_SIZE.height * scale) / 2 };
+  });
+  expect(frame.rings.length).toBe(hubs.length > 0 ? 1 : frame.rings.length);
+
+  let maxOverlap = -Infinity, maxBound = -Infinity, maxControls = -Infinity, maxOwnership = -Infinity;
+  for (const a of cardRects) {
+    maxBound = Math.max(maxBound, -a.x - a.hw, a.x + a.hw - frame.content.width, -a.y - a.hh, a.y + a.hh - frame.content.height);
+    maxOverlap = Math.max(maxOverlap, Math.min(a.hw + CORE_HALF - Math.abs(a.x - frame.core.x), a.hh + CORE_HALF - Math.abs(a.y - frame.core.y)));
+    maxControls = Math.max(maxControls, Math.min(336 - (a.x - a.hw), 60 - (a.y - a.hh)));
+    for (const b of cardRects) {
+      if (a === b) continue;
+      maxOverlap = Math.max(maxOverlap, Math.min(a.hw + b.hw - Math.abs(a.x - b.x), a.hh + b.hh - Math.abs(a.y - b.y)));
+    }
+    for (const hub of hubs) {
+      maxOverlap = Math.max(maxOverlap, Math.min(a.hw + hub.hw - Math.abs(a.x - hub.x), a.hh + hub.hh - Math.abs(a.y - hub.y)));
+    }
+    if (!options.skipOwnership && !a.node.satellite && hubs.length > 1) {
+      const own = hubs.find((hub) => hub.id === (a.node.groupId ?? ""));
+      if (own) {
+        const ownDistance = Math.hypot(a.x - own.x, a.y - own.y);
+        for (const other of hubs) if (other.id !== own.id) {
+          maxOwnership = Math.max(maxOwnership, ownDistance - Math.hypot(a.x - other.x, a.y - other.y));
+        }
+      }
+    }
+  }
+  for (const a of hubs) {
+    maxBound = Math.max(maxBound, -a.x - a.hw - 4, a.x + a.hw + 4 - frame.content.width, -a.y - a.hh - 4, a.y + a.hh + 4 - frame.content.height);
+    maxOverlap = Math.max(maxOverlap, Math.min(a.hw + CORE_HALF - Math.abs(a.x - frame.core.x), a.hh + CORE_HALF - Math.abs(a.y - frame.core.y)));
+    maxControls = Math.max(maxControls, Math.min(336 - (a.x - a.hw), 60 - (a.y - a.hh)));
+    for (const b of hubs) if (a !== b) {
+      maxOverlap = Math.max(maxOverlap, Math.min(a.hw + b.hw - Math.abs(a.x - b.x), a.hh + b.hh - Math.abs(a.y - b.y)));
+    }
+  }
+  expect(maxOverlap).toBeLessThanOrEqual(tolerance + eps);
+  expect(maxBound).toBeLessThanOrEqual(tolerance + eps);
+  expect(maxControls).toBeLessThanOrEqual(tolerance + eps);
+  if (!options.skipOwnership && hubs.length > 1) expect(maxOwnership).toBeLessThan(0);
+}
+
+function runHubSimulation(nodes: OrbitNode[], stage: OrbitSize, options: { moving?: boolean; dt?: number; steps?: number; checkStep?: boolean } = {}) {
+  const engine = createOrbitEngine();
+  engine.setStage(stage);
+  engine.setNodes(nodes);
+  const moving = options.moving ?? true, dt = options.dt ?? 0.25, steps = options.steps ?? Math.round(30 / dt);
+  let frame = engine.step(0, { moving, speed: 1 });
+  assertHubFrame(frame, nodes);
+  let maxStep = 0;
+  const limit = 3 * Math.max(1, dt * 60) + 2;
+  for (let i = 0; i < steps; i += 1) {
+    const previous = frame;
+    frame = engine.step(dt, { moving, speed: 1 });
+    assertHubFrame(frame, nodes);
+    if (dt > 0) {
+      for (const node of nodes) {
+        const a = previous.points[node.id] as OrbitPoint, b = frame.points[node.id] as OrbitPoint;
+        maxStep = Math.max(maxStep, Math.hypot(b.x - a.x, b.y - a.y));
+      }
+      for (const id of Object.keys(frame.hubs)) {
+        const a = previous.hubs[id], b = frame.hubs[id];
+        if (a && b) maxStep = Math.max(maxStep, Math.hypot(b.x - a.x, b.y - a.y));
+      }
+      if (options.checkStep !== false) expect(maxStep).toBeLessThanOrEqual(limit);
+    }
+  }
+  return { engine, frame, maxStep };
+}
+
+describe("orbit engine hubs", () => {
+  it("exposes the shared hub box size", () => {
+    expect(ORBIT_HUB_SIZE).toEqual({ width: 132, height: 84 });
+  });
+
+  it("matches the sequence recorded before hubs for eight ungrouped cards", () => {
+    const engine = createOrbitEngine();
+    const nodes: OrbitNode[] = Array.from({ length: 8 }, (_, index) => ({ id: `n${index}`, satellite: false, size: MAIN }));
+    engine.setStage({ width: 1440, height: 800 });
+    engine.setNodes(nodes);
+    const frames: Omit<OrbitFrame, "hubs">[] = [];
+    for (let step = 0; step < 151; step += 1) {
+      if (step === 60) engine.setDrag({ id: "n2", point: { x: 980, y: 210 } });
+      if (step === 80) engine.setDrag(null);
+      const frame = engine.step(step === 0 ? 0 : 1 / 30, { moving: true, speed: 1 });
+      expect(frame.hubs).toEqual({});
+      const { hubs: _hubs, ...rest } = frame;
+      frames.push(rest);
+    }
+    expect(createHash("sha256").update(JSON.stringify(frames)).digest("hex")).toBe(
+      "adf7d340b8c0d8c08cdf6fccc3c2f0c40825c611d9f6578357aa7ab168bc265c",
+    );
+  });
+
+  const cases: { name: string; nodes: OrbitNode[] }[] = [
+    { name: "two groups with one card each", nodes: hubScene([{ id: "g0", main: 1 }, { id: "g1", main: 1 }]) },
+    { name: "two groups with four and two cards and satellites", nodes: hubScene([{ id: "g0", main: 4, satellites: 2 }, { id: "g1", main: 2, satellites: 1 }]) },
+    { name: "five groups with one to nine cards", nodes: hubScene([1, 3, 5, 7, 9].map((main, index) => ({ id: `g${index}`, main }))) },
+    { name: "one group of twenty next to one card", nodes: hubScene([{ id: "g0", main: 20 }, { id: "g1", main: 1 }]) },
+    { name: "ten groups with one card", nodes: hubScene(Array.from({ length: 10 }, (_, index) => ({ id: `g${index}`, main: 1 }))) },
+    { name: "forty cards in four groups", nodes: hubScene([10, 10, 10, 10].map((main, index) => ({ id: `g${index}`, main }))) },
+    { name: "tall cards next to short ones", nodes: hubScene([{ id: "g0", main: 3, sizes: [TALL, MAIN, TALL] }, { id: "g1", main: 3, sizes: [MAIN, TALL, MAIN] }]) },
+  ];
+
+  for (const stage of HUB_STAGES) {
+    for (const testCase of cases) {
+      it(`keeps ${testCase.name} valid over 30 seconds at ${stage.width}x${stage.height}`, () => {
+        runHubSimulation(testCase.nodes, stage);
+      }, 30000);
+    }
+
+    it(`keeps paused groups valid over 30 seconds at ${stage.width}x${stage.height}`, () => {
+      const nodes = hubScene([2, 4, 6].map((main, index) => ({ id: `g${index}`, main })));
+      const { engine } = runHubSimulation(nodes, stage, { moving: false });
+      expect(engine.settling()).toBe(false);
+    }, 30000);
+
+    it(`handles dt zero at ${stage.width}x${stage.height}`, () => {
+      const nodes = hubScene([{ id: "g0", main: 2 }, { id: "g1", main: 3 }]);
+      const engine = createOrbitEngine();
+      engine.setStage(stage);
+      engine.setNodes(nodes);
+      const first = engine.step(0, { moving: true, speed: 1 });
+      assertHubFrame(first, nodes);
+      for (let i = 0; i < 60; i += 1) {
+        const frame = engine.step(0, { moving: true, speed: 1 });
+        expect(frame).toEqual(first);
+      }
+    });
+
+    it(`handles large dt at ${stage.width}x${stage.height}`, () => {
+      const nodes = hubScene([{ id: "g0", main: 4 }, { id: "g1", main: 2 }]);
+      const engine = createOrbitEngine();
+      engine.setStage(stage);
+      engine.setNodes(nodes);
+      let frame = engine.step(0, { moving: true, speed: 1 });
+      assertHubFrame(frame, nodes);
+      for (let i = 0; i < 6; i += 1) {
+        frame = engine.step(5, { moving: true, speed: 4 });
+        assertHubFrame(frame, nodes);
+      }
+      for (let i = 0; i < 4; i += 1) {
+        frame = engine.step(60, { moving: false, speed: 1 });
+        assertHubFrame(frame, nodes);
+      }
+      expect(engine.settling()).toBe(false);
+    }, 30000);
+
+    it(`handles a zero-sized stage at ${stage.width}x${stage.height}`, () => {
+      const nodes = hubScene([{ id: "g0", main: 2 }, { id: "g1", main: 2 }]);
+      const engine = createOrbitEngine();
+      engine.setStage({ width: 0, height: 0 });
+      engine.setNodes(nodes);
+      let frame = engine.step(0, { moving: true, speed: 1 });
+      assertHubFrame(frame, nodes);
+      for (let i = 0; i < 60; i += 1) {
+        frame = engine.step(0.5, { moving: true, speed: 1 });
+        assertHubFrame(frame, nodes);
+      }
+    }, 30000);
+
+    it(`drags a card over a foreign hub and returns it at ${stage.width}x${stage.height}`, () => {
+      const nodes = hubScene([{ id: "g0", main: 4 }, { id: "g1", main: 4 }]);
+      const engine = createOrbitEngine();
+      engine.setStage(stage);
+      engine.setNodes(nodes);
+      let frame = engine.step(0, { moving: true, speed: 1 });
+      assertHubFrame(frame, nodes);
+      const initialOwn = frame.hubs.g0 as OrbitPoint;
+      const initialPin = frame.points.n0 as OrbitPoint;
+      const initialOwnDistance = Math.hypot(initialPin.x - initialOwn.x, initialPin.y - initialOwn.y);
+      const foreign = frame.hubs.g1 as OrbitPoint;
+      engine.setDrag({ id: "n0", point: { x: foreign.x, y: foreign.y } });
+      frame = engine.step(1 / 60, { moving: true, speed: 1 });
+      expect(frame.points.n0?.x).toBeCloseTo(foreign.x, 3);
+      expect(frame.points.n0?.y).toBeCloseTo(foreign.y, 3);
+      engine.setDrag(null);
+      let maxOtherStep = 0, steps = 0;
+      let previous = frame;
+      while (engine.settling() && steps < 1200) {
+        frame = engine.step(1 / 60, { moving: false, speed: 1 });
+        assertHubFrame(frame, nodes);
+        for (const node of nodes) {
+          if (node.id === "n0") continue;
+          const a = previous.points[node.id] as OrbitPoint, b = frame.points[node.id] as OrbitPoint;
+          maxOtherStep = Math.max(maxOtherStep, Math.hypot(b.x - a.x, b.y - a.y));
+        }
+        previous = frame;
+        steps += 1;
+      }
+      expect(engine.settling()).toBe(false);
+      expect(maxOtherStep).toBeLessThanOrEqual(3.01);
+      const point = frame.points.n0 as OrbitPoint, own = frame.hubs.g0 as OrbitPoint, other = frame.hubs.g1 as OrbitPoint;
+      expect(Math.hypot(point.x - own.x, point.y - own.y)).toBeCloseTo(initialOwnDistance, 1);
+      expect(Math.hypot(point.x - own.x, point.y - own.y)).toBeLessThan(Math.hypot(point.x - other.x, point.y - other.y));
+    }, 30000);
+  }
+});
+
+describe("orbit engine hub group changes", () => {
+  function settle(engine: ReturnType<typeof createOrbitEngine>, nodes: OrbitNode[], previous: OrbitFrame, options: { moving?: boolean } = {}) {
+    let frame = previous, maxHubStep = 0, maxCardStep = 0, steps = 0;
+    while (engine.settling() && steps < 1200) {
+      frame = engine.step(1 / 60, { moving: options.moving ?? false, speed: 1 });
+      assertHubFrame(frame, nodes, { skipOwnership: true });
+      for (const [id, point] of Object.entries(frame.hubs)) {
+        const before = previous.hubs[id];
+        if (before) maxHubStep = Math.max(maxHubStep, Math.hypot(point.x - before.x, point.y - before.y));
+      }
+      for (const node of nodes) {
+        const before = previous.points[node.id], after = frame.points[node.id];
+        if (before && after) maxCardStep = Math.max(maxCardStep, Math.hypot(after.x - before.x, after.y - before.y));
+      }
+      previous = frame;
+      steps += 1;
+    }
+    expect(engine.settling()).toBe(false);
+    assertHubFrame(frame, nodes);
+    return { frame, maxHubStep, maxCardStep };
+  }
+
+  it("eases a new group in and moves the other hubs to their new slots without jumping", () => {
+    const engine = createOrbitEngine(), base = hubScene([{ id: "g0", main: 2 }, { id: "g1", main: 2 }]);
+    engine.setStage({ width: 1440, height: 800 });
+    engine.setNodes(base);
+    let frame = engine.step(0, { moving: false, speed: 1 });
+    assertHubFrame(frame, base);
+    const added = [...base, { id: "n4", satellite: false, size: MAIN, groupId: "g2" }];
+    engine.setNodes(added);
+    const settled = settle(engine, added, frame);
+    expect(Object.keys(settled.frame.hubs).sort()).toEqual(["g0", "g1", "g2"]);
+    expect(settled.maxHubStep).toBeLessThanOrEqual(3.01);
+    expect(settled.frame.hubs).not.toEqual(frame.hubs);
+  });
+
+  it("reassigns a card to another group without reordering hubs", () => {
+    const engine = createOrbitEngine(), base = hubScene([{ id: "g0", main: 2 }, { id: "g1", main: 2 }, { id: "g2", main: 2 }]);
+    engine.setStage({ width: 1440, height: 800 });
+    engine.setNodes(base);
+    let frame = engine.step(0, { moving: false, speed: 1 });
+    const changed = base.map((node) => (node.id === "n0" ? { ...node, groupId: "g1" } : node));
+    engine.setNodes(changed);
+    const settled = settle(engine, changed, frame);
+    expect(Object.keys(settled.frame.hubs)).toEqual(["g0", "g1", "g2"]);
+    expect(settled.maxHubStep).toBeLessThanOrEqual(3.01);
+    expect(settled.maxCardStep).toBeLessThanOrEqual(8);
+    frame = settled.frame;
+    const ungrouped = [...changed, { id: "u0", satellite: false, size: MAIN }];
+    engine.setNodes(ungrouped);
+    const withUngrouped = settle(engine, ungrouped, frame);
+    expect(Object.keys(withUngrouped.frame.hubs)).toEqual(["g0", "g1", "g2", ""]);
+    const withoutG2 = ungrouped.filter((node) => node.groupId !== "g2");
+    engine.setNodes(withoutG2);
+    const removed = settle(engine, withoutG2, withUngrouped.frame);
+    expect(Object.keys(removed.frame.hubs).sort()).toEqual(["", "g0", "g1"]);
+    expect(removed.maxHubStep).toBeLessThanOrEqual(3.01);
+  });
+
+  it("returns to ungrouped layout when every groupId disappears", () => {
+    const engine = createOrbitEngine(), base = hubScene([{ id: "g0", main: 2 }, { id: "g1", main: 2 }]);
+    engine.setStage({ width: 1440, height: 800 });
+    engine.setNodes(base);
+    let frame = engine.step(0, { moving: false, speed: 1 });
+    const ungrouped = base.map((node) => { const { groupId: _groupId, ...rest } = node; return rest; });
+    engine.setNodes(ungrouped);
+    const settled = settle(engine, ungrouped, frame);
+    expect(settled.frame.hubs).toEqual({});
+    expect(settled.frame.rings.length).toBeGreaterThan(0);
+    expect(settled.maxCardStep).toBeLessThanOrEqual(8);
+    frame = settled.frame;
+    expect(frame.points.n0).toBeDefined();
+  });
+
+  it("moves a card to a new group around the hubs without sticking", () => {
+    const engine = createOrbitEngine(), base = hubScene([{ id: "g0", main: 2 }, { id: "g1", main: 2 }]);
+    engine.setStage({ width: 1440, height: 800 });
+    engine.setNodes(base);
+    let frame = engine.step(0, { moving: false, speed: 1 });
+    const changed = base.map((node) => (node.id === "n0" ? { ...node, groupId: "gNew" } : node));
+    engine.setNodes(changed);
+    const settled = settle(engine, changed, frame);
+    expect(Object.keys(settled.frame.hubs).sort()).toEqual(["g0", "g1", "gNew"]);
+    expect(settled.maxCardStep).toBeLessThanOrEqual(8);
+    frame = settled.frame;
+    expect(frame.points.n0).toBeDefined();
+  });
 });
