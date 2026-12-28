@@ -24,6 +24,7 @@ function build(
     now?: number;
     lineCountOf?: (id: string) => number;
     isActive?: (id: string) => boolean;
+    groups?: readonly { id: string; name?: string; terminalIds: readonly string[] }[];
   } = {},
 ) {
   const lines = options.lines ?? {};
@@ -35,6 +36,7 @@ function build(
     now: options.now ?? NOW,
     ...(options.lineCountOf ? { lineCountOf: options.lineCountOf } : {}),
     ...(options.isActive ? { isActive: options.isActive } : {}),
+    ...(options.groups ? { groups: options.groups } : {}),
   });
 }
 
@@ -266,6 +268,42 @@ describe("buildOrbitCards", () => {
     ], { attentionIds: ["asked"], isActive: (id) => id === "busy" || id === "asked" });
     expect(cards.map((card) => [card.id, card.status])).toEqual([["busy", "running"], ["asked", "waiting"], ["idle", "idle"]]);
     expect(minimizeIdle(cards)).toEqual(["idle"]);
+  });
+
+  it("assigns groupId only when at least two groups contain a terminal and groups ungrouped terminals", () => {
+    const t1 = terminal({ id: "t1" });
+    const t2 = terminal({ id: "t2" });
+    const t3 = terminal({ id: "t3" });
+
+    // One group with terminals (even if an empty second group exists) -> no groupId.
+    const oneActive = build([t1, t2], {
+      groups: [
+        { id: "g1", name: "Terminal 1", terminalIds: ["t1", "t2"] },
+        { id: "g2", name: "Empty", terminalIds: [] },
+      ],
+    });
+    expect(oneActive.map((card) => card.groupId)).toEqual([undefined, undefined]);
+
+    // Two groups with terminals -> groupId set on every card.
+    const twoActive = build([t1, t2, t3], {
+      groups: [
+        { id: "g1", name: "Terminal 1", terminalIds: ["t1", "t2"] },
+        { id: "g2", name: "Terminal 2", terminalIds: ["t3"] },
+      ],
+    });
+    expect(twoActive.map((card) => card.groupId)).toEqual(["g1", "g1", "g2"]);
+
+    // One group plus an ungrouped terminal -> ungrouped forms its own group.
+    const withUngrouped = build([t1, t2], {
+      groups: [{ id: "g1", name: "Terminal 1", terminalIds: ["t1"] }],
+    });
+    expect(withUngrouped.map((card) => card.groupId)).toEqual(["g1", "__ungrouped__"]);
+
+    // Collision with an existing group id "__ungrouped__" is avoided.
+    const collided = build([t1, t2], {
+      groups: [{ id: "__ungrouped__", name: "Custom", terminalIds: ["t1"] }],
+    });
+    expect(collided.map((card) => card.groupId)).toEqual(["__ungrouped__", "__ungrouped__-1"]);
   });
 
   it("re-exports the idle toggle for callers of the card module", () => {

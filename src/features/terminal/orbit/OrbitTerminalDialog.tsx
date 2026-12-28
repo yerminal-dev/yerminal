@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { OrbitCardData, OrbitChoice } from "./orbitTypes";
-import { ArrowUpwardIcon, CloseFullscreenIcon, NorthEastIcon, SubdirectoryArrowRightIcon } from "./orbitIcons";
+import { ArrowUpwardIcon, CloseFullscreenIcon, NorthEastIcon, PencilIcon, SubdirectoryArrowRightIcon } from "./orbitIcons";
 import { PaneRenameInput } from "../TerminalPaneMenu";
 
 export type OrbitRename = {
@@ -19,6 +19,7 @@ type Props = {
   stageHeight: number;
   terminalSlot: ReactNode;
   rename?: OrbitRename;
+  onBeginRename?(id: string): void;
   onJump(id: string): void;
   onMinimize(id: string): void;
   onClose(): void;
@@ -27,7 +28,7 @@ type Props = {
 
 const FOCUSABLE = "button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable='true'], [tabindex]:not([tabindex='-1'])";
 
-export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, rename, onJump, onMinimize, onClose, onChoice }: Props) {
+export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, rename, onBeginRename, onJump, onMinimize, onClose, onChoice }: Props) {
   const dialogRef = useRef<HTMLElement>(null);
   const terminalRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -145,7 +146,7 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, re
   for (const child of cards) if (child.parentId === card.id) links.push({ id: child.id, name: child.name, kind: "child" });
 
   const dialog = <div className="orbit-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <article ref={dialogRef} className="orbit-dialog" role="dialog" aria-modal="true" aria-labelledby={rename ? undefined : "orbit-dialog-title"} aria-label={rename ? card.name : undefined} tabIndex={-1}>
+    <article ref={dialogRef} className="orbit-dialog" role="dialog" aria-modal="true" aria-label={card.name} tabIndex={-1}>
       <header className="orbit-dialog-header">
         <div className="orbit-dialog-heading">
           <span className="orbit-dot orbit-dot-lg" data-status={card.status} aria-hidden="true" />
@@ -153,7 +154,20 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, re
             <div className="orbit-dialog-title-row">
               {rename
                 ? <PaneRenameInput terminalName={card.name} value={rename.draft} inputRef={rename.inputRef} onChange={rename.onChange} onSave={rename.onSave} onCancel={rename.onCancel} />
-                : <h2 id="orbit-dialog-title" className="orbit-dialog-title">{card.name}</h2>}
+                : onBeginRename
+                  ? <h2 id="orbit-dialog-title" className="orbit-dialog-title">
+                    <button
+                      type="button"
+                      className="orbit-dialog-title-btn"
+                      aria-label={`Rename ${card.name}`}
+                      title={`Rename ${card.name}`}
+                      onClick={(event) => { event.stopPropagation(); onBeginRename(card.id); }}
+                    >
+                      <span className="orbit-dialog-title-text">{card.name}</span>
+                      <PencilIcon className="orbit-dialog-rename-icon" />
+                    </button>
+                  </h2>
+                  : <h2 id="orbit-dialog-title" className="orbit-dialog-title">{card.name}</h2>}
               {card.role && <span className="orbit-dialog-role">{card.role}</span>}
             </div>
             {card.task && <p className="orbit-dialog-task">{card.task}</p>}

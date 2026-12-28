@@ -6,6 +6,7 @@ const MAIN_SIZE: OrbitSize = { width: 224, height: 140 };
 const SAT_SIZE: OrbitSize = { width: 164, height: 70 };
 type Props = {
   cards: readonly OrbitCardData[];
+  groupNames?: Readonly<Record<string, string>>;
   engine: OrbitEngine;
   prefs: OrbitPrefs;
   openId: string | null;
@@ -20,12 +21,17 @@ type DragSession = { id: string; pointerId: number; startX: number; startY: numb
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
-export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onCardMenu, onMinimize, onStageSize, controls }: Props) {
+function hubToneFor(index: number, total: number): number {
+  const tone = index % 4;
+  return total > 4 && index === total - 1 && tone === 0 ? 2 : tone;
+}
+export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, onChoice, onCardMenu, onMinimize, onStageSize, controls }: Props) {
   const [hoveredId, setHoveredId] = useState<string | null>(null), [focusedId, setFocusedId] = useState<string | null>(null), [draggingId, setDraggingId] = useState<string | null>(null);
   const [frameView, setFrameView] = useState<{ compact: boolean; content: OrbitSize }>({ compact: false, content: { width: 0, height: 0 } });
   const viewRef = useRef(frameView);
   const stageRef = useRef<HTMLDivElement>(null), ringsRef = useRef<SVGGElement>(null), coreRef = useRef<HTMLDivElement>(null);
   const cardElsRef = useRef(new Map<string, HTMLElement>()), tetherElsRef = useRef(new Map<string, SVGLineElement>()), linkElsRef = useRef(new Map<string, SVGPathElement>());
+  const hubElsRef = useRef(new Map<string, HTMLElement>()), hubTetherElsRef = useRef(new Map<string, SVGLineElement>()), tetherGroupRef = useRef(new Map<string, string>());
   const linkParentsRef = useRef(new Map<string, string>()), sizesRef = useRef(new Map<string, OrbitSize>()), fullSizesRef = useRef(new Map<string, OrbitSize>()), nodesSigRef = useRef("");
   const frameRef = useRef<OrbitFrame | null>(null), engineRef = useRef(engine), cardsRef = useRef(cards);
   const prefsRef = useRef(prefs), openIdRef = useRef(openId), hoveredRef = useRef<string | null>(null);
@@ -37,6 +43,22 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
   cardsRef.current = cards; prefsRef.current = prefs;
   openIdRef.current = openId; onStageSizeRef.current = onStageSize;
   const visibleCards = cards.filter((card) => !card.minimized), visibleIds = new Set(visibleCards.map((card) => card.id));
+  const groupOrder: string[] = [];
+  const groupCounts = new Map<string, number>();
+  for (const card of visibleCards) {
+    if (!card.groupId) continue;
+    if (!groupCounts.has(card.groupId)) groupOrder.push(card.groupId);
+    groupCounts.set(card.groupId, (groupCounts.get(card.groupId) ?? 0) + 1);
+  }
+  const useHubs = groupOrder.length >= 2;
+  const visibleHubs = useHubs
+    ? groupOrder.map((id, index) => {
+      const rawName = groupNames?.[id];
+      const name = rawName && rawName.trim() ? rawName.trim() : "Unnamed";
+      const count = groupCounts.get(id) ?? 0;
+      return { id, name, count, label: `${name} (${count})`, tone: hubToneFor(index, groupOrder.length) };
+    })
+    : [];
   const links = visibleCards.flatMap((card) => card.parentId && card.parentId !== card.id && visibleIds.has(card.parentId) ? [{ childId: card.id, parentId: card.parentId }] : []);
   const cardsById = new Map(cards.map((card) => [card.id, card]));
   const writeFrame = useCallback((frame: OrbitFrame) => {
@@ -48,6 +70,7 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
       setFrameView(next);
     }
     const scale = frame.scale.toFixed(3);
+    const hubs = frame.hubs;
     for (const [id, element] of cardElsRef.current) {
       const point = frame.points[id];
       if (point) {
@@ -59,11 +82,35 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
       }
     }
     if (coreRef.current) coreRef.current.style.transform = `translate3d(${frame.core.x.toFixed(2)}px, ${frame.core.y.toFixed(2)}px, 0) translate(-50%, -50%)`;
+    for (const [groupId, element] of hubElsRef.current) {
+      const point = hubs?.[groupId];
+      if (point) {
+        element.style.visibility = "";
+        element.style.transform = `translate3d(${point.x.toFixed(2)}px, ${point.y.toFixed(2)}px, 0) translate(-50%, -50%) scale(${scale})`;
+      } else {
+        element.style.visibility = "hidden";
+        element.style.transform = "translate3d(-9999px, -9999px, 0) translate(-50%, -50%)";
+      }
+    }
+    for (const [groupId, line] of hubTetherElsRef.current) {
+      const point = hubs?.[groupId];
+      if (point) {
+        line.style.visibility = "";
+        line.setAttribute("x1", frame.core.x.toFixed(2));
+        line.setAttribute("y1", frame.core.y.toFixed(2));
+        line.setAttribute("x2", point.x.toFixed(2));
+        line.setAttribute("y2", point.y.toFixed(2));
+      } else {
+        line.style.visibility = "hidden";
+      }
+    }
     for (const [id, line] of tetherElsRef.current) {
       const point = frame.points[id];
       if (!point) continue;
-      line.setAttribute("x1", frame.core.x.toFixed(2));
-      line.setAttribute("y1", frame.core.y.toFixed(2));
+      const groupId = tetherGroupRef.current.get(id);
+      const anchor = (groupId ? hubs?.[groupId] : undefined) ?? frame.core;
+      line.setAttribute("x1", anchor.x.toFixed(2));
+      line.setAttribute("y1", anchor.y.toFixed(2));
       line.setAttribute("x2", point.x.toFixed(2));
       line.setAttribute("y2", point.y.toFixed(2));
     }
@@ -92,7 +139,11 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
   }, []);
   const syncNodes = useCallback(() => {
     const compact = viewRef.current.compact;
-    const nodes: OrbitNode[] = cardsRef.current.filter((card) => !card.minimized).map((card) => {
+    const visible = cardsRef.current.filter((card) => !card.minimized);
+    const visibleGroupIds = new Set<string>();
+    for (const card of visible) if (card.groupId) visibleGroupIds.add(card.groupId);
+    const passGroups = visibleGroupIds.size >= 2;
+    const nodes: OrbitNode[] = visible.map((card) => {
       const measured = sizesRef.current.get(card.id);
       let size: OrbitSize;
       if (card.satellite) size = measured && measured.width > 0 && measured.height > 0 ? measured : SAT_SIZE;
@@ -101,9 +152,15 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
         size = measured && measured.width > 0 && measured.height > 0 ? measured : MAIN_SIZE;
         if (measured && measured.width > 0 && measured.height > 0) fullSizesRef.current.set(card.id, size);
       }
-      return { id: card.id, parentId: card.parentId, satellite: card.satellite, size };
+      return {
+        id: card.id,
+        parentId: card.parentId,
+        satellite: card.satellite,
+        size,
+        ...(passGroups && card.groupId ? { groupId: card.groupId } : {}),
+      };
     });
-    const signature = nodes.map((node) => `${node.id}\u0001${node.parentId ?? ""}\u0001${node.satellite ? 1 : 0}\u0001${node.size.width}\u0001${node.size.height}`).join("\u0002");
+    const signature = nodes.map((node) => `${node.id}\u0001${node.parentId ?? ""}\u0001${node.groupId ?? ""}\u0001${node.satellite ? 1 : 0}\u0001${node.size.width}\u0001${node.size.height}`).join("\u0002");
     if (signature === nodesSigRef.current) return;
     nodesSigRef.current = signature;
     engineRef.current.setNodes(nodes);
@@ -126,7 +183,10 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
     }));
     const cardMap = collect<HTMLElement>("[data-orbit-card-id]", "dataset");
     cardElsRef.current = cardMap;
+    hubElsRef.current = collect<HTMLElement>("[data-orbit-hub]", "data-orbit-hub");
+    hubTetherElsRef.current = collect<SVGLineElement>("[data-orbit-hub-tether]", "data-orbit-hub-tether");
     tetherElsRef.current = collect<SVGLineElement>("[data-orbit-tether]", "data-orbit-tether");
+    tetherGroupRef.current = new Map(useHubs ? visibleCards.filter((card) => !card.satellite && card.groupId).map((card) => [card.id, card.groupId!]) : []);
     linkElsRef.current = collect<SVGPathElement>("[data-orbit-link]", "data-orbit-link");
     linkParentsRef.current = new Map(links.map((link) => [link.childId, link.parentId]));
     const observer = observerRef.current;
@@ -351,11 +411,18 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
   }, [onOpen]);
   const focusId = draggingId ?? hoveredId ?? focusedId;
   const related = new Set<string>();
+  const relatedGroups = new Set<string>();
   if (focusId) {
     related.add(focusId);
     for (const card of cards) {
       if (card.id === focusId && card.parentId) related.add(card.parentId);
       if (card.parentId === focusId) related.add(card.id);
+    }
+    if (useHubs) {
+      for (const id of related) {
+        const groupId = cardsById.get(id)?.groupId;
+        if (groupId) relatedGroups.add(groupId);
+      }
     }
   }
   const hasSatellites = visibleCards.some((card) => card.satellite);
@@ -368,6 +435,14 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
         <marker id="dep-arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path className="orbit-arrow is-active" d="M 0 1.5 L 9 5 L 0 8.5 z" /></marker>
       </defs>
       <g ref={ringsRef} />
+      <g>
+        {visibleHubs.map((hub) => {
+          const active = Boolean(focusId && relatedGroups.has(hub.id));
+          const dimmed = Boolean(focusId && !relatedGroups.has(hub.id));
+          const className = "orbit-tether orbit-hub-tether" + (active ? " is-active" : "") + (dimmed ? " is-dimmed" : "");
+          return <line key={hub.id} className={className} data-orbit-hub-tether={hub.id} data-hub-tone={hub.tone} style={{ visibility: "hidden" }} />;
+        })}
+      </g>
       <g>
         {visibleCards.filter((card) => !card.satellite).map((card) => {
           const active = Boolean(focusId && focusId === card.id);
@@ -396,6 +471,22 @@ export function OrbitStage({ cards, engine, prefs, openId, onOpen, onChoice, onC
         <div className="orbit-core-badge"><span className="orbit-core-badge-dot" aria-hidden="true" /><span>System active</span></div>
       </div>
     </div>
+    {visibleHubs.map((hub) => {
+      const dimmed = Boolean(focusId && !relatedGroups.has(hub.id));
+      return <div
+        key={hub.id}
+        className={"orbit-hub-wrap" + (dimmed ? " is-dimmed" : "")}
+        data-orbit-hub={hub.id}
+        data-hub-tone={hub.tone}
+        style={{ visibility: "hidden" }}
+      >
+        <div className="orbit-hub-orb" aria-hidden="true"><span className="orbit-hub-pupil" /></div>
+        <div className="orbit-hub-label" title={hub.label}>
+          <span className="orbit-hub-dot" aria-hidden="true" />
+          <span className="orbit-hub-name">{hub.label}</span>
+        </div>
+      </div>;
+    })}
     {visibleCards.map((card) => {
       const parentName = card.parentName ?? (card.parentId ? cardsById.get(card.parentId)?.name : undefined);
       return <OrbitCard key={card.id} card={card} parentName={parentName} dimmed={Boolean(focusId && !related.has(card.id))} dragging={draggingId === card.id} compact={frameView.compact} onHoverChange={handleHoverChange} onFocusChange={handleFocusChange} onOpen={handleOpen} onMinimize={onMinimize} onChoice={onChoice} onMenu={onCardMenu} onPointerDown={handleCardPointerDown} onPointerMove={handleCardPointerMove} onPointerUp={handleCardPointerUp} onPointerCancel={handleCardPointerCancel} />;

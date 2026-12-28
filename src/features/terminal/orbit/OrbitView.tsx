@@ -8,6 +8,7 @@ import "./orbit-view.css";
 
 type Props = {
   cards: readonly OrbitCardData[];
+  groupNames?: Readonly<Record<string, string>>;
   engine: OrbitEngine;
   prefs: OrbitPrefs;
   openId: string | null;
@@ -17,11 +18,12 @@ type Props = {
   onToggleIdle(): void;
   onChoice(id: string, choice: OrbitChoice): void;
   onCardMenu(id: string, event: React.MouseEvent): void;
+  onBeginRename?(id: string): void;
   terminalSlot: ReactNode;
   rename?: OrbitRename;
 };
 
-export function OrbitView({ cards, engine, prefs, openId, onOpen, onCloseDialog, onPrefsChange, onToggleIdle, onChoice, onCardMenu, terminalSlot, rename }: Props) {
+export function OrbitView({ cards, groupNames, engine, prefs, openId, onOpen, onCloseDialog, onPrefsChange, onToggleIdle, onChoice, onCardMenu, onBeginRename, terminalSlot, rename }: Props) {
   const [stageSize, setStageSize] = useState<OrbitSize>({ width: 0, height: 0 });
   const orbiting = cards.filter((card) => !card.minimized);
   const openCard = openId ? cards.find((card) => card.id === openId) ?? null : null;
@@ -48,6 +50,7 @@ export function OrbitView({ cards, engine, prefs, openId, onOpen, onCloseDialog,
     <OrbitDock cards={cards} onRestore={restore} onToggleIdle={onToggleIdle} />
     <OrbitStage
       cards={cards}
+      groupNames={groupNames}
       engine={engine}
       prefs={prefs}
       openId={openId}
@@ -64,6 +67,7 @@ export function OrbitView({ cards, engine, prefs, openId, onOpen, onCloseDialog,
       stageHeight={stageSize.height}
       terminalSlot={terminalSlot}
       rename={rename?.id === openCard.id ? rename : undefined}
+      onBeginRename={onBeginRename}
       onJump={jump}
       onMinimize={minimizeAndClose}
       onClose={onCloseDialog}

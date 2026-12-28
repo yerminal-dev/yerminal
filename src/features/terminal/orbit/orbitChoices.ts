@@ -42,6 +42,11 @@ function isRuleLine(raw: string): boolean {
   return text.length >= 3 && BORDER_ONLY.test(text) && /[-_=─━═╌╍┄┈]{3,}/.test(text) && !isBoxBorder(raw);
 }
 
+function isDollarCommandLine(raw: string): boolean {
+  const frame = unframe(raw);
+  return !frame.boxed && /^\$ \S/.test(frame.text);
+}
+
 function isShellPromptLine(raw: string): boolean {
   if (parseOptionLine(raw)) return false;
   const text = unframe(raw).text;
@@ -177,6 +182,12 @@ function parseBlock(tail: readonly string[]): { context: string; question: strin
       if (raw.trim() === "") { hasBoundary = true; break; }
       if (isBoxBorder(raw) || isRuleLine(raw)) {
         if (isBoxBorder(raw)) sawBox = true;
+        hasBoundary = true;
+        break;
+      }
+      if (isDollarCommandLine(raw)) {
+        const text = unframe(raw).text;
+        if (text) collected.unshift(text);
         hasBoundary = true;
         break;
       }

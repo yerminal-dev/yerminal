@@ -17,16 +17,19 @@ export type OrbitCardData = {
   satellite: boolean;
   childCount: number;
   minimized: boolean;
+  groupId?: string;
 };
 export type OrbitSpeed = 1 | 2 | 4;
 export type OrbitPrefs = { minimizedIds: readonly string[]; running: boolean; speed: OrbitSpeed };
 export type OrbitPoint = { x: number; y: number };
 export type OrbitSize = { width: number; height: number };
-export type OrbitNode = { id: string; parentId?: string; satellite: boolean; size: OrbitSize };
+export const ORBIT_HUB_SIZE: OrbitSize = { width: 132, height: 84 };
+export type OrbitNode = { id: string; parentId?: string; satellite: boolean; size: OrbitSize; groupId?: string };
 export type OrbitDrag = { id: string; point: OrbitPoint } | null;
 /** Pixel positions of card centres inside the stage; scale applies to every card. */
 export type OrbitFrame = {
   points: Readonly<Record<string, OrbitPoint>>;
+  hubs: Readonly<Record<string, OrbitPoint>>;
   scale: number;
   core: OrbitPoint;
   rings: readonly { rx: number; ry: number }[];

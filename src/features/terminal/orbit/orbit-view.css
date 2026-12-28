@@ -43,6 +43,16 @@
   --orbit-core-shadow: color-mix(in srgb, var(--orbit-primary) 16%, transparent);
   --orbit-core-inset: color-mix(in srgb, var(--theme-background) 60%, transparent);
   --orbit-core-pupil: color-mix(in srgb, var(--theme-text) 62%, var(--orbit-primary));
+  --orbit-hub-tone-0: color-mix(in srgb, var(--text-violet) 68%, var(--theme-background));
+  --orbit-hub-tone-1: color-mix(in srgb, var(--theme-success) 62%, var(--text-muted));
+  --orbit-hub-tone-2: color-mix(in srgb, var(--theme-text) 42%, var(--text-muted));
+  --orbit-hub-tone-3: color-mix(in srgb, var(--text-green) 48%, var(--text-violet));
+  --orbit-hub-tone: var(--orbit-hub-tone-0);
+  --orbit-hub-highlight: color-mix(in srgb, var(--orbit-hub-tone) 64%, var(--theme-text));
+  --orbit-hub-mid: color-mix(in srgb, var(--orbit-hub-tone) 46%, var(--theme-background));
+  --orbit-hub-edge: color-mix(in srgb, var(--orbit-hub-tone) 24%, var(--theme-background));
+  --orbit-hub-shadow: color-mix(in srgb, var(--orbit-hub-tone) 14%, transparent);
+  --orbit-hub-pupil: color-mix(in srgb, var(--theme-text) 52%, var(--orbit-hub-tone));
   --orbit-star-1: color-mix(in srgb, var(--theme-text) 22%, transparent);
   --orbit-star-2: color-mix(in srgb, var(--theme-accent) 20%, transparent);
   --orbit-star-3: color-mix(in srgb, var(--text-muted) 20%, transparent);
@@ -128,6 +138,13 @@
 .orbit-tether.is-active { stroke: var(--orbit-link-active); stroke-opacity: 0.8; stroke-width: 1.6; }
 .orbit-tether.is-waiting.is-active { stroke: var(--orbit-warning); stroke-opacity: 0.95; }
 .orbit-tether.is-dimmed { stroke-opacity: 0.12; }
+[data-hub-tone="0"] { --orbit-hub-tone: var(--orbit-hub-tone-0); }
+[data-hub-tone="1"] { --orbit-hub-tone: var(--orbit-hub-tone-1); }
+[data-hub-tone="2"] { --orbit-hub-tone: var(--orbit-hub-tone-2); }
+[data-hub-tone="3"] { --orbit-hub-tone: var(--orbit-hub-tone-3); }
+.orbit-hub-tether { stroke: var(--orbit-hub-tone); stroke-opacity: 0.34; }
+.orbit-hub-tether.is-active { stroke: var(--orbit-hub-tone); stroke-opacity: 0.68; stroke-width: 1.5; }
+.orbit-hub-tether.is-dimmed { stroke-opacity: 0.12; }
 .orbit-link { fill: none; stroke: var(--orbit-link); stroke-opacity: 0.5; stroke-width: 1.5; stroke-dasharray: 5 5; }
 .orbit-link.is-satellite { stroke-dasharray: 4 3; }
 .orbit-link.is-active { stroke: var(--orbit-link-active); stroke-opacity: 0.95; stroke-width: 2.2; }
@@ -146,6 +163,13 @@
 .orbit-core-pupil { width: 12px; height: 12px; border-radius: 9999px; background: var(--orbit-core-pupil); }
 .orbit-core-badge { margin-top: 12px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 9999px; background: var(--orbit-pill-bg); border: 1px solid var(--orbit-outline-variant); font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); white-space: nowrap; }
 .orbit-core-badge-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--orbit-primary); flex: none; }
+.orbit-hub-wrap { position: absolute; left: 0; top: 0; z-index: 18; width: 132px; height: 84px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; transform: translate3d(-9999px, -9999px, 0) translate(-50%, -50%); transition: opacity 150ms ease-out; }
+.orbit-hub-wrap.is-dimmed { opacity: 0.42; }
+.orbit-hub-orb { position: relative; width: 46px; height: 46px; flex: none; border-radius: 9999px; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 34% 32%, var(--orbit-hub-highlight) 0%, var(--orbit-hub-tone) 48%, var(--orbit-hub-mid) 82%, var(--orbit-hub-edge) 100%); box-shadow: 0 0 12px var(--orbit-hub-shadow), inset 0 -6px 12px var(--orbit-core-inset); }
+.orbit-hub-pupil { width: 7px; height: 7px; border-radius: 9999px; background: var(--orbit-hub-pupil); }
+.orbit-hub-label { max-width: 132px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 9999px; background: var(--orbit-pill-bg); border: 1px solid var(--orbit-outline-variant); font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); pointer-events: auto; }
+.orbit-hub-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--orbit-hub-tone); flex: none; }
+.orbit-hub-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Floating controls, top-left below the dock. */
 .orbit-controls { position: absolute; top: 16px; left: 16px; z-index: 30; display: flex; align-items: center; gap: 8px; }
@@ -213,10 +237,17 @@
 .orbit-dialog-backdrop { top: calc(var(--titlebar-height, 40px) + var(--shell-gutter, 8px)); }
 .orbit-dialog { flex: none; margin: auto; width: 100%; max-width: 768px; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--card-radius, 12px); border: 1px solid var(--orbit-outline-variant); background: var(--orbit-surface-container-lowest); outline: none; }
 .orbit-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--orbit-surface-container); border-bottom: 1px solid var(--orbit-divider); }
-.orbit-dialog-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.orbit-dialog-heading-text { display: flex; flex-direction: column; min-width: 0; }
-.orbit-dialog-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.orbit-dialog-title { font-family: var(--orbit-font-mono); font-size: 18px; line-height: 24px; font-weight: 600; color: var(--orbit-on-surface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orbit-dialog-heading { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.orbit-dialog-heading-text { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+.orbit-dialog-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; height: 28px; }
+.orbit-dialog-title { display: flex; align-items: center; min-width: 0; max-width: 100%; font-family: var(--orbit-font-mono); font-size: 18px; line-height: 24px; font-weight: 600; color: var(--orbit-on-surface); white-space: nowrap; }
+.orbit-dialog-title-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 4px; color: inherit; font: inherit; line-height: 24px; text-align: left; }
+.orbit-dialog-title-btn:hover { background: var(--orbit-hover); border-color: var(--orbit-outline-variant); }
+.orbit-dialog-title-btn:focus-visible { outline: 2px solid var(--orbit-primary); outline-offset: -2px; }
+.orbit-dialog-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orbit-dialog-rename-icon { width: 14px; height: 14px; flex: none; opacity: 0; color: var(--orbit-on-surface-variant); transition: opacity 120ms ease-out; }
+.orbit-dialog-title-btn:hover .orbit-dialog-rename-icon,
+.orbit-dialog-title-btn:focus-visible .orbit-dialog-rename-icon { opacity: 1; color: var(--orbit-primary); }
 .orbit-dialog-role { flex: none; padding: 2px 8px; border-radius: 9999px; background: var(--orbit-surface-container-high); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface); white-space: nowrap; }
 .orbit-dialog-task { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--orbit-on-surface-variant); overflow-wrap: anywhere; }
 .orbit-dialog-actions { display: flex; align-items: center; gap: 8px; flex: none; }
@@ -235,7 +266,7 @@
 .orbit-dialog-pane-host { position: relative; }
 .orbit-pane-parking[hidden] { display: none; }
 .orbit-view .orbit-dialog .pane-rename,
-.orbit-dialog-backdrop .orbit-dialog .pane-rename { flex: 1 1 220px; min-width: 120px; height: 28px; padding: 0 8px; border: 1px solid var(--orbit-outline-variant); border-radius: 4px; background: var(--orbit-surface); color: var(--orbit-on-surface); font-family: var(--orbit-font-mono); font-size: 18px; line-height: 24px; font-weight: 600; }
+.orbit-dialog-backdrop .orbit-dialog .pane-rename { flex: 0 1 260px; min-width: 120px; max-width: 100%; height: 28px; padding: 0 8px; border: 1px solid var(--orbit-outline-variant); border-radius: 4px; background: var(--orbit-surface); color: var(--orbit-on-surface); font-family: var(--orbit-font-mono); font-size: 18px; line-height: 24px; font-weight: 600; }
 .orbit-view .orbit-dialog .pane-rename:focus-visible,
 .orbit-dialog-backdrop .orbit-dialog .pane-rename:focus-visible { outline: 2px solid var(--orbit-primary); outline-offset: -2px; }
 .orbit-dialog-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: var(--orbit-warning-container); border-top: 1px solid var(--orbit-warning); }

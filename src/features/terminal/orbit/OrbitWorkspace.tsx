@@ -8,7 +8,7 @@ import { readTerminalBuffer, terminalBufferLineCount } from "../space/terminalSc
 import { setSpaceNavigation } from "../space/spaceNavigation";
 import { setSpaceLook } from "../space/spaceViewStore";
 import { clearTerminalAttention, markTerminalAttention, useTerminalAttentionIds } from "../terminalAttentionStore";
-import { buildOrbitCards, minimizeIdle } from "./orbitCards";
+import { buildOrbitCards, minimizeIdle, resolveOrbitUngroupedId, type OrbitGroupRef } from "./orbitCards";
 import { parseOrbitPrompt, sameOrbitPrompt, type OrbitPrompt } from "./orbitChoices";
 import { readOrbitPrefs, writeOrbitPrefs } from "./orbitPrefs";
 import { createOrbitEngine } from "./orbitEngine";
@@ -58,6 +58,7 @@ function sameCard(first: OrbitCardData, second: OrbitCardData): boolean {
     && first.lineCount === second.lineCount && first.parentId === second.parentId
     && first.parentName === second.parentName && first.satellite === second.satellite
     && first.context === second.context && first.childCount === second.childCount && first.minimized === second.minimized
+    && first.groupId === second.groupId
     && sameChoices(first.choices, second.choices);
 }
 
@@ -84,11 +85,13 @@ type WorkspaceArgs = {
   active: boolean;
   workspaceId: string;
   terminals: readonly TerminalSession[];
+  groups?: readonly OrbitGroupRef[];
   restoring: boolean;
   surfaceRef: RefObject<HTMLDivElement | null>;
   editingTerminalId: string | null;
   terminalNameDraft: string;
   nameInputRef: RefObject<HTMLInputElement | null>;
+  onBeginRename?: (terminal: TerminalSession) => void;
   onChangeRenameDraft: (value: string) => void;
   onSaveRename: () => void;
   onCancelRename: () => void;
@@ -97,7 +100,7 @@ type WorkspaceArgs = {
 };
 
 export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null; view: ReactNode } {
-  const { active, workspaceId, terminals, restoring, surfaceRef, editingTerminalId, terminalNameDraft, nameInputRef, onChangeRenameDraft, onSaveRename, onCancelRename, onLinkHint, openPaneMenu } = args;
+  const { active, workspaceId, terminals, groups, restoring, surfaceRef, editingTerminalId, terminalNameDraft, nameInputRef, onBeginRename, onChangeRenameDraft, onSaveRename, onCancelRename, onLinkHint, openPaneMenu } = args;
   const attentionIds = useTerminalAttentionIds();
   const [prefsState, setPrefsState] = useState(() => ({ workspaceId, prefs: readOrbitPrefs(workspaceId) }));
   const prefs = prefsState.workspaceId === workspaceId ? prefsState.prefs : readOrbitPrefs(workspaceId);
@@ -116,17 +119,21 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
   if (!engineRef.current || engineRef.current.workspaceId !== workspaceId) engineRef.current = { workspaceId, engine: createOrbitEngine() };
   const engine = engineRef.current.engine;
   const terminalsRef = useRef(terminals);
+  const groupsRef = useRef(groups);
   const attentionRef = useRef(attentionIds);
   const prefsRef = useRef(prefs);
   const onLinkHintRef = useRef(onLinkHint);
+  const onBeginRenameRef = useRef(onBeginRename);
   terminalsRef.current = terminals;
+  groupsRef.current = groups;
   attentionRef.current = attentionIds;
   prefsRef.current = prefs;
   onLinkHintRef.current = onLinkHint;
+  onBeginRenameRef.current = onBeginRename;
 
   const [cards, setCards] = useState<readonly OrbitCardData[]>(() => {
     const now = Date.now();
-    return buildOrbitCards({ terminals, attentionIds, minimizedIds: prefs.minimizedIds, linesOf: getTerminalPreviewLines, lineCountOf: terminalBufferLineCount, now, isActive: (id) => id !== openId && isTerminalActive(id, now) });
+    return buildOrbitCards({ terminals, groups, attentionIds, minimizedIds: prefs.minimizedIds, linesOf: getTerminalPreviewLines, lineCountOf: terminalBufferLineCount, now, isActive: (id) => id !== openId && isTerminalActive(id, now) });
   });
   const openIdRef = useRef(openId);
   openIdRef.current = openId;
@@ -167,7 +174,7 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     if (pageHidden()) { liveDirtyRef.current = true; return; }
     const now = Date.now();
     let next = buildOrbitCards({
-      terminals: terminalsRef.current, attentionIds: attentionRef.current, minimizedIds: prefsRef.current.minimizedIds,
+      terminals: terminalsRef.current, groups: groupsRef.current, attentionIds: attentionRef.current, minimizedIds: prefsRef.current.minimizedIds,
       linesOf: getTerminalPreviewLines, lineCountOf: terminalBufferLineCount, now,
       isActive: (id) => id !== openIdRef.current && isTerminalActive(id, now),
     });
@@ -259,6 +266,10 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     const terminal = terminalsRef.current.find((item) => item.id === id);
     if (terminal) openPaneMenu(terminal, event);
   }, [openPaneMenu]);
+  const onBeginRenameById = useCallback((id: string) => {
+    const terminal = terminalsRef.current.find((item) => item.id === id);
+    if (terminal) onBeginRenameRef.current?.(terminal);
+  }, []);
 
   useEffect(() => {
     if (prefsState.workspaceId === workspaceId) return;
@@ -330,9 +341,10 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     terminal.id, terminal.name, terminal.profileId ?? "", terminal.shellLabel, terminal.parentId ?? "",
     terminal.parentName ?? "", terminal.openedAt ?? "", terminal.exited ? 1 : 0, terminal.agentStatus ?? "", terminal.agentReport ?? "",
   ].join("\u0001")).join("\u0002");
+  const groupKey = (groups ?? []).map((group) => `${group.id}\u0001${group.name ?? ""}\u0001${group.terminalIds.join("\u0003")}`).join("\u0002");
   useEffect(() => {
     if (active) rebuildNow();
-  }, [active, workspaceId, terminalKey, prefs.minimizedIds, openId, rebuildNow]);
+  }, [active, workspaceId, terminalKey, groupKey, prefs.minimizedIds, openId, rebuildNow]);
   useEffect(() => {
     if (!active) { clearActivityTimer(); return; }
     syncActivityTimer();
@@ -379,11 +391,17 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     };
   }, [active, scheduleLive, clearActivityTimer, syncActivityTimer]);
 
+  const groupNames: Record<string, string> = {};
+  if (groups) {
+    for (const group of groups) groupNames[group.id] = group.name ?? "";
+    groupNames[resolveOrbitUngroupedId(groups)] = "Ungrouped";
+  }
   const rename = editingTerminalId && openId === editingTerminalId
     ? { id: editingTerminalId, draft: terminalNameDraft, inputRef: nameInputRef, onChange: onChangeRenameDraft, onSave: onSaveRename, onCancel: onCancelRename }
     : undefined;
   const view = <OrbitView
     cards={cards}
+    groupNames={groupNames}
     engine={engine}
     prefs={prefs}
     openId={openId}
@@ -393,6 +411,7 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     onToggleIdle={toggleIdle}
     onChoice={onChoice}
     onCardMenu={onCardMenu}
+    onBeginRename={onBeginRename ? onBeginRenameById : undefined}
     terminalSlot={<div ref={dialogHostRef} className="orbit-dialog-pane-host" />}
     rename={rename}
   />;

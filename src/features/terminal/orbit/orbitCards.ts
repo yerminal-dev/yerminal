@@ -5,6 +5,10 @@ import type { OrbitCardData, OrbitChoice, OrbitStatus } from "./orbitTypes";
 
 export { minimizeIdle } from "./orbitPrefs";
 
+export const ORBIT_UNGROUPED_ID = "__ungrouped__";
+
+export type OrbitGroupRef = { id: string; name?: string; terminalIds: readonly string[] };
+
 export type BuildOrbitCardsInput = {
   terminals: readonly TerminalSession[];
   attentionIds: ReadonlySet<string>;
@@ -13,7 +17,41 @@ export type BuildOrbitCardsInput = {
   now: number;
   lineCountOf?: (id: string) => number;
   isActive?: (id: string) => boolean;
+  groups?: readonly OrbitGroupRef[];
 };
+
+export function resolveOrbitUngroupedId(groups: readonly OrbitGroupRef[]): string {
+  const used = new Set(groups.map((group) => group.id));
+  let id = ORBIT_UNGROUPED_ID;
+  let suffix = 1;
+  while (used.has(id)) {
+    id = `${ORBIT_UNGROUPED_ID}-${suffix}`;
+    suffix += 1;
+  }
+  return id;
+}
+
+export function resolveOrbitGroupMap(
+  terminals: readonly TerminalSession[],
+  groups?: readonly OrbitGroupRef[],
+): { byTerminalId: Map<string, string>; ungroupedId: string; activeGroupCount: number } {
+  const byTerminalId = new Map<string, string>();
+  if (!groups) return { byTerminalId, ungroupedId: ORBIT_UNGROUPED_ID, activeGroupCount: 0 };
+  const ungroupedId = resolveOrbitUngroupedId(groups);
+  const membership = new Map<string, string>();
+  for (const group of groups) {
+    for (const terminalId of group.terminalIds) {
+      if (!membership.has(terminalId)) membership.set(terminalId, group.id);
+    }
+  }
+  const activeGroups = new Set<string>();
+  for (const terminal of terminals) {
+    const groupId = membership.get(terminal.id) ?? ungroupedId;
+    byTerminalId.set(terminal.id, groupId);
+    activeGroups.add(groupId);
+  }
+  return { byTerminalId, ungroupedId, activeGroupCount: activeGroups.size };
+}
 
 function resolveStatus(terminal: TerminalSession, attention: boolean, hasLiveDescendant: boolean, outputActive: () => boolean): OrbitStatus {
   if (attention || terminal.agentStatus === "waiting") return "waiting";
@@ -92,8 +130,10 @@ function isLiveDescendantCandidate(terminal: TerminalSession): boolean {
 }
 
 export function buildOrbitCards(input: BuildOrbitCardsInput): OrbitCardData[] {
-  const { terminals, attentionIds, linesOf, now, lineCountOf, isActive } = input;
+  const { terminals, attentionIds, linesOf, now, lineCountOf, isActive, groups } = input;
   const minimizedSet = new Set(input.minimizedIds);
+  const groupInfo = resolveOrbitGroupMap(terminals, groups);
+  const assignGroups = groupInfo.activeGroupCount >= 2;
   const byId = new Map<string, TerminalSession>();
   const children = new Map<string, string[]>();
   for (const terminal of terminals) {
@@ -165,6 +205,7 @@ export function buildOrbitCards(input: BuildOrbitCardsInput): OrbitCardData[] {
       satellite: satelliteById.get(terminal.id) ?? false,
       childCount: childCounts.get(terminal.id) ?? 0,
       minimized: minimizedSet.has(terminal.id),
+      ...(assignGroups ? { groupId: groupInfo.byTerminalId.get(terminal.id) } : {}),
     };
   });
 }

@@ -278,9 +278,28 @@ describe("orbit prompt parser", () => {
     expect(parseOrbitPrompt([
       ...twelve, "Do you want to proceed?", "❯ 1. Yes", "  2. No",
     ])?.context).toBe("cmd 12");
-    // command that itself starts with "$ ": stops as shell prompt outside a box, kept inside a box
+    // command that itself starts with "$ ": included and stops the block outside a box, kept inside a box
     expect(parseOrbitPrompt([
       "Earlier output", "", "$ rm -rf build", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("$ rm -rf build");
+    expect(parseOrbitPrompt([
+      "$ npm test", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("$ npm test");
+    expect(parseOrbitPrompt([
+      "$ npm test", "Run the full test suite", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("$ npm test\nRun the full test suite");
+    expect(parseOrbitPrompt([
+      "older line 1", "older line 2", "$ npm test", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("$ npm test");
+    expect(parseOrbitPrompt([
+      "older line 1", "$ npm test", "Run tests", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("$ npm test\nRun tests");
+    // bare "$" and real shell prompt still stop without being shown
+    expect(parseOrbitPrompt([
+      "Earlier output", "$", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+    ])?.context).toBe("");
+    expect(parseOrbitPrompt([
+      "Earlier output", "user@host:~/dir$ claude", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
     ])?.context).toBe("");
     expect(parseOrbitPrompt([
       "╭─────────────────────────╮",

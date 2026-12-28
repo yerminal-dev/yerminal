@@ -41,3 +41,7 @@ export function ArrowUpwardIcon(props: IconProps) {
 export function SubdirectoryArrowRightIcon(props: IconProps) {
   return <Svg {...props}><path d="M5 4v9a3 3 0 0 0 3 3h10M14 12l4 4-4 4" /></Svg>;
 }
+
+export function PencilIcon(props: IconProps) {
+  return <Svg {...props}><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></Svg>;
+}
