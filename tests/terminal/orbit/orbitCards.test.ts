@@ -22,6 +22,7 @@ function build(
     minimizedIds?: readonly string[];
     lines?: Record<string, readonly string[]>;
     now?: number;
+    lineCountOf?: (id: string) => number;
   } = {},
 ) {
   const lines = options.lines ?? {};
@@ -31,6 +32,7 @@ function build(
     minimizedIds: options.minimizedIds ?? [],
     linesOf: (id) => lines[id] ?? [],
     now: options.now ?? NOW,
+    ...(options.lineCountOf ? { lineCountOf: options.lineCountOf } : {}),
   });
 }
 
@@ -109,6 +111,45 @@ describe("buildOrbitCards", () => {
     expect(cards[0].choices).toEqual([{ label: "Yes", input: "1" }, { label: "No", input: "2" }]);
     expect(cards[1].choices).toEqual([]);
     expect(cards[2].choices).toEqual([]);
+  });
+
+  it("shows the question as the task of a waiting card, never an option line", () => {
+    const cards = build([
+      terminal({ id: "prompt", profileId: "p", agentStatus: "waiting" }),
+      terminal({ id: "orphan", profileId: "p", agentStatus: "waiting" }),
+      terminal({ id: "bare", profileId: "p", agentStatus: "waiting" }),
+    ], {
+      lines: {
+        prompt: [
+          "Working...",
+          "Approve changes to src/routes.ts?",
+          "❯ 1. Yes",
+          "  2. No",
+          "Esc to cancel · Tab to amend",
+        ],
+        orphan: ["Running checks", "❯ 1. Yes", "  2. No"],
+        bare: ["❯ 1. Yes", "  2. No"],
+      },
+    });
+    expect(cards[0].task).toBe("Approve changes to src/routes.ts?");
+    expect(cards[0].choices).toEqual([{ label: "Yes", input: "1" }, { label: "No", input: "2" }]);
+    expect(cards[1].task).toBe("Running checks");
+    expect(cards[1].choices).toEqual([]);
+    expect(cards[2].task).toBe("");
+    expect(cards[2].choices).toEqual([]);
+  });
+
+  it("takes the real buffer line count when a reader is supplied", () => {
+    const cards = build([terminal({ id: "a", profileId: "p" })], {
+      lines: { a: ["one", "two"] },
+      lineCountOf: () => 412,
+    });
+    expect(cards[0].lineCount).toBe(412);
+    const fallback = build([terminal({ id: "a", profileId: "p" })], {
+      lines: { a: ["one", "two"] },
+      lineCountOf: () => Number.NaN,
+    });
+    expect(fallback[0].lineCount).toBe(0);
   });
 
   it("marks direct children as linked and deeper agents as satellites", () => {

@@ -28,6 +28,8 @@ export type OrbitFrame = {
   scale: number;
   core: OrbitPoint;
   rings: readonly { rx: number; ry: number }[];
+  compact: boolean;
+  content: OrbitSize;
 };
 export interface OrbitEngine {
   setNodes(nodes: readonly OrbitNode[]): void;

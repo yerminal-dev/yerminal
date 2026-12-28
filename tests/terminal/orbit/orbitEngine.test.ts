@@ -24,24 +24,32 @@ function scene(count: number): OrbitNode[] {
   return nodes;
 }
 
-function assertNoOverlap(frame: OrbitFrame, nodes: readonly OrbitNode[], stage: OrbitSize): void {
+function sizeOf(node: OrbitNode, frame: OrbitFrame): OrbitSize {
+  if (frame.compact && !node.satellite) return SAT;
+  return node.size;
+}
+
+function assertNoOverlap(frame: OrbitFrame, nodes: readonly OrbitNode[], _stage?: OrbitSize): void {
   const eps = 0.01;
   expect(frame.scale).toBeGreaterThanOrEqual(0.6 - 1e-9);
   expect(frame.scale).toBeLessThanOrEqual(1 + 1e-9);
-  expect(frame.core.x).toBeCloseTo(stage.width / 2, 5);
-  expect(frame.core.y).toBeCloseTo(stage.height / 2, 5);
+  expect(frame.content.width).toBeGreaterThanOrEqual(1);
+  expect(frame.content.height).toBeGreaterThanOrEqual(1);
+  expect(frame.core.x).toBeCloseTo(frame.content.width / 2, 5);
+  expect(frame.core.y).toBeCloseTo(frame.content.height / 2, 5);
   expect(Object.keys(frame.points).sort()).toEqual(nodes.map((node) => node.id).sort());
 
   const rects = nodes.map((node) => {
     const point = frame.points[node.id] as OrbitPoint;
     expect(Number.isFinite(point.x)).toBe(true);
     expect(Number.isFinite(point.y)).toBe(true);
-    const hw = (node.size.width * frame.scale) / 2;
-    const hh = (node.size.height * frame.scale) / 2;
+    const size = sizeOf(node, frame);
+    const hw = (size.width * frame.scale) / 2;
+    const hh = (size.height * frame.scale) / 2;
     expect(point.x - hw).toBeGreaterThanOrEqual(-eps);
-    expect(point.x + hw).toBeLessThanOrEqual(stage.width + eps);
+    expect(point.x + hw).toBeLessThanOrEqual(frame.content.width + eps);
     expect(point.y - hh).toBeGreaterThanOrEqual(-eps);
-    expect(point.y + hh).toBeLessThanOrEqual(stage.height + eps);
+    expect(point.y + hh).toBeLessThanOrEqual(frame.content.height + eps);
     const dx = Math.abs(point.x - frame.core.x);
     const dy = Math.abs(point.y - frame.core.y);
     expect(dx >= hw + CORE_HALF - eps || dy >= hh + CORE_HALF - eps).toBe(true);
@@ -193,7 +201,7 @@ describe("orbit engine drag", () => {
     expect(frame.points.card?.y).toBeCloseTo(expectedY, 4);
   });
 
-  it("pauses orbit advance while dragging and after the pointer is released", () => {
+  it("pauses orbit advance while dragging and returns a released card even while paused", () => {
     const engine = createOrbitEngine();
     const stage = { width: 1200, height: 760 };
     engine.setStage(stage);
@@ -204,16 +212,45 @@ describe("orbit engine drag", () => {
     engine.setNodes(nodes);
     const initial = engine.step(0, { moving: true, speed: 1 });
     const bBefore = initial.points.b as OrbitPoint;
-    engine.setDrag({ id: "a", point: { ...(initial.points.a as OrbitPoint) } });
+    engine.setDrag({ id: "a", point: { x: 600, y: 120 } });
     const dragged = engine.step(0.5, { moving: true, speed: 4 });
+    expect(dragged.points.a?.x).toBeCloseTo(600, 4);
+    expect(dragged.points.a?.y).toBeCloseTo(120, 4);
     expect(dragged.points.b?.x).toBeCloseTo(bBefore.x, 4);
     expect(dragged.points.b?.y).toBeCloseTo(bBefore.y, 4);
 
     engine.setDrag(null);
-    const paused = engine.step(0.5, { moving: false, speed: 4 });
     expect(engine.settling()).toBe(true);
-    expect(paused.points.a?.x).toBeCloseTo(initial.points.a?.x ?? NaN, 4);
-    expect(paused.points.a?.y).toBeCloseTo(initial.points.a?.y ?? NaN, 4);
+    let frame = engine.step(1 / 60, { moving: false, speed: 4 });
+    expect(frame.points.a?.y).toBeGreaterThan(120);
+    let steps = 0;
+    while (engine.settling() && steps < 1200) {
+      frame = engine.step(1 / 60, { moving: false, speed: 4 });
+      steps++;
+      assertNoOverlap(frame, nodes, stage);
+    }
+    expect(engine.settling()).toBe(false);
+    expect(frame.points.b?.x).toBeCloseTo(bBefore.x, 4);
+    expect(frame.points.b?.y).toBeCloseTo(bBefore.y, 4);
+    const rx = Math.min(390, stage.width * 0.33);
+    const ry = Math.min(240, stage.height * 0.32);
+    const angle = Math.atan2((120 - stage.height / 2) / ry, (600 - stage.width / 2) / rx);
+    expect(frame.points.a?.x).toBeCloseTo(stage.width / 2 + rx * Math.cos(angle), 4);
+    expect(frame.points.a?.y).toBeCloseTo(stage.height / 2 + ry * Math.sin(angle), 4);
+  });
+
+  it("snaps a released card back on a large time step with reduced motion", () => {
+    const engine = createOrbitEngine();
+    engine.setStage({ width: 1200, height: 760 });
+    const node: OrbitNode = { id: "card", satellite: false, size: MAIN };
+    engine.setNodes([node]);
+    engine.step(0, { moving: false, speed: 1 });
+    engine.setDrag({ id: "card", point: { x: 300, y: 500 } });
+    engine.step(1 / 60, { moving: false, speed: 1 });
+    engine.setDrag(null);
+    const frame = engine.step(10, { moving: false, speed: 1 });
+    expect(engine.settling()).toBe(false);
+    assertNoOverlap(frame, [node]);
   });
 
   it("is deterministic for repeated steps and speed changes the rate only", () => {
@@ -237,4 +274,86 @@ describe("orbit engine drag", () => {
       d.step(0.1, { moving: true, speed: 4 }),
     );
   });
+
+  it("limits movement per frame for crowded scenes", () => {
+    for (const count of [12, 22, 40]) {
+      const engine = createOrbitEngine();
+      const stage = { width: 1440, height: 850 };
+      const nodes = scene(count);
+      engine.setStage(stage);
+      engine.setNodes(nodes);
+      let previous: OrbitFrame | null = null;
+      let maxStep = 0;
+      for (let step = 0; step < 600; step++) {
+        const frame = engine.step(step === 0 ? 0 : 1 / 60, { moving: true, speed: 1 });
+        assertNoOverlap(frame, nodes, stage);
+        if (previous) {
+          for (const node of nodes) {
+            const a = previous.points[node.id] as OrbitPoint;
+            const b = frame.points[node.id] as OrbitPoint;
+            maxStep = Math.max(maxStep, Math.hypot(b.x - a.x, b.y - a.y));
+          }
+        }
+        previous = frame;
+      }
+      expect(maxStep).toBeLessThan(8);
+    }
+  }, 30000);
+
+  it("grows the scale back gradually when crowded scenes become sparse", () => {
+    const engine = createOrbitEngine();
+    const stage = { width: 1440, height: 850 };
+    const crowded = scene(40);
+    engine.setStage(stage);
+    engine.setNodes(crowded);
+    const start = engine.step(0, { moving: false, speed: 1 });
+    expect(start.scale).toBeLessThan(1);
+    const sparse = crowded.slice(0, 3);
+    engine.setNodes(sparse);
+    const afterRemove = engine.step(0, { moving: false, speed: 1 });
+    expect(afterRemove.scale).toBeCloseTo(start.scale, 6);
+    let previous = afterRemove;
+    let maxStep = 0;
+    for (let step = 0; step < 600; step++) {
+      const frame = engine.step(1 / 60, { moving: false, speed: 1 });
+      assertNoOverlap(frame, sparse, stage);
+      for (const node of sparse) {
+        const a = previous.points[node.id] as OrbitPoint;
+        const b = frame.points[node.id] as OrbitPoint;
+        maxStep = Math.max(maxStep, Math.hypot(b.x - a.x, b.y - a.y));
+      }
+      previous = frame;
+    }
+    expect(previous.scale).toBeGreaterThan(start.scale + 0.2);
+    expect(previous.scale).toBeCloseTo(1, 2);
+    expect(maxStep).toBeLessThan(8);
+  }, 30000);
+
+  it("uses compact cards and then a scrolling content area when the stage is too small", () => {
+    const small = { width: 423, height: 565 };
+    const crowded = scene(40);
+
+    const compactEngine = createOrbitEngine();
+    compactEngine.setStage({ width: 900, height: 657 });
+    compactEngine.setNodes(crowded);
+    const compactFrame = compactEngine.step(0, { moving: false, speed: 1 });
+    expect(compactFrame.compact).toBe(true);
+    expect(compactFrame.scale).toBeCloseTo(0.6, 6);
+    expect(compactFrame.content).toEqual({ width: 900, height: 657 });
+    assertNoOverlap(compactFrame, crowded);
+
+    const scrollEngine = createOrbitEngine();
+    scrollEngine.setStage(small);
+    scrollEngine.setNodes(crowded);
+    const scrollFrame = scrollEngine.step(0, { moving: false, speed: 1 });
+    expect(scrollFrame.compact).toBe(true);
+    expect(scrollFrame.scale).toBeCloseTo(0.6, 6);
+    expect(scrollFrame.content.width > small.width || scrollFrame.content.height > small.height).toBe(true);
+    assertNoOverlap(scrollFrame, crowded);
+    for (let step = 1; step <= 60; step++) {
+      const frame = scrollEngine.step(1 / 60, { moving: true, speed: 1 });
+      expect(frame.content.width >= small.width && frame.content.height >= small.height).toBe(true);
+      assertNoOverlap(frame, crowded);
+    }
+  }, 30000);
 });

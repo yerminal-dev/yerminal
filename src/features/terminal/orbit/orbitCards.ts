@@ -1,6 +1,6 @@
 import { cleanCardOutputPreview } from "../space/spaceCardText";
 import type { TerminalSession } from "../terminalTypes";
-import { parseOrbitChoices } from "./orbitChoices";
+import { parseOrbitPrompt } from "./orbitChoices";
 import type { OrbitCardData, OrbitChoice, OrbitStatus } from "./orbitTypes";
 
 export { minimizeIdle } from "./orbitPrefs";
@@ -11,6 +11,7 @@ export type BuildOrbitCardsInput = {
   minimizedIds: readonly string[];
   linesOf: (id: string) => readonly string[];
   now: number;
+  lineCountOf?: (id: string) => number;
 };
 
 function resolveStatus(terminal: TerminalSession, attention: boolean): OrbitStatus {
@@ -39,13 +40,19 @@ function meaningfulLine(line: string): string {
   return cleaned;
 }
 
-function taskOf(terminal: TerminalSession, lines: readonly string[]): string {
+function isOptionLine(line: string): boolean {
+  const stripped = line.trim().replace(/^[│┃║|]/, "").replace(/[│┃║|]$/, "").trim();
+  return /^[❯›>]?[ \t]*[1-9][.)][ \t]+\S/.test(stripped);
+}
+
+function taskOf(terminal: TerminalSession, lines: readonly string[], skipOptionLines: boolean): string {
   if (terminal.agentStatus === "reported") {
     const report = terminal.agentReport?.trim();
     if (report) return report;
   }
   for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = meaningfulLine(lines[index]);
+    if (skipOptionLines && isOptionLine(lines[index] ?? "")) continue;
+    const line = meaningfulLine(lines[index] ?? "");
     if (line) return line;
   }
   return "";
@@ -73,8 +80,14 @@ function depthOf(terminal: TerminalSession, byId: ReadonlyMap<string, TerminalSe
   }
 }
 
+function countOf(id: string, lines: readonly string[], lineCountOf?: (id: string) => number): number {
+  if (!lineCountOf) return lines.length;
+  const value = lineCountOf(id);
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
 export function buildOrbitCards(input: BuildOrbitCardsInput): OrbitCardData[] {
-  const { terminals, attentionIds, linesOf, now } = input;
+  const { terminals, attentionIds, linesOf, now, lineCountOf } = input;
   const minimizedSet = new Set(input.minimizedIds);
   const byId = new Map<string, TerminalSession>();
   for (const terminal of terminals) byId.set(terminal.id, terminal);
@@ -98,7 +111,8 @@ export function buildOrbitCards(input: BuildOrbitCardsInput): OrbitCardData[] {
   return terminals.map((terminal) => {
     const status = resolveStatus(terminal, attentionIds.has(terminal.id));
     const lines = linesById.get(terminal.id) ?? [];
-    const choices: readonly OrbitChoice[] = status === "waiting" ? parseOrbitChoices(lines) : [];
+    const prompt = status === "waiting" ? parseOrbitPrompt(lines) : null;
+    const choices: readonly OrbitChoice[] = prompt?.choices ?? [];
     const parentId = parentIdOf(terminal);
     const parent = parentId ? byId.get(parentId) : undefined;
     const parentName = parentId ? (parent?.name || terminal.parentName?.trim() || "") : "";
@@ -107,14 +121,15 @@ export function buildOrbitCards(input: BuildOrbitCardsInput): OrbitCardData[] {
       : status === "done" ? "Done"
         : status === "idle" ? "Idle"
           : formatElapsed(terminal.openedAt, now);
+    const task = prompt ? prompt.question : taskOf(terminal, lines, status === "waiting");
     return {
       id: terminal.id,
       name: terminal.name,
       role,
       status,
       time,
-      task: taskOf(terminal, lines),
-      lineCount: lines.length,
+      task,
+      lineCount: countOf(terminal.id, lines, lineCountOf),
       choices,
       ...(parentId ? { parentId } : {}),
       ...(parentName ? { parentName } : {}),
