@@ -176,7 +176,7 @@ describe("orbit answer choices", () => {
       return node as HTMLElement;
     });
     expect(context.textContent).toBe("rm -rf build\nRemove the build folder\nIt deletes build output");
-    expect(context.getAttribute("title")).toBe("Bash command\nrm -rf build\nRemove the build folder\nIt deletes build output");
+    expect(context.getAttribute("title")).toBe("rm -rf build\nRemove the build folder\nIt deletes build output");
   });
 
   it("sets the card waiting after a prompt answered by typing in its open dialog (no button lock exists)", async () => {
