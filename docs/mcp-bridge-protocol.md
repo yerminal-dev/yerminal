@@ -197,7 +197,7 @@ It may also have `previous_report` (the report from before the newest `agent_sen
 | Method | Params | Result |
 | --- | --- | --- |
 | `agent_spawn` | `task` (string), `tool` (profile id, default the user's), `cwd` (absolute, or relative to the caller's folder; default the caller's folder), `name` (display name; default the first words of the task), `model` (default the user's), `permission` (`ask`, `edits`, `auto` or `full`; default the user's) | `{"id", "name", "cwd", "tool", "permission", "permission_note"?, "model"}` |
-| `agent_list` | `recursive` (boolean, default `true`: every descendant; `false`: only the direct sub-agents) | `{"agents": [agent]}`, oldest first |
+| `agent_list` | `recursive` (boolean, default `true`: every descendant; `false`: only the direct sub-agents) | `{"agents": [agent]}`, oldest first, and `defaults`: the user's sub-agent defaults (see below) |
 | `agent_status` | `id` | agent |
 | `agent_read` | `id`, `lines` (default 40, at most 200) | `{"text"}`: the last lines of the terminal as plain text |
 | `agent_send` | `id`, `text` | `{"sent": true, "unread_report"?}`; types `text`, then Enter as a separate write about 300 ms later. The text arrives as one line: line breaks and other control characters become spaces |
@@ -207,8 +207,11 @@ It may also have `previous_report` (the report from before the newest `agent_sen
 | `agent_report` | `status` (`done`, `blocked` or `failed`), `summary` (at most 8000 characters), `to` (an ancestor agent id; default the parent) | `{"accepted": true}` |
 | `agent_ready` | none | `{"accepted": true}`; sent once by the MCP server when it starts. An app without it answers `unknown_method` |
 
-- The user sets the defaults of sub-agents in Settings > Terminal > Sub-agents; no method reads or
-  changes them. Shipped: `ask`, the user answers, every "always asks you" point checked, `claude`,
+- The user sets the defaults of sub-agents in Settings > Terminal > Sub-agents; no method changes
+  them. `agent_list` shows them as `defaults`: `permission`, `answers` (`user`, `main` or `nobody`),
+  `always_ask` (the checked points), `tool`, and `model` (`null` for the tool's own). They are the
+  values `agent_spawn` uses when it is given none, read at each call, and they are there with no
+  sub-agent open. Shipped: `ask`, the user answers, every "always asks you" point checked, `claude`,
   the tool's own model. A value given in `agent_spawn` wins. A default level above the parent's or
   the profile's `max_permission`, or one the profile has no flags for, is lowered (a given one is
   refused) and `permission_note` says so. The default model applies to the default tool only. The
