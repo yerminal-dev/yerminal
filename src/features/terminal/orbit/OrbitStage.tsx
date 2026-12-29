@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { OrbitCardData, OrbitChoice, OrbitEngine, OrbitFrame, OrbitNode, OrbitPrefs, OrbitSize } from "./orbitTypes";
 import { OrbitCard } from "./OrbitCard";
+import { ORBIT_UNGROUPED_ID } from "./orbitCards";
+import { computeHubRenameRect, OrbitHubLabel, OrbitHubRenameOverlay } from "./OrbitHubLabel";
 import { linkPath } from "./orbitLinks";
 import { useOrbitDrag } from "./useOrbitDrag";
 const MAIN_SIZE: OrbitSize = { width: 224, height: 140 };
@@ -10,6 +12,7 @@ const HUB_ORB_OFFSET_Y = 13;
 type Props = {
   cards: readonly OrbitCardData[];
   groupNames?: Readonly<Record<string, string>>;
+  ungroupedGroupId?: string;
   engine: OrbitEngine;
   prefs: OrbitPrefs;
   openId: string | null;
@@ -17,6 +20,7 @@ type Props = {
   onChoice(id: string, choice: OrbitChoice): void;
   onCardMenu(id: string, event: ReactMouseEvent): void;
   onMinimize(id: string): void;
+  onRenameGroup?(groupId: string, name: string): void;
   onStageSize?(size: OrbitSize): void;
   controls?: ReactNode;
 };
@@ -24,8 +28,14 @@ function hubToneFor(index: number, total: number): number {
   const tone = index % 4;
   return total > 4 && index === total - 1 && tone === 0 ? 2 : tone;
 }
-export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, onChoice, onCardMenu, onMinimize, onStageSize, controls }: Props) {
+export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs, openId, onOpen, onChoice, onCardMenu, onMinimize, onRenameGroup, onStageSize, controls }: Props) {
   const [hoveredId, setHoveredId] = useState<string | null>(null), [focusedId, setFocusedId] = useState<string | null>(null);
+  const [editingGroup, setEditingGroup] = useState<{ id: string; initialName: string; left: number; top: number; width: number } | null>(null);
+  const editingGroupRef = useRef<string | null>(null);
+  const returnFocusGroupIdRef = useRef<string | null>(null);
+  const onRenameGroupRef = useRef(onRenameGroup);
+  onRenameGroupRef.current = onRenameGroup;
+  editingGroupRef.current = editingGroup?.id ?? null;
   const [frameView, setFrameView] = useState<{ compact: boolean; content: OrbitSize }>({ compact: false, content: { width: 0, height: 0 } });
   const viewRef = useRef(frameView);
   const stageRef = useRef<HTMLDivElement>(null), ringsRef = useRef<SVGGElement>(null), coreRef = useRef<HTMLDivElement>(null);
@@ -169,7 +179,7 @@ export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, o
     const stage = stageRef.current;
     if (stage && stage.dataset.paused !== String(paused)) stage.dataset.paused = String(paused);
   }, []);
-  const uiPaused = useCallback(() => reducedRef.current || hiddenRef.current || openIdRef.current !== null || draggingRef.current !== null || hoveredRef.current !== null || focusedRef.current !== null || !prefsRef.current.running, []);
+  const uiPaused = useCallback(() => reducedRef.current || hiddenRef.current || openIdRef.current !== null || editingGroupRef.current !== null || draggingRef.current !== null || hoveredRef.current !== null || focusedRef.current !== null || !prefsRef.current.running, []);
   const frameNow = useCallback(() => {
     writeFrame(engineRef.current.step(0, { moving: false, speed: prefsRef.current.speed }));
     setPausedAttr(uiPaused());
@@ -322,6 +332,7 @@ export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, o
     if (!openId) return;
     hoveredRef.current = null; setHoveredId(null);
     focusedRef.current = null; setFocusedId(null);
+    if (editingGroupRef.current !== null) { editingGroupRef.current = null; setEditingGroup(null); }
   }, [openId]);
   useEffect(() => {
     const hovered = hoveredRef.current;
@@ -329,8 +340,49 @@ export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, o
     const focused = focusedRef.current;
     if (focused && (openId || !cards.some((card) => !card.minimized && card.id === focused))) { focusedRef.current = null; setFocusedId(null); }
   }, [cards, openId]);
-  useEffect(() => { wakeRef.current(); }, [openId, prefs.running, prefs.speed]);
-  useEffect(() => { hoveredRef.current = null; setHoveredId(null); focusedRef.current = null; setFocusedId(null); }, [engine]);
+  useEffect(() => { wakeRef.current(); }, [openId, prefs.running, prefs.speed, editingGroup]);
+  useEffect(() => {
+    hoveredRef.current = null; setHoveredId(null);
+    focusedRef.current = null; setFocusedId(null);
+    if (editingGroupRef.current !== null) { editingGroupRef.current = null; setEditingGroup(null); }
+  }, [engine]);
+  const visibleHubIdsKey = visibleHubs.map((hub) => hub.id).join("\u0001");
+  useEffect(() => {
+    const id = editingGroupRef.current;
+    if (!id) return;
+    if (!visibleHubs.some((hub) => hub.id === id)) {
+      editingGroupRef.current = null;
+      returnFocusGroupIdRef.current = null;
+      setEditingGroup(null);
+    }
+  }, [visibleHubIdsKey]);
+  useLayoutEffect(() => {
+    if (editingGroup !== null || !returnFocusGroupIdRef.current) return;
+    const targetId = returnFocusGroupIdRef.current;
+    returnFocusGroupIdRef.current = null;
+    const btn = stageRef.current?.querySelector<HTMLButtonElement>(`[data-orbit-hub="${CSS.escape ? CSS.escape(targetId) : targetId}"] button.orbit-hub-label`);
+    btn?.focus();
+  }, [editingGroup]);
+  const handleStartGroupRename = useCallback((groupId: string, initialName: string) => {
+    if (!onRenameGroupRef.current || openIdRef.current !== null) return;
+    const frame = frameRef.current;
+    const rect = computeHubRenameRect(frame?.hubs?.[groupId], frame, stageRef.current);
+    editingGroupRef.current = groupId;
+    setEditingGroup({ id: groupId, initialName, ...rect });
+    setPausedAttr(true);
+    wakeRef.current();
+  }, [setPausedAttr]);
+  const handleSaveGroupRename = useCallback((groupId: string, name: string, returnFocus: boolean) => {
+    editingGroupRef.current = null;
+    if (returnFocus) returnFocusGroupIdRef.current = groupId;
+    setEditingGroup(null);
+    onRenameGroupRef.current?.(groupId, name);
+  }, []);
+  const handleCancelGroupRename = useCallback((groupId: string, returnFocus: boolean) => {
+    editingGroupRef.current = null;
+    if (returnFocus) returnFocusGroupIdRef.current = groupId;
+    setEditingGroup(null);
+  }, []);
   const handleHoverChange = useCallback((id: string, hovered: boolean) => {
     if (hovered) { hoveredRef.current = id; setHoveredId(id); }
     else if (hoveredRef.current === id) { hoveredRef.current = null; setHoveredId(null); }
@@ -408,6 +460,8 @@ export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, o
     </div>
     {visibleHubs.map((hub) => {
       const dimmed = Boolean(focusId && !relatedGroups.has(hub.id));
+      const blockedUngrouped = hub.id === (ungroupedGroupId ?? ORBIT_UNGROUPED_ID) || hub.id === "";
+      const renamable = Boolean(onRenameGroup) && !blockedUngrouped;
       return <div
         key={hub.id}
         className={"orbit-hub-wrap" + (dimmed ? " is-dimmed" : "")}
@@ -416,12 +470,19 @@ export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, o
         style={{ visibility: "hidden" }}
       >
         <div className="orbit-hub-orb" aria-hidden="true"><span className="orbit-hub-pupil" /></div>
-        <div className="orbit-hub-label" title={hub.label}>
-          <span className="orbit-hub-dot" aria-hidden="true" />
-          <span className="orbit-hub-name">{hub.label}</span>
-        </div>
+        <OrbitHubLabel id={hub.id} name={hub.name} label={hub.label} renamable={renamable} editing={editingGroup?.id === hub.id} onStartRename={handleStartGroupRename} />
       </div>;
     })}
+    {editingGroup && <OrbitHubRenameOverlay
+      key={editingGroup.id}
+      groupId={editingGroup.id}
+      initialName={editingGroup.initialName}
+      left={editingGroup.left}
+      top={editingGroup.top}
+      width={editingGroup.width}
+      onSave={handleSaveGroupRename}
+      onCancel={handleCancelGroupRename}
+    />}
     {visibleCards.map((card) => {
       const parentName = card.parentName ?? (card.parentId ? cardsById.get(card.parentId)?.name : undefined);
       return <OrbitCard key={card.id} card={card} parentName={parentName} dimmed={Boolean(focusId && !related.has(card.id))} dragging={draggingId === card.id} compact={frameView.compact} onHoverChange={handleHoverChange} onFocusChange={handleFocusChange} onOpen={handleOpen} onMinimize={onMinimize} onChoice={onChoice} onMenu={onCardMenu} onPointerDown={handleCardPointerDown} onPointerMove={handleCardPointerMove} onPointerUp={handleCardPointerUp} onPointerCancel={handleCardPointerCancel} />;

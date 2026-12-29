@@ -37,12 +37,13 @@ type TerminalWorkspaceLayoutProps = {
   onChangeRenameDraft: (value: string) => void;
   onSaveRename: () => void;
   onCancelRename: () => void;
+  onRenameTerminalGroup?: (workspaceId: string, groupId: string, name: string) => void;
   onMoveToGroup: (sessionId: string, groupId: string) => void;
   onSplit: (terminalId: string) => void;
   onToggleFocus: (terminalId: string) => void;
 };
 
-export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, visibleTerminalIds, restoringTerminals = false, workspaceId, onModeState, activeTerminalId, onLinkHint, onFocus, onExit, onClose, onMove, onResize, groups, activeGroupId, editingTerminalId, terminalNameDraft, nameInputRef, onBeginRename, onChangeRenameDraft, onSaveRename, onCancelRename, onMoveToGroup, onSplit, onToggleFocus }: TerminalWorkspaceLayoutProps) {
+export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, visibleTerminalIds, restoringTerminals = false, workspaceId, onModeState, activeTerminalId, onLinkHint, onFocus, onExit, onClose, onMove, onResize, groups, activeGroupId, editingTerminalId, terminalNameDraft, nameInputRef, onBeginRename, onChangeRenameDraft, onSaveRename, onCancelRename, onRenameTerminalGroup, onMoveToGroup, onSplit, onToggleFocus }: TerminalWorkspaceLayoutProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const scrollportRef = useRef<HTMLDivElement>(null);
   const paneRefs = useRef(new Map<string, HTMLDivElement>());
@@ -149,6 +150,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
     onChangeRenameDraft,
     onSaveRename,
     onCancelRename,
+    onRenameTerminalGroup,
     onLinkHint,
     openPaneMenu,
   });
