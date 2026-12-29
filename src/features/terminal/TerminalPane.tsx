@@ -25,6 +25,7 @@ type TerminalPaneProps = {
   detail?: "near" | "mid" | "far";
   interactive?: boolean;
   onLinkHint?: (message: string) => void;
+  onNotice?: (message: string) => void;
   onFocus: (sessionId: string) => void;
   onExit: (sessionId: string, options?: TerminalExitOptions) => void;
   startCommand?: string;
@@ -38,7 +39,7 @@ let lastVisibleSize: { cols: number; rows: number } | null = null;
 
 export type TerminalExitOptions = { startFailed?: boolean };
 
-export function TerminalPane({ sessionId, shell, profileId, workingDirectory, active, visible, detail, interactive = true, onLinkHint, onFocus, onExit, startCommand, focusOnStart }: TerminalPaneProps) {
+export function TerminalPane({ sessionId, shell, profileId, workingDirectory, active, visible, detail, interactive = true, onLinkHint, onNotice, onFocus, onExit, startCommand, focusOnStart }: TerminalPaneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -53,6 +54,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
   const rendererSyncRef = useRef<() => void>(() => {});
   const previewFlushRef = useRef<() => void>(() => {});
   const onLinkHintRef = useRef(onLinkHint);
+  const onNoticeRef = useRef(onNotice);
   const onFocusRef = useRef(onFocus);
   const onExitRef = useRef(onExit);
   const linkHintShownRef = useRef(false);
@@ -61,6 +63,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
   detailRef.current = detail;
   interactiveRef.current = interactive;
   onLinkHintRef.current = onLinkHint;
+  onNoticeRef.current = onNotice;
   onFocusRef.current = onFocus;
   onExitRef.current = onExit;
 
@@ -139,19 +142,45 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
         onLinkHintRef.current?.(message);
       },
     });
+    let disposed = false;
+    const notifyClipboard = (message: string) => {
+      (onNoticeRef.current ?? onLinkHintRef.current)?.(message);
+    };
+    const mouseReportingActive = () => {
+      const mode = (terminal as unknown as { modes?: { mouseTrackingMode?: string } }).modes?.mouseTrackingMode;
+      return Boolean(mode && mode !== "none");
+    };
+    const copySelection = async () => {
+      if (disposed) return;
+      if (!terminal.hasSelection()) {
+        notifyClipboard(mouseReportingActive() ? "Nothing selected to copy. Hold Shift while selecting to copy from this program." : "Nothing selected to copy");
+        return;
+      }
+      const selection = terminal.getSelection();
+      if (!selection) {
+        notifyClipboard("Nothing selected to copy");
+        return;
+      }
+      if (!(await writeClipboard(selection)) && !disposed) notifyClipboard("Could not copy to the clipboard");
+    };
     // Ctrl+Shift+C / Ctrl+Shift+V: copy / paste. Without this xterm turns Ctrl+Shift+C into ^C and interrupts the running process.
     terminal.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown" || !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return true;
       const key = event.key.toLowerCase();
-      if (key === "c") {
+      if (key === "c" || event.code === "KeyC") {
         event.preventDefault();
-        if (terminal.hasSelection()) void writeClipboard(terminal.getSelection());
+        void copySelection();
         return false;
       }
-      if (key === "v") {
+      if (key === "v" || event.code === "KeyV") {
         event.preventDefault();
-        void readClipboard().then((text) => {
-          if (text && !disposed) terminal.paste(text);
+        void readClipboard().then((result) => {
+          if (disposed) return;
+          if (!result.ok) {
+            notifyClipboard("The clipboard has no text");
+            return;
+          }
+          terminal.paste(result.text);
         });
         return false;
       }
@@ -167,7 +196,6 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
     };
     hostRef.current.addEventListener("contextmenu", handleContextMenu);
 
-    let disposed = false;
     let outputAttachment: TerminalOutputAttachment | undefined;
     let previewTimer: number | null = null;
     let writeParsedListener: { dispose(): void } | null = null;

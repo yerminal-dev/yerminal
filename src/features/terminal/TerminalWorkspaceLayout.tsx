@@ -32,6 +32,7 @@ type TerminalWorkspaceLayoutProps = {
   onModeState: (mode: "tiled" | "floating", setMode: (mode: "tiled" | "floating") => void, workspaceId: string) => void;
   activeTerminalId: string | null;
   onLinkHint?: (message: string) => void;
+  onNotice?: (message: string) => void;
   onFocus: (sessionId: string) => void;
   onExit: (sessionId: string, options?: TerminalExitOptions) => void;
   onClose: (sessionId: string) => void;
@@ -51,7 +52,7 @@ type TerminalWorkspaceLayoutProps = {
   onToggleFocus: (terminalId: string) => void;
 };
 
-export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, visibleTerminalIds, restoringTerminals = false, workspaceId, onDockToTiledLayout, onModeState, activeTerminalId, onLinkHint, onFocus, onExit, onClose, onMove, onResize, groups, activeGroupId, editingTerminalId, terminalNameDraft, nameInputRef, onBeginRename, onChangeRenameDraft, onSaveRename, onCancelRename, onMoveToGroup, onSplit, onToggleFocus }: TerminalWorkspaceLayoutProps) {
+export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, visibleTerminalIds, restoringTerminals = false, workspaceId, onDockToTiledLayout, onModeState, activeTerminalId, onLinkHint, onNotice, onFocus, onExit, onClose, onMove, onResize, groups, activeGroupId, editingTerminalId, terminalNameDraft, nameInputRef, onBeginRename, onChangeRenameDraft, onSaveRename, onCancelRename, onMoveToGroup, onSplit, onToggleFocus }: TerminalWorkspaceLayoutProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const scrollportRef = useRef<HTMLDivElement>(null);
   const paneRefs = useRef(new Map<string, HTMLDivElement>());
@@ -250,6 +251,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
           detail={spaceActive ? space.detailFor(terminal.id) : undefined}
           interactive={spaceActive ? space.interactiveFor(terminal.id) : undefined}
           onLinkHint={onLinkHint}
+          onNotice={onNotice}
           onFocus={focusTerminalInSpace}
           onExit={onExit}
         />
