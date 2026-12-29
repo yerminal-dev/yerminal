@@ -92,7 +92,7 @@ function verifyFullRev(engine: ReturnType<typeof createOrbitEngine>, nodes: read
 }
 
 // Deterministic generator matching review seeds (900003, 900010, 900012, 900014, 900017, 900018, 900021, 900242, 900435).
-function replayReviewSeed(seed: number): void {
+function replayReviewSeed(seed: number, fromFrame = 1, toFrame = Number.POSITIVE_INFINITY): number {
   let a = seed >>> 0;
   const rng = () => {
     a += 0x6d2b79f5;
@@ -257,23 +257,27 @@ function replayReviewSeed(seed: number): void {
   const finalNodes = buildNodes(cards);
   settle(engine, finalNodes, true);
   const total = (Math.PI * 2) / SPEED;
-  let elapsed = 0, prev = engine.step(0, { moving: true, speed: 1 });
-  while (elapsed < total) {
+  let elapsed = 0, prev = engine.step(0, { moving: true, speed: 1 }), frameNumber = 0;
+  while (elapsed < total && frameNumber < toFrame) {
     const dt = irregular ? 0.016 + rng() * (0.12 - 0.016) : DT;
     const frame = engine.step(dt, { moving: true, speed: 1 });
-    assertValid(frame, finalNodes);
-    const limit = 3.01 * Math.max(1, dt * 60);
-    for (const node of finalNodes) {
-      const p0 = prev.points[node.id] as OrbitPoint, p1 = frame.points[node.id] as OrbitPoint;
-      expect(Math.hypot(p1.x - p0.x, p1.y - p0.y)).toBeLessThanOrEqual(limit);
-    }
-    for (const hId of Object.keys(frame.hubs)) {
-      const h0 = prev.hubs[hId]!, h1 = frame.hubs[hId]!;
-      expect(Math.hypot(h1.x - h0.x, h1.y - h0.y)).toBeLessThanOrEqual(limit);
+    frameNumber += 1;
+    if (frameNumber >= fromFrame) {
+      assertValid(frame, finalNodes);
+      const limit = 3.01 * Math.max(1, dt * 60);
+      for (const node of finalNodes) {
+        const p0 = prev.points[node.id] as OrbitPoint, p1 = frame.points[node.id] as OrbitPoint;
+        expect(Math.hypot(p1.x - p0.x, p1.y - p0.y)).toBeLessThanOrEqual(limit);
+      }
+      for (const hId of Object.keys(frame.hubs)) {
+        const h0 = prev.hubs[hId]!, h1 = frame.hubs[hId]!;
+        expect(Math.hypot(h1.x - h0.x, h1.y - h0.y)).toBeLessThanOrEqual(limit);
+      }
     }
     prev = frame;
     elapsed += dt;
   }
+  return frameNumber;
 }
 
 describe("orbit engine edge cases and review regressions", () => {
@@ -491,72 +495,94 @@ describe("orbit engine edge cases and review regressions", () => {
     }
   });
 
-  it("keeps core clear across stage resizes, continuous edge drag, and resize during drop return", () => {
-    const maxCoreOverlap = (frame: OrbitFrame, nodes: readonly OrbitNode[]) => {
-      const s = frame.scale;
-      let worst = -Infinity;
-      for (const n of nodes) {
-        const p = frame.points[n.id]!, sz = sizeOf(n, frame);
-        worst = Math.max(worst, Math.min((sz.width * s) / 2 + CORE - Math.abs(p.x - frame.core.x), (sz.height * s) / 2 + CORE - Math.abs(p.y - frame.core.y)));
-      }
-      for (const p of Object.values(frame.hubs)) {
-        worst = Math.max(worst, Math.min((ORBIT_HUB_SIZE.width * s) / 2 + CORE - Math.abs(p.x - frame.core.x), (ORBIT_HUB_SIZE.height * s) / 2 + CORE - Math.abs(p.y - frame.core.y)));
-      }
-      return worst;
-    };
+  const maxCoreOverlap = (frame: OrbitFrame, nodes: readonly OrbitNode[]) => {
+    const s = frame.scale;
+    let worst = -Infinity;
+    for (const n of nodes) {
+      const p = frame.points[n.id]!, sz = sizeOf(n, frame);
+      worst = Math.max(worst, Math.min((sz.width * s) / 2 + CORE - Math.abs(p.x - frame.core.x), (sz.height * s) / 2 + CORE - Math.abs(p.y - frame.core.y)));
+    }
+    for (const p of Object.values(frame.hubs)) {
+      worst = Math.max(worst, Math.min((ORBIT_HUB_SIZE.width * s) / 2 + CORE - Math.abs(p.x - frame.core.x), (ORBIT_HUB_SIZE.height * s) / 2 + CORE - Math.abs(p.y - frame.core.y)));
+    }
+    return worst;
+  };
 
-    const nodes = grouped(3, 3);
-    const e1 = createOrbitEngine();
-    e1.setStage(STAGE);
-    e1.setNodes(nodes);
-    settle(e1, nodes, false);
-    e1.setStage({ width: 1440, height: 800 });
-    let frames = 0;
-    while (e1.settling() && frames < 180) {
-      const f = e1.step(DT, { moving: false, speed: 1 });
-      expect(maxCoreOverlap(f, nodes)).toBeLessThanOrEqual(0.5);
-      frames += 1;
-    }
-    expect(e1.settling()).toBe(false);
-    expect(frames).toBeLessThanOrEqual(90);
-
-    // Continuous 60-frame window-edge drag
-    const e2 = createOrbitEngine();
-    e2.setStage(STAGE);
-    e2.setNodes(nodes);
-    settle(e2, nodes, true);
-    for (let i = 1; i <= 60; i += 1) {
-      e2.setStage({ width: Math.round(960 + (480 * i) / 60), height: Math.round(790 + (10 * i) / 60) });
-      const f = e2.step(DT, { moving: true, speed: 1 });
-      expect(maxCoreOverlap(f, nodes)).toBeLessThanOrEqual(0.5);
-    }
-    let tail = 0;
-    while (e2.settling() && tail < 180) {
-      const f = e2.step(DT, { moving: true, speed: 1 });
-      expect(maxCoreOverlap(f, nodes)).toBeLessThanOrEqual(0.5);
-      tail += 1;
-    }
-    expect(e2.settling()).toBe(false);
-    expect(tail).toBeLessThanOrEqual(90);
-
-    // Stage change during drop return
-    const e3 = createOrbitEngine();
-    e3.setStage(STAGE);
-    e3.setNodes(nodes);
-    settle(e3, nodes, true);
-    e3.setDrag({ id: "g0-0", point: { x: 20, y: 20 } });
-    e3.step(DT, { moving: true, speed: 1 });
-    e3.setDrag(null);
-    for (let i = 0; i < 10; i += 1) e3.step(DT, { moving: true, speed: 1 });
-    e3.setStage({ width: 1302, height: 790 });
-    let dropFrames = 0;
-    while (e3.settling() && dropFrames < 180) {
-      const f = e3.step(DT, { moving: true, speed: 1 });
-      expect(maxCoreOverlap(f, nodes)).toBeLessThanOrEqual(0.5);
-      dropFrames += 1;
-    }
-    expect(e3.settling()).toBe(false);
-    expect(dropFrames).toBeLessThanOrEqual(90);
+  it.each([
+    {
+      label: "stage resize 960x790 to 1440x800",
+      run: () => {
+        const nodes = grouped(3, 3);
+        const engine = createOrbitEngine();
+        engine.setStage(STAGE);
+        engine.setNodes(nodes);
+        settle(engine, nodes, false);
+        engine.setStage({ width: 1440, height: 800 });
+        let frames = 0;
+        while (engine.settling() && frames < 180) {
+          expect(maxCoreOverlap(engine.step(DT, { moving: false, speed: 1 }), nodes)).toBeLessThanOrEqual(0.5);
+          frames += 1;
+        }
+        expect(engine.settling()).toBe(false);
+        expect(frames).toBeLessThanOrEqual(90);
+      },
+    },
+    ...([
+      [1, 15],
+      [16, 30],
+      [31, 45],
+      [46, 60],
+    ] as const).map(([from, to]) => ({
+      label: `continuous edge drag frames ${from}-${to}`,
+      run: () => {
+        const nodes = grouped(3, 3);
+        const engine = createOrbitEngine();
+        engine.setStage(STAGE);
+        engine.setNodes(nodes);
+        settle(engine, nodes, true);
+        for (let i = 1; i < from; i += 1) {
+          engine.setStage({ width: Math.round(960 + (480 * i) / 60), height: Math.round(790 + (10 * i) / 60) });
+          engine.step(DT, { moving: true, speed: 1 });
+        }
+        for (let i = from; i <= to; i += 1) {
+          engine.setStage({ width: Math.round(960 + (480 * i) / 60), height: Math.round(790 + (10 * i) / 60) });
+          expect(maxCoreOverlap(engine.step(DT, { moving: true, speed: 1 }), nodes)).toBeLessThanOrEqual(0.5);
+        }
+        if (to === 60) {
+          let tail = 0;
+          while (engine.settling() && tail < 180) {
+            expect(maxCoreOverlap(engine.step(DT, { moving: true, speed: 1 }), nodes)).toBeLessThanOrEqual(0.5);
+            tail += 1;
+          }
+          expect(engine.settling()).toBe(false);
+          expect(tail).toBeLessThanOrEqual(90);
+        }
+      },
+    })),
+    {
+      label: "resize during drop return",
+      run: () => {
+        const nodes = grouped(3, 3);
+        const engine = createOrbitEngine();
+        engine.setStage(STAGE);
+        engine.setNodes(nodes);
+        settle(engine, nodes, true);
+        engine.setDrag({ id: "g0-0", point: { x: 20, y: 20 } });
+        engine.step(DT, { moving: true, speed: 1 });
+        engine.setDrag(null);
+        for (let i = 0; i < 10; i += 1) engine.step(DT, { moving: true, speed: 1 });
+        engine.setStage({ width: 1302, height: 790 });
+        let dropFrames = 0;
+        while (engine.settling() && dropFrames < 180) {
+          expect(maxCoreOverlap(engine.step(DT, { moving: true, speed: 1 }), nodes)).toBeLessThanOrEqual(0.5);
+          dropFrames += 1;
+        }
+        expect(engine.settling()).toBe(false);
+        expect(dropFrames).toBeLessThanOrEqual(90);
+      },
+    },
+  ])("keeps core clear during $label", ({ run }) => {
+    run();
   });
 
   it("keeps untouched groups within 3.01 px/frame when adding a card to moving 4x3", () => {
@@ -582,9 +608,25 @@ describe("orbit engine edge cases and review regressions", () => {
     assertValid(prev, added);
   });
 
+  const splitSeeds = new Set([900014, 900018, 900435]);
+  const seedRanges = [
+    { from: 1, to: 1000, label: "1-1000" },
+    { from: 1001, to: 2000, label: "1001-2000" },
+    { from: 2001, to: 3000, label: "2001-3000" },
+    { from: 3001, to: 4000, label: "3001-4000" },
+    { from: 4001, to: 5000, label: "4001-5000" },
+    { from: 5001, to: 6000, label: "5001-6000" },
+    { from: 6001, to: Number.POSITIVE_INFINITY, label: "6001-end" },
+  ];
   for (const seed of [900003, 900010, 900012, 900014, 900017, 900018, 900021, 900242, 900435]) {
-    it(`passes review regression seed ${seed}`, () => {
-      replayReviewSeed(seed);
-    }, 30000);
+    if (splitSeeds.has(seed)) {
+      it.each(seedRanges)(`passes review regression seed ${seed} frames $label`, ({ from, to }) => {
+        replayReviewSeed(seed, from, to);
+      }, 30000);
+    } else {
+      it(`passes review regression seed ${seed}`, () => {
+        replayReviewSeed(seed);
+      }, 30000);
+    }
   }
 });

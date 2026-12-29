@@ -5,6 +5,7 @@ type DragSession = {
   id: string;
   satellite: boolean;
   pointerId: number;
+  pointerType: string;
   startX: number;
   startY: number;
   startPoint: OrbitPoint;
@@ -55,7 +56,7 @@ export function useOrbitDrag({
   const clearSuppressRef = useRef<() => void>(() => {});
   const lastEventRef = useRef<Event | null>(null);
 
-  const armClickSuppression = useCallback((cardId: string, isRelease: boolean) => {
+  const armClickSuppression = useCallback((isRelease: boolean) => {
     clearSuppressRef.current();
     let timer: number | null = null;
     const clear = () => {
@@ -69,8 +70,8 @@ export function useOrbitDrag({
     };
     const onClick = (event: MouseEvent) => {
       if (event.detail === 0) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (!target?.closest(`[data-orbit-card-id="${cardId}"]`)) return;
+      const stage = stageRef.current;
+      if (!stage || !(event.target instanceof Node) || !stage.contains(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       clear();
@@ -80,7 +81,7 @@ export function useOrbitDrag({
     window.addEventListener("click", onClick, true);
     window.addEventListener("pointerdown", onPointerDown, true);
     if (isRelease) timer = window.setTimeout(clear, 0);
-  }, []);
+  }, [stageRef]);
 
   const endSession = useCallback((session: DragSession, isRelease: boolean) => {
     if (session.ended) return;
@@ -92,7 +93,7 @@ export function useOrbitDrag({
         session.el.releasePointerCapture(session.pointerId);
       }
     } catch { /* optional */ }
-    if (session.moved || !isRelease) armClickSuppression(session.id, isRelease);
+    if (session.moved || !isRelease) armClickSuppression(isRelease);
     if (!session.moved) return;
     engineRef.current.setDrag(null);
     draggingRef.current = null;
@@ -109,11 +110,14 @@ export function useOrbitDrag({
     lastEventRef.current = event;
     const session = dragRef.current;
     if (!session || session.ended || session.pointerId !== event.pointerId) return;
+    const isTouch = (event.pointerType || session.pointerType) === "touch";
     const buttons = typeof event.buttons === "number" ? event.buttons : 0;
-    if (buttons > 0) session.sawButtons = true;
-    else if (session.sawButtons || session.moved) {
-      endSession(session, false);
-      return;
+    if (!isTouch) {
+      if (buttons > 0) session.sawButtons = true;
+      else if (session.sawButtons || session.moved) {
+        endSession(session, false);
+        return;
+      }
     }
     const dx = event.clientX - session.startX;
     const dy = event.clientY - session.startY;
@@ -160,18 +164,23 @@ export function useOrbitDrag({
   }, []);
 
   const handleCardPointerDown = useCallback((card: OrbitCardData, event: ReactPointerEvent<HTMLElement>) => {
-    clearSuppressRef.current();
     if (event.button !== 0) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest("button")) return;
+    const active = dragRef.current;
+    if (active && !active.ended) {
+      if (active.pointerId !== event.pointerId && active.moved) return;
+      endSession(active, false);
+    }
+    clearSuppressRef.current();
     const point = frameRef.current?.points[card.id];
     if (!point) return;
-    if (dragRef.current) endSession(dragRef.current, false);
     const element = event.currentTarget;
     const session: DragSession = {
       id: card.id,
       satellite: card.satellite,
       pointerId: event.pointerId,
+      pointerType: event.pointerType ?? "",
       startX: event.clientX,
       startY: event.clientY,
       startPoint: point,

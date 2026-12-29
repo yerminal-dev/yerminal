@@ -9,6 +9,7 @@ import "./orbit-view.css";
 type Props = {
   cards: readonly OrbitCardData[];
   groupNames?: Readonly<Record<string, string>>;
+  ungroupedGroupId?: string;
   engine: OrbitEngine;
   prefs: OrbitPrefs;
   openId: string | null;
@@ -19,11 +20,12 @@ type Props = {
   onChoice(id: string, choice: OrbitChoice): void;
   onCardMenu(id: string, event: React.MouseEvent): void;
   onBeginRename?(id: string): void;
+  onRenameGroup?(groupId: string, name: string): void;
   terminalSlot: ReactNode;
   rename?: OrbitRename;
 };
 
-export function OrbitView({ cards, groupNames, engine, prefs, openId, onOpen, onCloseDialog, onPrefsChange, onToggleIdle, onChoice, onCardMenu, onBeginRename, terminalSlot, rename }: Props) {
+export function OrbitView({ cards, groupNames, ungroupedGroupId, engine, prefs, openId, onOpen, onCloseDialog, onPrefsChange, onToggleIdle, onChoice, onCardMenu, onBeginRename, onRenameGroup, terminalSlot, rename }: Props) {
   const [stageSize, setStageSize] = useState<OrbitSize>({ width: 0, height: 0 });
   const orbiting = cards.filter((card) => !card.minimized);
   const openCard = openId ? cards.find((card) => card.id === openId) ?? null : null;
@@ -51,6 +53,7 @@ export function OrbitView({ cards, groupNames, engine, prefs, openId, onOpen, on
     <OrbitStage
       cards={cards}
       groupNames={groupNames}
+      ungroupedGroupId={ungroupedGroupId}
       engine={engine}
       prefs={prefs}
       openId={openId}
@@ -58,6 +61,7 @@ export function OrbitView({ cards, groupNames, engine, prefs, openId, onOpen, on
       onChoice={onChoice}
       onCardMenu={onCardMenu}
       onMinimize={minimize}
+      onRenameGroup={onRenameGroup}
       onStageSize={setStageSize}
       controls={<OrbitControls terminalCount={cards.length} orbitCount={orbiting.length} prefs={prefs} onPrefsChange={onPrefsChange} />}
     />

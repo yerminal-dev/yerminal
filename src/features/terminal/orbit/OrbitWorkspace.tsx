@@ -95,12 +95,13 @@ type WorkspaceArgs = {
   onChangeRenameDraft: (value: string) => void;
   onSaveRename: () => void;
   onCancelRename: () => void;
+  onRenameTerminalGroup?: (workspaceId: string, groupId: string, name: string) => void;
   onLinkHint?: (message: string) => void;
   openPaneMenu: (terminal: TerminalSession, event: ReactMouseEvent) => void;
 };
 
 export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null; view: ReactNode } {
-  const { active, workspaceId, terminals, groups, restoring, surfaceRef, editingTerminalId, terminalNameDraft, nameInputRef, onBeginRename, onChangeRenameDraft, onSaveRename, onCancelRename, onLinkHint, openPaneMenu } = args;
+  const { active, workspaceId, terminals, groups, restoring, surfaceRef, editingTerminalId, terminalNameDraft, nameInputRef, onBeginRename, onChangeRenameDraft, onSaveRename, onCancelRename, onRenameTerminalGroup, onLinkHint, openPaneMenu } = args;
   const attentionIds = useTerminalAttentionIds();
   const [prefsState, setPrefsState] = useState(() => ({ workspaceId, prefs: readOrbitPrefs(workspaceId) }));
   const prefs = prefsState.workspaceId === workspaceId ? prefsState.prefs : readOrbitPrefs(workspaceId);
@@ -270,6 +271,12 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     const terminal = terminalsRef.current.find((item) => item.id === id);
     if (terminal) onBeginRenameRef.current?.(terminal);
   }, []);
+  const onRenameGroupRef = useRef(onRenameTerminalGroup);
+  onRenameGroupRef.current = onRenameTerminalGroup;
+  const onRenameGroup = useCallback((groupId: string, name: string) => {
+    if (!workspaceId) return;
+    onRenameGroupRef.current?.(workspaceId, groupId, name);
+  }, [workspaceId]);
 
   useEffect(() => {
     if (prefsState.workspaceId === workspaceId) return;
@@ -392,9 +399,10 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
   }, [active, scheduleLive, clearActivityTimer, syncActivityTimer]);
 
   const groupNames: Record<string, string> = {};
-  if (groups) {
+  const ungroupedGroupId = groups ? resolveOrbitUngroupedId(groups) : undefined;
+  if (groups && ungroupedGroupId) {
     for (const group of groups) groupNames[group.id] = group.name ?? "";
-    groupNames[resolveOrbitUngroupedId(groups)] = "Ungrouped";
+    groupNames[ungroupedGroupId] = "Ungrouped";
   }
   const rename = editingTerminalId && openId === editingTerminalId
     ? { id: editingTerminalId, draft: terminalNameDraft, inputRef: nameInputRef, onChange: onChangeRenameDraft, onSave: onSaveRename, onCancel: onCancelRename }
@@ -402,6 +410,7 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
   const view = <OrbitView
     cards={cards}
     groupNames={groupNames}
+    ungroupedGroupId={ungroupedGroupId}
     engine={engine}
     prefs={prefs}
     openId={openId}
@@ -412,6 +421,7 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     onChoice={onChoice}
     onCardMenu={onCardMenu}
     onBeginRename={onBeginRename ? onBeginRenameById : undefined}
+    onRenameGroup={onRenameTerminalGroup ? onRenameGroup : undefined}
     terminalSlot={<div ref={dialogHostRef} className="orbit-dialog-pane-host" />}
     rename={rename}
   />;
