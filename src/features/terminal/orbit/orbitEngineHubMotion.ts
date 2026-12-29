@@ -195,9 +195,11 @@ export function stepHubScene(params: {
       const gId = st.node.groupId ?? "";
       const dist = Math.hypot(target.x - st.x, target.y - st.y);
       const keepLocked = expandedFromCompact && !st.regrouped && !runtime.changedGroups.has(gId);
-      if (dist > SNAP_EPS && !keepLocked) {
+      const isTouched = runtime.allTransition || Boolean(st.regrouped) || runtime.changedGroups.has(gId);
+      const enterThresh = isTouched ? SNAP_EPS : 4;
+      if (dist > enterThresh && !keepLocked) {
         st.transitFrames = MAX_TRANSIT_FRAMES;
-        st.transitFast = runtime.allTransition || runtime.changedGroups.has(gId) || Boolean(st.transitFast);
+        st.transitFast = isTouched || Boolean(st.transitFast);
       } else {
         st.transitFrames = 0;
         st.transitFast = false;
@@ -254,9 +256,10 @@ export function stepHubScene(params: {
         const baseX = st.x + (hd?.x ?? 0), baseY = st.y + (hd?.y ?? 0);
         const dist = Math.hypot(target.x - baseX, target.y - baseY);
         const minSpeed = dist / rem;
-        const capSpeed = st.transitFast ? Math.max(MAX_STEP, Math.min(TRANSIT_FAST_SPEED, dist / 45)) : MAX_STEP;
+        const capSpeed = st.transitFast ? Math.max(MAX_STEP, Math.min(TRANSIT_FAST_SPEED, dist / 25)) : MAX_STEP;
         const speedPerFrame = Math.max(capSpeed, minSpeed);
-        const stepCap = speedPerFrame * framesScale;
+        const hdMag = hd ? Math.hypot(hd.x, hd.y) : 0;
+        const stepCap = Math.max(1, speedPerFrame * framesScale - hdMag);
         const ownHub = !st.regrouped && !info.satellite.get(id) ? liveHubs.get(gId) : undefined;
         const moved = ownHub
           ? stepAroundHub({ x: baseX, y: baseY }, target, ownHub, hw, hh, scale, stepCap, bounds)
@@ -269,7 +272,7 @@ export function stepHubScene(params: {
           st.transitFast = false;
           st.regrouped = false;
         } else {
-          point = moved;
+          point = { x: Math.max(hw, Math.min(content.width - hw, moved.x)), y: Math.max(hh, Math.min(content.height - hh, moved.y)) };
         }
       }
     } else {

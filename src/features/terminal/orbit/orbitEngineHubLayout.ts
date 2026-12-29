@@ -305,6 +305,10 @@ export function stepAroundHub(
       if (Math.hypot(moved.x - base.x, moved.y - base.y) <= stepDist + 1e-6) break;
       angStep *= 0.55;
     }
+    if (Math.hypot(moved.x - base.x, moved.y - base.y) > stepDist + 1e-6) {
+      const mdx = moved.x - base.x, mdy = moved.y - base.y, md = Math.hypot(mdx, mdy);
+      if (md > 1e-6) moved = { x: base.x + (mdx / md) * stepDist, y: base.y + (mdy / md) * stepDist };
+    }
   }
   return moved;
 }

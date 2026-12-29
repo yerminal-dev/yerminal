@@ -116,7 +116,7 @@ function checkOrbitCandidate(
 ): boolean {
   const large = states.size > 16;
   const phases = large ? 36 : 72;
-  const maxDepth = large ? 2 : 4;
+  const maxDepth = large ? 2 : 6;
   const ovEps = 0.05;
   const dPhase = (Math.PI * 2) / phases;
   const evalAt = (phase: number) => evaluateSettledPose(groups, orbit, compact, scale, area, ref, phase, states, childrenByParent, effSize, cache);
@@ -124,8 +124,8 @@ function checkOrbitCandidate(
     const move = maxMoveBetween(poseA, poseB);
     const stepEst = move * ((SPEED / 60) / Math.max(1e-9, pB - pA));
     if (stepEst > VERIFY_STEP_MAX) return false;
-    if (depth >= maxDepth) return true;
-    const near = Math.max(mA, mB) > -move * 1.1 || stepEst > VERIFY_STEP_MAX * 0.8;
+    if (depth >= maxDepth || move < 0.25) return true;
+    const near = Math.max(mA, mB) > -move * 2.1 || stepEst > VERIFY_STEP_MAX * 0.8;
     if (!near) return true;
     const pMid = (pA + pB) / 2;
     const poseMid = evalAt(pMid);
