@@ -47,6 +47,8 @@ describe("Linux tab strip height and bar row", () => {
     const strip = ruleBody(css, LINUX_STRIP);
     const bar = ruleBody(css, LINUX_BAR);
     const stripHeight = px(strip, "height");
+    expect(px(strip, "min-height")).toBeLessThanOrEqual(30);
+    expect(strip).toMatch(/padding:\s*0(px)?\s/);
     const barHeight = px(bar, "height") + px(bar, "margin-top") + px(bar, "border-bottom");
     expect(stripHeight).toBeLessThanOrEqual(30);
     expect(stripHeight + barHeight).toBeLessThanOrEqual(40);
