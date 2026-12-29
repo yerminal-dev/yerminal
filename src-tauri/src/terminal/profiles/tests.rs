@@ -174,22 +174,58 @@ fn bundled_profiles_map_each_permission_level_to_their_flags() {
         Ok(flags.iter().map(|flag| (*flag).to_owned()).collect())
     };
     let unsupported = Err(PermissionError::Unsupported);
+    let no_ask: Result<Vec<String>, PermissionError> = Ok(vec![]);
     let expected = [
-        ("claude", strings(&["--permission-mode", "acceptEdits"]), strings(&["--permission-mode", "bypassPermissions"])),
-        ("antigravity", strings(&["--mode", "accept-edits"]), strings(&["--dangerously-skip-permissions"])),
-        ("codex", strings(&["--ask-for-approval", "on-request", "--sandbox", "workspace-write"]), strings(&["--dangerously-bypass-approvals-and-sandbox"])),
-        ("opencode", strings(&["--standalone"]), strings(&["--standalone"])),
-        ("kimi", unsupported.clone(), unsupported.clone()),
+        ("claude", no_ask.clone(), strings(&["--permission-mode", "acceptEdits"]), strings(&["--permission-mode", "bypassPermissions"])),
+        ("antigravity", no_ask.clone(), strings(&["--mode", "accept-edits"]), strings(&["--dangerously-skip-permissions"])),
+        ("codex", no_ask.clone(), strings(&["--ask-for-approval", "on-request", "--sandbox", "workspace-write"]), strings(&["--dangerously-bypass-approvals-and-sandbox"])),
+        ("opencode", strings(&["--standalone"]), strings(&["--standalone"]), strings(&["--standalone"])),
+        ("kimi", no_ask.clone(), unsupported.clone(), unsupported.clone()),
     ];
     let profiles = bundled();
-    for (id, edits, full) in expected {
+    for (id, ask, edits, full) in expected {
         let profile = profiles.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("missing {id}"));
         let args = profile.permission_args.clone().unwrap_or_default();
-        assert_eq!(args_for(Level::Ask, &args, Level::Full), Ok(vec![]), "{id} ask");
+        assert_eq!(args_for(Level::Ask, &args, Level::Full), ask, "{id} ask");
         assert_eq!(args_for(Level::Edits, &args, Level::Full), edits, "{id} edits");
         assert_eq!(args_for(Level::Full, &args, Level::Full), full, "{id} full");
         assert_eq!(profile.max_permission, None, "{id}: bundled profiles keep the default ceiling");
     }
+}
+
+#[test]
+fn bundled_profiles_without_an_ask_entry_keep_an_empty_ask() {
+    let details = details_from(&bundled(), "cfg/agents.toml");
+    for id in ["claude", "codex", "antigravity", "kimi"] {
+        assert_eq!(detail(&details, id).permission_args.ask, Vec::<String>::new(), "{id}");
+    }
+    assert_eq!(detail(&details, "opencode").permission_args.ask, ["--standalone"]);
+}
+
+#[test]
+fn bundled_opencode_preapproves_only_agent_report_at_ask_and_edits() {
+    let content = include_str!("../../../agents.toml");
+    let table = content.parse::<toml::Table>().expect("bundled agents.toml parses");
+    let agents = table["agents"].as_array().expect("agents array");
+    let opencode = agents.iter().find(|a| a["id"].as_str() == Some("opencode")).expect("opencode profile");
+    // --standalone is only a permission flag, never a general argument for main terminals.
+    assert!(opencode["args"].as_array().expect("args").is_empty());
+    let ask_flags = opencode["permission_args"]["ask"].as_array().expect("ask flags");
+    assert_eq!(ask_flags.len(), 1);
+    assert_eq!(ask_flags[0].as_str(), Some("--standalone"));
+    let env = |level: &str| opencode["permission_env"][level]["OPENCODE_CONFIG_CONTENT"].as_str();
+    let ask = env("ask").expect("ask env");
+    assert_eq!(ask, r#"{"permission":{"yerminal-agents_agent_report":"allow"}}"#);
+    let ask_json: serde_json::Value = serde_json::from_str(ask).unwrap();
+    assert_eq!(ask_json, serde_json::json!({"permission":{"yerminal-agents_agent_report":"allow"}}));
+    assert!(ask_json["permission"].get("edit").is_none());
+    assert!(ask_json["permission"].get("bash").is_none());
+    assert!(ask_json["permission"].get("*").is_none());
+    assert_eq!(
+        env("edits"),
+        Some(r#"{"permission":{"edit":"allow","yerminal-agents_agent_report":"allow"}}"#)
+    );
+    assert_eq!(env("full"), Some(r#"{"permission":{"*":"allow"}}"#));
 }
 
 #[test]
