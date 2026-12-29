@@ -190,7 +190,10 @@ export function createOrbitEngine(): OrbitEngine {
       hubRuntime.cache.clear();
       for (const st of states.values()) {
         st.restTarget = undefined;
-        if (!hasHub) { st.transitFrames = 0; st.transitFast = false; }
+        if (!hasHub) {
+          st.transitFrames = 0; st.transitFast = false;
+          if (hadHub) { st.returning = false; st.retOffset = undefined; st.retElapsed = undefined; st.retDur = undefined; }
+        }
       }
       if (hasHub) {
         const hadPositioned = [...states.values()].some((st) => st.x !== undefined && st.y !== undefined);

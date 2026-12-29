@@ -7,7 +7,7 @@ import { computeHubFit } from "./orbitEngineHubVerify";
 
 export type LiveHub = { x: number; y: number; angle: number; framesLeft: number };
 
-const MAX_TRANSIT_FRAMES = 155, MAX_SCALE_FRAMES = 45, TRANSIT_FAST_SPEED = 13.5, SNAP_EPS = 0.5, ANGLE_EPS = 1e-4;
+const MAX_TRANSIT_FRAMES = 155, MAX_SCALE_FRAMES = 45, TRANSIT_FAST_SPEED = 7.9, SNAP_EPS = 0.5, ANGLE_EPS = 1e-4;
 
 export type HubRuntime = {
   hubs: Map<string, LiveHub>;
@@ -61,16 +61,7 @@ export function stepHubScene(params: {
   const childrenByParent = buildChildrenMap(info);
 
   if (!runtime.fit) {
-    runtime.fit = computeHubFit(
-      stage,
-      baseScale(false, ref, stage),
-      states,
-      info,
-      ref,
-      childrenByParent,
-      effSize,
-      runtime.cache,
-    );
+    runtime.fit = computeHubFit(stage, baseScale(false, ref, stage), states, info, ref, childrenByParent, effSize, runtime.cache);
   }
   const active = runtime.fit;
   const isFresh = runtime.hubs.size === 0 && [...states.values()].every((st) => st.x === undefined || st.y === undefined);
@@ -159,45 +150,60 @@ export function stepHubScene(params: {
       const dAngle = shortestAngle(targetAngle - hs.angle);
       const distToTarget = Math.hypot(targetPos.x - hs.x, targetPos.y - hs.y);
       if (runtime.pendingTransition && (Math.abs(dAngle) > ANGLE_EPS || distToTarget > SNAP_EPS)) {
-        const est = Math.ceil(Math.max(distToTarget / 2.4, (Math.abs(dAngle) * (Math.max(1, Math.hypot(rx, ry)) + 170 * scale)) / 2.4));
-        hs.framesLeft = Math.min(MAX_TRANSIT_FRAMES, Math.max(1, est));
+        const est = Math.abs(dAngle) > ANGLE_EPS
+          ? MAX_TRANSIT_FRAMES
+          : Math.min(MAX_TRANSIT_FRAMES, Math.max(1, Math.ceil(distToTarget / 2.4)));
+        hs.framesLeft = est;
       }
       if (hs.framesLeft > 0 && safeDt > 0) {
+        const oldAngle = hs.angle;
         const rem = Math.max(1, hs.framesLeft);
         const tangentR = Math.max(1, Math.hypot(rx * Math.sin(hs.angle), ry * Math.cos(hs.angle)));
-        const outerR = tangentR + 170 * scale;
-        const hubCap = options.moving ? MAX_STEP - 0.45 : MAX_STEP - 0.05;
+        const outerR = tangentR + 140 * scale;
+        const hubCap = options.moving ? MAX_STEP - 0.45 : MAX_STEP - 0.08;
         const capAtMaxStep = distToTarget <= (hubCap - 0.1) * rem;
+        let angStep = 0;
         if (Math.abs(dAngle) > ANGLE_EPS) {
-          const maxAngPerFrame = capAtMaxStep ? (hubCap * 0.96) / outerR : Math.max(hubCap / outerR, Math.abs(dAngle) / rem);
-          const angStep = Math.min(Math.abs(dAngle), maxAngPerFrame * framesScale);
-          hs.angle += Math.sign(dAngle) * angStep;
+          const gentleAng = (hubCap * 0.96) / outerR;
+          const maxAngPerFrame = Math.max(gentleAng, Math.abs(dAngle) / rem);
+          angStep = Math.min(Math.abs(dAngle), maxAngPerFrame * framesScale);
+          hs.angle = oldAngle + Math.sign(dAngle) * angStep;
         } else {
           hs.angle = targetAngle;
         }
-        const liveCluster = runtime.cache.get(group, hs.angle, active.compact, ref, states, childrenByParent, effSize);
-        const liveRects = clusterRectsAtScale(liveCluster, scale);
-        const desiredPos = placeHubSmooth(hs.angle, rx, ry, center, liveRects);
+        let liveCluster = runtime.cache.get(group, hs.angle, active.compact, ref, states, childrenByParent, effSize);
+        let desiredPos = placeHubSmooth(hs.angle, rx, ry, center, clusterRectsAtScale(liveCluster, scale));
         const dPos = Math.hypot(desiredPos.x - hs.x, desiredPos.y - hs.y);
-        const maxPosPerFrame = capAtMaxStep ? hubCap : Math.max(hubCap, dPos / rem);
-        const moved = advanceToward(hs, desiredPos, maxPosPerFrame * framesScale);
-        hs.x = moved.x;
-        hs.y = moved.y;
+        const maxPosPerFrame = capAtMaxStep ? Math.max(hubCap, dPos / rem) : Math.max(hubCap, dPos / rem);
+        let moved = advanceToward(hs, desiredPos, (capAtMaxStep ? hubCap : maxPosPerFrame) * framesScale);
+        if (capAtMaxStep && angStep > 1e-6) {
+          const prevCluster = runtime.cache.get(group, oldAngle, active.compact, ref, states, childrenByParent, effSize);
+          let curAngStep = angStep;
+          const limit = hubCap * framesScale;
+          for (let k = 0; k < 2; k += 1) {
+            let maxCardMove = Math.hypot(moved.x - oldX, moved.y - oldY);
+            for (const [cid, off] of liveCluster.offsets) {
+              const pOff = prevCluster.offsets.get(cid);
+              if (pOff) maxCardMove = Math.max(maxCardMove, Math.hypot((moved.x + off.x * scale) - (oldX + pOff.x * scale), (moved.y + off.y * scale) - (oldY + pOff.y * scale)));
+            }
+            if (maxCardMove <= limit) break;
+            const t = (limit / maxCardMove) * 0.95;
+            curAngStep *= t;
+            hs.angle = oldAngle + Math.sign(dAngle) * curAngStep;
+            liveCluster = runtime.cache.get(group, hs.angle, active.compact, ref, states, childrenByParent, effSize);
+            desiredPos = placeHubSmooth(hs.angle, rx, ry, center, clusterRectsAtScale(liveCluster, scale));
+            moved = advanceToward(hs, desiredPos, Math.hypot(moved.x - oldX, moved.y - oldY) * t);
+          }
+        }
+        hs.x = moved.x; hs.y = moved.y;
         hs.framesLeft = Math.max(0, hs.framesLeft - framesScale);
         const finalDist = Math.hypot(targetPos.x - hs.x, targetPos.y - hs.y);
         const finalAng = Math.abs(shortestAngle(targetAngle - hs.angle));
-        const canSnap = Math.hypot(targetPos.x - oldX, targetPos.y - oldY) <= maxPosPerFrame * framesScale + 1e-6;
+        const canSnap = Math.hypot(targetPos.x - oldX, targetPos.y - oldY) <= (capAtMaxStep ? hubCap : maxPosPerFrame) * framesScale + 1e-6;
         if (hs.framesLeft <= 0 || (finalDist <= SNAP_EPS && finalAng <= ANGLE_EPS && canSnap)) {
-          hs.angle = targetAngle;
-          hs.x = targetPos.x;
-          hs.y = targetPos.y;
-          hs.framesLeft = 0;
+          hs.angle = targetAngle; hs.x = targetPos.x; hs.y = targetPos.y; hs.framesLeft = 0;
         }
-      } else if (hs.framesLeft <= 0) {
-        hs.angle = targetAngle;
-        hs.x = targetPos.x;
-        hs.y = targetPos.y;
-      }
+      } else if (hs.framesLeft <= 0) { hs.angle = targetAngle; hs.x = targetPos.x; hs.y = targetPos.y; }
       hubDeltas.set(group.id, { x: hs.x - oldX, y: hs.y - oldY });
     }
     liveHubs.set(group.id, { x: hs.x, y: hs.y });
@@ -282,7 +288,7 @@ export function stepHubScene(params: {
         const baseX = st.x + (hd?.x ?? 0), baseY = st.y + (hd?.y ?? 0);
         const dist = Math.hypot(target.x - baseX, target.y - baseY);
         const minSpeed = dist / rem;
-        const capSpeed = st.transitFast ? Math.max(6, Math.min(TRANSIT_FAST_SPEED, dist / 14)) : MAX_STEP;
+        const capSpeed = st.transitFast ? Math.max(5.5, Math.min(TRANSIT_FAST_SPEED, dist / 10)) : MAX_STEP;
         const speedPerFrame = Math.max(capSpeed, minSpeed);
         const hdMag = hd ? Math.hypot(hd.x, hd.y) : 0;
         const stepCap = Math.max(1, speedPerFrame * framesScale - hdMag);
@@ -302,14 +308,7 @@ export function stepHubScene(params: {
         }
       }
     } else {
-      const hs = runtime.hubs.get(st.node.groupId ?? "");
-      if (safeDt > 0 && hs && hs.framesLeft > 0 && Math.hypot(target.x - st.x, target.y - st.y) > MAX_STEP * framesScale) {
-        st.transitFrames = MAX_TRANSIT_FRAMES;
-        st.transitFast = false;
-        point = advanceToward({ x: st.x, y: st.y }, target, MAX_STEP * framesScale);
-      } else {
-        point = { x: target.x, y: target.y };
-      }
+      point = { x: target.x, y: target.y };
     }
 
     st.x = point.x;
@@ -367,16 +366,7 @@ export function isHubSettling(
 ): boolean {
   if (runtime.pendingTransition) return true;
   if (!runtime.fit) {
-    runtime.fit = computeHubFit(
-      stage,
-      baseScale(false, ref, stage),
-      states,
-      info,
-      ref,
-      buildChildrenMap(info),
-      effSize,
-      runtime.cache,
-    );
+    runtime.fit = computeHubFit(stage, baseScale(false, ref, stage), states, info, ref, buildChildrenMap(info), effSize, runtime.cache);
   }
   const active = runtime.fit;
   if (Math.abs(scale - active.scale) > 0.002) return true;
