@@ -130,9 +130,10 @@ impl SubAgentDefaults {
         }
     }
 
-    /// The defaults as `agent_list` shows them: the values `agent_spawn` uses when it is given none.
-    /// `answers` is `user`, `main` or `nobody`; `model` is `null` for the tool's own model.
-    pub fn view(&self) -> Value {
+    /// The defaults as `agent_list` shows them. `tool` and `model` are the ones `agent_spawn` uses
+    /// when it is given none (see `service::defaults_view`); the rest is as stored. `answers` is
+    /// `user`, `main` or `nobody`; `model` is `null` for the tool's own model.
+    pub fn view(&self, tool: &str, model: Option<&str>) -> Value {
         let answers = match self.answers {
             Answers::You => "user",
             Answers::Main => "main",
@@ -142,8 +143,8 @@ impl SubAgentDefaults {
             "permission": self.permission.as_str(),
             "answers": answers,
             "always_ask": self.asks.iter().map(|p| p.id()).collect::<Vec<_>>(),
-            "tool": self.tool,
-            "model": self.model,
+            "tool": tool,
+            "model": model,
         })
     }
 

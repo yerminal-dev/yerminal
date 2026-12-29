@@ -75,6 +75,10 @@ fn agent_list_shows_the_defaults_agent_spawn_uses_with_no_sub_agent_open() {
             "model": "gpt-5",
         }));
         rig.host.set_permissions("cmdtool", &["--edit"], &["--full"], crate::agents::permission::Level::Full);
+        // The model is shown only when the tool takes one: without a model flag a spawn uses none.
+        let reply = rig.call("agent_list", json!({ "recursive": false })).await;
+        assert_eq!(reply["result"]["defaults"]["model"], json!(null), "{reply}");
+        rig.host.state().profiles.iter_mut().find(|p| p.id == "cmdtool").unwrap().model_flag = Some("--model".into());
         let reply = rig.call("agent_list", json!({ "recursive": false })).await;
         assert_eq!(
             reply["result"]["defaults"],

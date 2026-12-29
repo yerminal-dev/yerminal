@@ -122,6 +122,27 @@ fn a_default_tool_that_is_gone_or_a_model_it_cannot_take_is_not_used() {
 }
 
 #[test]
+fn the_defaults_view_shows_the_tool_and_model_a_spawn_without_them_uses() {
+    let shown = |defaults: serde_json::Value| {
+        let view = service::defaults_view(&with_defaults(defaults));
+        (view["tool"].clone(), view["model"].clone())
+    };
+    // The stored tool and model, when the tool takes the model.
+    assert_eq!(shown(json!({ "tool": "codex", "model": "luna" })), (json!("codex"), json!("luna")));
+    // A removed tool: the shipped one, and the stored model is not shown for it.
+    assert_eq!(shown(json!({ "tool": "removed", "model": "luna" })), (json!("claude"), json!(null)));
+    // A model the tool cannot take (no model flag) is not shown.
+    let host = with_defaults(json!({ "tool": "codex", "model": "luna" }));
+    host.state().profiles.iter_mut().find(|p| p.id == "codex").unwrap().model_flag = None;
+    assert_eq!(service::defaults_view(&host)["model"], json!(null));
+    // The view is exactly what the spawn picks.
+    let host = with_defaults(json!({ "tool": "removed", "model": "luna" }));
+    let spawned = service::spawn(&host, PARENT, task("t")).unwrap();
+    let shown_tool = service::defaults_view(&host)["tool"].clone();
+    assert_eq!(json!(spawned.tool), shown_tool);
+}
+
+#[test]
 fn a_nested_agent_never_gets_more_than_its_parent() {
     let host = with_defaults(json!({ "permission": "full" }));
     let parent = service::spawn(

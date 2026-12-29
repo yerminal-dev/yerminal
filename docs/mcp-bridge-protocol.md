@@ -211,7 +211,8 @@ It may also have `previous_report` (the report from before the newest `agent_sen
   them. `agent_list` shows them as `defaults`: `permission`, `answers` (`user`, `main` or `nobody`),
   `always_ask` (the checked points), `tool`, and `model` (`null` for the tool's own). They are the
   values `agent_spawn` uses when it is given none, read at each call, and they are there with no
-  sub-agent open. Shipped: `ask`, the user answers, every "always asks you" point checked, `claude`,
+  sub-agent open. A stored tool that is gone shows as the shipped one, and a model the tool cannot
+  take (no `model_flag`) shows as `null`. Shipped: `ask`, the user answers, every "always asks you" point checked, `claude`,
   the tool's own model. A value given in `agent_spawn` wins. A default level above the parent's or
   the profile's `max_permission`, or one the profile has no flags for, is lowered (a given one is
   refused) and `permission_note` says so. The default model applies to the default tool only. The

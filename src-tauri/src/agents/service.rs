@@ -104,6 +104,24 @@ fn profile_of<H: AgentHost>(host: &H, wanted: Option<&str>, defaults: &SubAgentD
     }
 }
 
+/// The tool and model a spawn with neither given uses: the user's defaults as [`profile_of`] and
+/// [`model_of`] apply them. The spawn and [`defaults_view`] both take it from here.
+fn default_profile_and_model<H: AgentHost>(host: &H, defaults: &SubAgentDefaults) -> Result<(ResolvedProfile, Option<String>), AgentError> {
+    let profile = profile_of(host, None, defaults)?;
+    let model = model_of(host, None, &profile, defaults)?;
+    Ok((profile, model))
+}
+
+/// The user's defaults as `agent_list` shows them: the tool and model a spawn without them uses. A
+/// stored tool that is gone shows as the shipped one; nothing resolving shows the stored tool.
+pub fn defaults_view<H: AgentHost>(host: &H) -> Value {
+    let defaults = host.defaults();
+    match default_profile_and_model(host, &defaults) {
+        Ok((profile, model)) => defaults.view(&profile.id, model.as_deref()),
+        Err(_) => defaults.view(&defaults.tool, None),
+    }
+}
+
 /// The model the request names, or the user's when this is the tool it was chosen for and can
 /// still take it.
 fn model_of<H: AgentHost>(host: &H, request: Option<String>, profile: &ResolvedProfile, defaults: &SubAgentDefaults) -> Result<Option<String>, AgentError> {

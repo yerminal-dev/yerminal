@@ -19,7 +19,8 @@
 //!   `max_permission`).
 //! - `agent_list {recursive?: true}` -> `{agents: [agent], defaults}`: every descendant of the caller,
 //!   or only the direct sub-agents when `recursive` is false. `defaults` are the user's sub-agent
-//!   defaults (`permission`, `answers`, `always_ask`, `tool`, `model`), read only.
+//!   defaults (`permission`, `answers`, `always_ask`, `tool`, `model`), read only; `tool` and `model`
+//!   are what `agent_spawn` uses when it is given neither.
 //! - `agent_status {id}` -> agent.
 //!   An agent is `{id, name, tool, status, started_at, depth, parent, report?}`; `status` is
 //!   `running`, `waiting`, `reported` or `exited`; `depth` is 1 for a sub-agent of a terminal;
@@ -244,7 +245,7 @@ async fn agent_list<C: AgentHost>(ctx: C, params: Value) -> MethodResult {
             Some(recursive) => service::list_with(host, parent, recursive),
             None => service::list(host, parent),
         };
-        reply["defaults"] = host.defaults().view();
+        reply["defaults"] = service::defaults_view(host);
         Ok(reply)
     })
     .await
