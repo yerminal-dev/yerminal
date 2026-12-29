@@ -54,11 +54,6 @@ export function buildChildrenMap(info: LayoutInfo): Map<string, string[]> {
   return byParent;
 }
 
-function axisOut(u: number, p: number, d: number): number {
-  if (Math.abs(u) < 1e-9) return Infinity;
-  return (Math.sign(u) * p + d) / Math.abs(u);
-}
-
 function satelliteFanAngles(outAngle: number, count: number): number[] {
   if (count <= 1) return [outAngle];
   if (count === 2) return [outAngle - 0.65, outAngle + 0.65];
@@ -95,21 +90,19 @@ function satelliteRadius(
       radius = Math.max(radius, Math.min(tx, ty));
     }
   }
-  for (let guard = 0; guard <= placed.length + 2; guard += 1) {
-    let next = radius;
-    for (const u of kids) {
-      const cx = parentPos.x + radius * u.ux, cy = parentPos.y + radius * u.uy;
-      for (const box of placed) {
-        const dx = u.hw + box.hw + gap, dy = u.hh + box.hh + gap;
-        if (Math.abs(cx - box.x) >= dx - 1e-9 || Math.abs(cy - box.y) >= dy - 1e-9) continue;
-        const needX = Math.max(radius, axisOut(u.ux, box.x - parentPos.x, dx));
-        const needY = Math.max(radius, axisOut(u.uy, box.y - parentPos.y, dy));
-        const need = Math.min(needX, needY);
-        if (Number.isFinite(need) && need > next) next = need;
+  for (const u of kids) {
+    const uRad = Math.hypot(u.hw, u.hh);
+    for (const box of placed) {
+      const rx = box.x - parentPos.x, ry = box.y - parentPos.y;
+      if (Math.hypot(rx, ry) < 1e-6) continue;
+      const proj = rx * u.ux + ry * u.uy;
+      const perp2 = Math.max(0, rx * rx + ry * ry - proj * proj);
+      const clearR = Math.hypot(box.hw, box.hh) + uRad + gap;
+      if (perp2 < clearR * clearR) {
+        const need = proj + Math.sqrt(clearR * clearR - perp2);
+        if (need > radius) radius = need;
       }
     }
-    if (next <= radius + 1e-7) break;
-    radius = next;
   }
   return radius;
 }
@@ -230,6 +223,7 @@ export function computeOrbitFor(
     })),
     scale,
     MARGIN,
+    states.size > 16 ? 48 : 180,
   );
 }
 

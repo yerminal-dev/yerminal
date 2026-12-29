@@ -164,7 +164,8 @@ export function stepHubScene(params: {
         hs.framesLeft = Math.max(0, hs.framesLeft - framesScale);
         const finalDist = Math.hypot(targetPos.x - hs.x, targetPos.y - hs.y);
         const finalAng = Math.abs(shortestAngle(targetAngle - hs.angle));
-        if (hs.framesLeft <= 0 || (finalDist <= SNAP_EPS && finalAng <= ANGLE_EPS)) {
+        const canSnap = Math.hypot(targetPos.x - oldX, targetPos.y - oldY) <= maxPosPerFrame * framesScale + 1e-6;
+        if (hs.framesLeft <= 0 || (finalDist <= SNAP_EPS && finalAng <= ANGLE_EPS && canSnap)) {
           hs.angle = targetAngle;
           hs.x = targetPos.x;
           hs.y = targetPos.y;

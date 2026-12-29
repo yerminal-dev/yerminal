@@ -160,10 +160,10 @@ export function layoutGroupCards(cards: readonly GroupCard[], gap = GAP, preferr
   return { offsets, placed: inner, maxRadius, maxDiag, reachX, reachY };
 }
 
-export function hubOrbit(area: OrbitSize, groups: readonly { layoutAt: (angle: number) => GroupLayout; extraAt?: (angle: number) => readonly Placed[] }[], scale: number, safety: number): { rx: number; ry: number; rxMax: number; ryMax: number } {
+export function hubOrbit(area: OrbitSize, groups: readonly { layoutAt: (angle: number) => GroupLayout; extraAt?: (angle: number) => readonly Placed[] }[], scale: number, safety: number, sampleCount = 64): { rx: number; ry: number; rxMax: number; ryMax: number } {
   const halfW = area.width / 2, halfH = area.height / 2;
   const hubHwU = ORBIT_HUB_SIZE.width / 2, hubHhU = ORBIT_HUB_SIZE.height / 2;
-  const samples = groups.length <= 6 ? 180 : 64, cardSafety = 0.9, hubSafety = safety;
+  const samples = sampleCount, cardSafety = 0.9, hubSafety = safety;
   let rxMax = Infinity, ryMax = Infinity;
   const boxesOf = (layout: GroupLayout, extra?: readonly Placed[]): readonly Placed[] => (extra && extra.length > 0 ? [...layout.placed, ...extra] : layout.placed);
   const bbox = (boxes: readonly Placed[]) => {
