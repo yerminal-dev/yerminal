@@ -13,36 +13,44 @@
   <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT License" />
 </p>
 
-yerminal, Claude Code ve Codex CLI gibi birden fazla AI kodlama ajanını aynı anda çalıştıran geliştiriciler için bir Windows masaüstü uygulamasıdır. Her ajan ya da kabuk kendi PTY tabanlı terminaline sahiptir. Bu terminaller; bir dosya gezgini, Monaco kod editörü, Git araçları ve çalışırken açık tuttuğunuz web uygulamalarıyla aynı pencerede durur. Bir klasör açın, terminallerinizi düzenleyin ve ajanlar çalışırken kodu ve farkları görünür tutun.
+yerminal, Claude Code ve Codex CLI gibi birden fazla AI kodlama ajanını aynı anda çalıştıran geliştiriciler için bir Windows ve Linux masaüstü uygulamasıdır. Her ajan ya da kabuk kendi PTY tabanlı terminaline sahiptir. Bu terminaller; bir dosya gezgini, Monaco kod editörü, Git araçları ve çalışırken açık tuttuğunuz web uygulamalarıyla aynı pencerede durur. Bir klasör açın, terminallerinizi düzenleyin ve ajanlar çalışırken kodu ve farkları görünür tutun.
 
 ## Özellikler
 
-- **Terminal çalışma alanı**: Her biri kendi bölmesinde çalışan PowerShell, Bash veya Zsh oturumları. **Split** düzeniyle yan yana dizebilir ya da **Free** düzeniyle bir tuval üzerinde serbestçe yerleştirebilirsiniz. Bir terminali kapattığınızda, o terminalin başlattığı işlemler de durdurulur.
+- **Terminal çalışma alanı**: Her biri kendi bölmesinde çalışan PowerShell, Bash veya Zsh oturumları (Linux'ta `$SHELL` kabuğunuz). **Split** düzeniyle yan yana dizebilir ya da her terminalin bir kart olduğu yörünge görünümü **Free** düzeninde izleyebilirsiniz. Bir terminali kapattığınızda, o terminalin başlattığı işlemler de durdurulur.
 - **Terminal grupları**: Terminalleri kenar çubuğunda gruplayın. Örneğin ajanları bir grupta, geliştirme sunucularını ya da günlükleri başka bir grupta tutun.
 - **Ajan profilleri**: Claude Code, Codex CLI, Antigravity CLI, Kimi Code ve OpenCode hazır gelir (bkz. Desteklenen ajanlar). Kendi ajanlarınızı (komut ve argümanlar) `agents.toml` dosyasına ekleyebilirsiniz.
 - **Alt ajanlar**: Bir ajan, bağlı terminallerde başka ajanlar açabilir; bunlar kenar çubuğunda ağaç olarak görünür (bkz. [Alt ajanlar](#alt-ajanlar)).
 - **Kaynak kullanımı**: Her oturumun CPU ve bellek kullanımı, çalışma alanının altındaki şeritte gösterilir.
-- **Ajan kullanımı**: Codex CLI ve Claude Code'un yerel kullanımını, 5 saatlik ve haftalık limitleriyle birlikte gösteren, isteğe bağlı bir kenar çubuğu paneli.
+- **Ajan kullanımı**: Codex CLI ve Claude Code'un yerel kullanımını ve Claude Code, Codex CLI ile Antigravity CLI'nın 5 saatlik ve haftalık limitlerini gösteren, isteğe bağlı bir kenar çubuğu paneli.
 - **Editör**: Dosya sekmeleri, otomatik kaydetme, dosya gezgini, Ctrl+P ile dosya ve klasör için hızlı açma ve resim önizleme özellikli Monaco editörü. Razor (`.razor`, `.cshtml`) varsayılan olarak etkindir; XML (`.csproj`, `.props`, `.targets`) ise Ayarlar'dan etkinleştirilebilir.
 - **Git**: Değişiklikleri hazırlama, hazırlığı geri alma, geri alma (discard) ve commit atma; Stage all, Unstage all ve klasör ya da tümü için discard işlemleri dahil; yan yana fark görünümü; dal oluşturma, geçiş, yeniden adlandırma, silme ve çakışma çözümlü birleştirme; fetch, pull ve push; GitHub CLI ile isteğe bağlı GitHub deposu oluşturarak dal yayımlama; dosyaları, farkları ve salt okunur dosya anlık görüntüleriyle commit geçmişi grafiği.
-- **Apps paneli**: YouTube Music, YouTube ve X'i uygulama penceresi olarak barındıran, sağda duran bir dock. Eklediğiniz yerel `.exe` dosyaları da burada açılır.
+- **Apps paneli**: YouTube Music, YouTube ve X'i uygulama penceresi olarak barındıran, sağda duran bir dock. Kendi uygulamalarınız da burada açılır (Windows'ta yerel bir `.exe`, Linux'ta kurulu bir uygulama).
 - **Çalışma alanı**: Özel başlık çubuğu, isteğe bağlı otomatik gizlemeli daraltılabilir araç kenar çubuğu, uygulama içi sürüm notları, arayüz boyutu ayarları ve koyu temalar.
 
 ## Kullanım
 
 ### Terminaller ve gruplar
 
-Terminaller kenar çubuğunda gruplar altında durur. Bir grubun `+` düğmesiyle o gruba yeni terminal ekleyin. **Split** düzeni terminalleri çalışma alanında yan yana dizer; tek bir terminal varsa tüm alanı kaplar. **Free** düzeni her terminali tuval üzerinde sürükleyip boyutlandırmanıza izin verir. Bir bölmenin menüsündeki **Split right** seçeneğiyle onun yanına yeni bir terminal açabilirsiniz. Terminal açarken, çalışma alanı klasörünün bir alt klasörünü o terminalin çalışma dizini olarak seçebilir ya da onu ada veya yola göre arayabilirsiniz. Başka bir gruptaki bir terminali seçtiğinizde o terminal odağa gelir.
+Terminaller kenar çubuğunda gruplar altında durur. Bir grubun `+` düğmesiyle o gruba yeni terminal ekleyin; grubu yeniden adlandırmak için adına tıklayın. **Split** düzeni terminalleri çalışma alanında yan yana dizer; tek bir terminal varsa tüm alanı kaplar. Bir bölmenin menüsündeki **Split right** seçeneğiyle onun yanına yeni bir terminal açabilirsiniz. Terminal açarken, çalışma alanı klasörünün bir alt klasörünü o terminalin çalışma dizini olarak seçebilir ya da onu ada veya yola göre arayabilirsiniz. Başka bir gruptaki bir terminali seçtiğinizde o terminal odağa gelir.
+
+**Free** düzeni bir yörünge görünümüdür: her terminal grubuyla birlikte dönen bir karttır, alt ajanlar da üst ajanlarının çevresinde döner. Terminalini açmak için karta, grubu yeniden adlandırmak için grup adına tıklayın. Sürüklediğiniz kart bıraktığınızda yörüngesine döner; kartları bir dock'a küçültebilir, yörüngeyi duraklatabilir ya da hızını değiştirebilirsiniz. **Ctrl+tekerlek** imlecin çevresinde yakınlaştırır, yüzde düğmesi %100'e döndürür ve yakınlaştırılmış görünüm sürüklenebilir.
+
+Bir terminalde **Ctrl+Shift+C** seçimi kopyalar, **Ctrl+Shift+V** yapıştırır. Fareyi kullanan bir programda seçim yaparken **Shift** tuşunu basılı tutun.
 
 ### Alt ajanlar
 
 [`@yerminal/agents-mcp`](https://github.com/yerminal-dev/agents-mcp) sunucusu kuruluysa, bir yerminal terminalindeki ajan alt ajanlar başlatabilir, onlara görev verebilir, ekranlarını okuyabilir ve raporlarını bekleyebilir. Her alt ajan, sizin de yazabileceğiniz kendi terminalinde çalışır ve kenar çubuğunda üst ajanının altında iç içe görünür. Alt ajanlar da kendi alt ajanlarını başlatabilir.
 
-Üst ajan bir model ve bir izin seviyesi seçebilir: `ask` (varsayılan), `edits`, `auto` ya da `full`. Hangi seviyelerin çalışacağı ajan profiline bağlıdır ve bir alt ajan, kendi alt ajanlarına sahip olduğundan yüksek bir seviye veremez. `full` tüm izin sorularını kapatır. Terminal panelindeki **Agents help** düğmesi her ajanın modellerini ve her seviyenin komutunu listeler.
+Üst ajan bir model ve bir izin seviyesi seçebilir: `ask`, `edits`, `auto` ya da `full`. Hangi seviyelerin çalışacağı ajan profiline bağlıdır ve bir alt ajan, kendi alt ajanlarına sahip olduğundan yüksek bir seviye veremez. `full` tüm izin sorularını kapatır. Terminal panelindeki **Agents help** düğmesi her ajanın modellerini ve her seviyenin komutunu listeler.
+
+**Settings → Terminal → Sub-agents** varsayılanlarınızı tutar: izin seviyesi (değiştirmediğiniz sürece `ask`), alt ajanın sorularını kimin yanıtlayacağı (siz, ana ajan ya da hiç kimse), size her zaman neyi sorması gerektiği, varsayılan araç ve model. Ana ajan yalnızca Claude Code'un kendi sorularını yanıtlayabilir. Size her zaman sorulmasını istedikleriniz alt ajana verilen bir talimat ve bir kelime eşleştirmesidir, garanti değildir.
+
+Bir alt ajan onay beklediğinde ya da rapor vermeden durduğunda veya sessiz kaldığında üst ajana haber verilir. Alt ajan soruları ve rapor aracı denetimi için `@yerminal/agents-mcp` 0.2.0 ya da üstünü kullanın. Linux'ta alt ajanlar kabuğunuzun `PATH` değerini alır.
 
 ### Ajan kullanımı
 
-Yerel Codex CLI ve Claude Code günlüklerinden token kullanımını görmek için Ayarlar'dan **Agent usage** seçeneğini açın. Claude'un 5 saatlik ve haftalık limitlerini göstermek için yerminal önce izin ister, sonra Claude Code'un `settings.json` dosyasına bir durum satırı komutu ekler. **Claude limits** ya da **Agent usage** kapatıldığında komut silinir; kendi durum satırınız varsa asla değiştirilmez. Claude Code bu limitleri Pro ve Max aboneliklerinde, bir yanıttan sonra bildirir.
+Yerel Codex CLI ve Claude Code günlüklerinden token kullanımını görmek için Ayarlar'dan **Agent usage** seçeneğini açın. Claude'un ya da Antigravity'nin 5 saatlik ve haftalık limitlerini göstermek için yerminal önce izin ister, sonra o aracın `settings.json` dosyasına bir durum satırı komutu ekler. O aracın limit ayarı ya da **Agent usage** kapatıldığında komut silinir; kendi durum satırınız varsa asla değiştirilmez. Claude Code bu limitleri Pro ve Max aboneliklerinde, bir yanıttan sonra bildirir. **Refresh** Codex ve Antigravity limitlerini istediğinizde okur. Kullanım açılır penceresi, denetime izin verdiğinizde seçili aracın hangi Yerminal MCP'lerine sahip olduğunu da gösterir.
 
 ### Hızlı açma
 
@@ -50,7 +58,7 @@ Dosya ve klasörleri ada veya yola göre aramak için **Ctrl+P** tuşuna basın.
 
 ### Editör
 
-Sol taraftaki dosya gezgini çalışma alanının klasörlerini listeler. Daha fazla klasör eklemek için başlığındaki **Add folders** düğmesini kullanın. Uzun klasör yolları birden fazla satıra sarılır. **New File** ve **New Folder** gezginin içinde bir ad alanı açar. Bir dosyaya tıkladığınızda editörde bir sekmede açılır. Resim dosyaları (PNG, JPG, GIF, WebP, SVG, ICO) yakınlaştırılabilen bir önizleme olarak açılır; SVG metin olarak da düzenlenebilir. Free düzeninde her editör bölmesi taşınabilir ve boyutlandırılabilir. **Move file…** menüsü bir dosyayı başka bir bölmeye taşır. **Auto Save** açıkken değişiklikler yazmayı bıraktıktan bir saniye sonra kaydedilir. **Ctrl+S** ise hemen kaydeder.
+Sol taraftaki dosya gezgini çalışma alanının klasörlerini listeler. Daha fazla klasör eklemek için başlığındaki **Add folders** düğmesini kullanın. Uzun klasör yolları birden fazla satıra sarılır. **New File** ve **New Folder** gezginin içinde bir ad alanı açar. Bir dosyaya tıkladığınızda editörde bir sekmede açılır. Resim dosyaları (PNG, JPG, GIF, WebP, SVG, ICO) yakınlaştırılabilen bir önizleme olarak açılır; SVG metin olarak da düzenlenebilir. Free düzeninde her editör bölmesi taşınabilir ve boyutlandırılabilir. **Move file…** menüsü bir dosyayı başka bir bölmeye taşır. **Auto Save** açıkken değişiklikler yazmayı bıraktıktan bir saniye sonra kaydedilir. **Ctrl+S** ise hemen kaydeder. Açık bir dosya diskte değişirse yeniden yüklenir, kaydedilmemiş değişikliğiniz varsa işaretlenir; silinen dosya da işaretlenir. Linux'ta sekme çubuğunun kendi kaydırma çubuğu satırı vardır ve fare tekerleği sekmeleri kaydırır.
 
 ### Git Changes
 
@@ -62,15 +70,19 @@ Sol taraftaki dosya gezgini çalışma alanının klasörlerini listeler. Daha f
 
 ### Apps paneli
 
-Apps paneli pencerenin sağında duran bir dock'tur. Açık her uygulama için bir sekmesi vardır. YouTube Music, YouTube ve X hazır gelir. Her biri Brave'de, Brave yüklü değilse Microsoft Edge'de bir uygulama penceresi olarak açılır. Dock'taki **Add app** (+) düğmesiyle bir uygulama açabilir ya da kendi `.exe` dosyanızı bir ad ve isteğe bağlı başlatma argümanlarıyla (örneğin Android emülatörünün `-avd` seçeneği) ekleyebilirsiniz. Kendi uygulamalarınızı aynı menüden düzenleyebilir ya da kaldırabilirsiniz. yerminal'i uygulamalar açıkken kapatırsanız, uygulamaları da kapatmak, açık bırakmak ya da işlemi iptal etmek isteyip istemediğiniz sorulur.
+Apps paneli pencerenin sağında duran bir dock'tur. Açık her uygulama için bir sekmesi vardır. YouTube Music, YouTube ve X hazır gelir. Windows'ta her biri Brave'de, Brave yüklü değilse Microsoft Edge'de bir uygulama penceresi olarak açılır. Dock'taki **Add app** (+) düğmesiyle bir uygulama açabilir ya da kendi uygulamanızı bir adla ekleyebilirsiniz: Windows'ta isteğe bağlı başlatma argümanlarıyla bir `.exe` (örneğin Android emülatörünün `-avd` seçeneği), Linux'ta kurulu bir uygulama. Kendi uygulamalarınızı aynı menüden düzenleyebilir ya da kaldırabilirsiniz. yerminal'i uygulamalar açıkken kapatırsanız, uygulamaları da kapatmak, açık bırakmak ya da işlemi iptal etmek isteyip istemediğiniz sorulur.
 
 Varsayılan olarak bir uygulama penceresi **dock'a kilitlidir** ve dock'u doldurur. Dock araç çubuğundaki **Free window** düğmesiyle etkin uygulamayı, dock içinde taşınıp boyutlandırılabilen serbest bir pencereye çevirebilirsiniz. yerminal bu tercihi her uygulama için hatırlar. Kendi en-boy oranını koruyan bir uygulama, dock'a bu oranı bozulmadan sığdırılır ve esnetilmez.
+
+Linux'ta panel X11 oturumlarında ve Wayland üzerinde GNOME 48-50 ile çalışır; diğer Wayland masaüstleri desteklenmez. GNOME Wayland'de küçük bir GNOME Shell eklentisi gerekir; eklenti yalnızca izin verirseniz kurulur, bir kez oturum kapatmayı gerektirir ve **Settings → Apps** içinden kaldırılabilir. Hazır uygulamalar Brave, Google Chrome, Chromium, Microsoft Edge ya da Vivaldi kullanır.
 
 ### Tasarım modu
 
 Tasarım modu, pencerenin sağ tarafını Apps panelinde barındırılan bir uygulama için tasarım alanına çevirir. Uygulamayı tasarım alanında barındırın, sahnedeki öğeleri, pencere başlık çubuğunu ya da bir tarayıcı sekmesini işaretleyin ve istediğiniz değişikliği anlatın. Tek bir düzeltme yerine arayüzün tamamını yeniden tasarlatmak için **Redesign whole screen** düğmesini kullanın. Her projeye bir UI tasarım becerisi bağlayabilirsiniz; böylece yeniden tasarımlar her seferinde aynı yönergeleri izler. İşaretler turlar halinde gruplanır; **Current** ve **History** görünümleri gönderdiğiniz turları ve uygulanan değişiklikleri gösterir.
 
 Ajanlar tasarım alanına [`@yerminal/design-mcp`](https://www.npmjs.com/package/@yerminal/design-mcp) paketi üzerinden ulaşır. Tasarım alanı, desteklenen ajan CLI'ları için kurulum komutlarını listeler. Tüm kurulum komutları sunucuyu kullanıcı kapsamında kaydeder (`claude mcp add -s user`); böylece yalnız tek bir proje klasöründe değil her klasörde kullanılabilir.
+
+Linux'ta tasarım modu Apps paneliyle aynı oturumlarda çalışır. Öğe seçmek masaüstü erişilebilirliğini gerektirir; yerminal bunu yalnızca ilgili düğmeye tıkladığınızda açar. Ardından çalışan tarayıcıyı yeniden başlatın. Erişilebilirlik olmadan alanları elle işaretleyin.
 
 ### Ayarlar
 
@@ -80,7 +92,9 @@ Ayarlara kenar çubuğunun altındaki **Help & Settings** düğmesinden ulaşır
 - **Editor**: Editör yazı tipi ve boyutu, minimap, Auto Save ve Quick Open scope.
 - **Languages**: Etkinleştirdiğiniz editör dilleri.
 - **Explorer**: Gezgin ayarları.
-- **Terminal**: Yeni terminaller için varsayılan klasör ve grup, başlangıçta terminallerin geri yüklenip yüklenmeyeceği, scrollback uzunluğu, GPU (WebGL) işleme, Agent usage ve Claude limits. Metin ekran kartınızda bozuk görünüyorsa GPU işlemeyi kapatın.
+- **Terminal**: Yeni terminaller için varsayılan klasör ve grup, başlangıçta terminallerin geri yüklenip yüklenmeyeceği, scrollback uzunluğu, GPU (WebGL) işleme, Agent usage, Claude ve Antigravity limitleri ve Sub-agents. Metin ekran kartınızda bozuk görünüyorsa GPU işlemeyi kapatın.
+- **Apps**: Linux'taki GNOME eklentisi dahil uygulama ayarları.
+- **MCPs**: Claude Code, Codex, Antigravity, OpenCode ve Kimi'nin Yerminal MCP sunucularından hangilerine sahip olduğu. İzin verene kadar denetim kapalıdır ve yalnızca sunucu adları okunur. Sunulduğu yerde Connect ve Remove önce komutu ya da değişikliği gösterir ve onayınızı bekler.
 - **Keyboard shortcuts**: Kısayolların listesi.
 
 ## Desteklenen ajanlar
@@ -99,6 +113,8 @@ GLM ve diğer modeller ayrı profil değildir: bunları OpenCode ya da Claude Co
 
 Bir profil kendi modellerini (`models`, boşluksuz en çok 128 ad) ve model seçen bayrağı (`model_flag`, örneğin `--model`) da listeleyebilir. `level_notes` (`ask`, `edits`, `auto`, `full`) her izin seviyesinin ne yaptığını açıklar. Hazır `models` listeleri bir başlangıç noktasıdır (Kimi Code CLI'nınki boştur) ve hesabınız her adı kabul etmeyebilir; listeleri kendi `agents.toml` dosyanızda değiştirin. `model_flag` ya da `level_notes` içermeyen bir kullanıcı profili, bunları aynı id ya da komuta sahip hazır profilden alır; `models` içermeyen ise aynı id'li profilden alır.
 
+Açılışta, önceki bir sürümden kalan ve değiştirilmemiş `agents.toml` güncel olanla değiştirilir, bir kopyası saklanır. Değiştirdiğiniz bir dosya olduğu gibi kalır; yeni metnin bir profilin izinlerini değiştirdiği dosya da kalır, 0.8.9'dan gelen dosyada durum budur.
+
 ## Kurulum
 
 1. Son sürümü [GitHub Releases](https://github.com/yerminal-dev/yerminal/releases/latest) sayfasından indirin. Windows'ta kurulum dosyasını (`.exe`) ya da MSI dosyasını (`.msi`), Linux'ta `.deb` ya da `.AppImage` dosyasını seçin.
@@ -109,11 +125,11 @@ Gereksinimler ve notlar:
 
 - **Ana doğrulanan platform Windows'tur.** Linux paketleri (`.deb`, `.AppImage`) CI'da Ubuntu 22.04 ve üstü için derlenir. macOS sürümü sunulmuyor.
 - Debian ya da Ubuntu'da `.deb` dosyasını `sudo apt install ./yerminal-*.deb` ile kurun. AppImage için `chmod +x yerminal-*.AppImage` çalıştırıp başlatın.
-- Apps paneli şimdilik yalnızca Windows'ta çalışır, Linux'ta yoktur.
+- Apps paneli ve tasarım modu Windows'ta ve [Apps paneli](#apps-paneli) altında belirtilen Linux oturumlarında çalışır.
 - Windows kurulum dosyaları imzasız olduğu için Windows SmartScreen uyarısı gösterebilir.
 - Ajan profilleri `agents.toml` içindeki `command` değerini çalıştırır. Claude Code ya da Codex CLI'yi kurun ve `PATH` üzerinde olduğundan emin olun.
 - Fetch, pull ve push işlemleri sistemdeki `git` programını kullanır. Mevcut Git kimlik bilgileriniz bu yüzden çalışmaya devam eder.
-- Apps paneli için Brave ya da Microsoft Edge kurulu olmalı.
+- Apps paneli için desteklenen bir tarayıcı gerekir: Windows'ta Brave ya da Microsoft Edge.
 
 `main` dalına her push, `v<uygulama-sürümü>-build.<çalıştırma-numarası>` etiketli bir GitHub sürümü oluşturan sürüm iş akışını çalıştırır. Sürüm, yalnızca tüm platform derlemeleri başarılı olduğunda yayımlanır. Kurulum dosyalarını kendiniz derlemek için [Geliştirme](#geliştirme) bölümüne bakın.
 
@@ -123,6 +139,7 @@ Gereksinimler ve notlar:
 
 - [Tauri 2](https://v2.tauri.app): `@tauri-apps/cli` `^2.8.0` ve `tauri` crate'i `2`; ön yüzde `@tauri-apps/api` `^2.8.0`
 - Tauri eklentileri: `@tauri-apps/plugin-dialog` `^2.8.4` ve `@tauri-apps/plugin-opener` `^2.7.3` (JS), `tauri-plugin-dialog` `2.8.4` ve `tauri-plugin-opener` `2` (Rust)
+- Pano eklentisi: `@tauri-apps/plugin-clipboard-manager` (JS) ve `tauri-plugin-clipboard-manager` (Rust)
 
 **Arka uç (Rust, sürüm 2021 edition)**
 
@@ -132,6 +149,7 @@ Gereksinimler ve notlar:
 - Dosya sistemi izleme için `notify` `7`
 - `agents.toml` için `toml` `0.9`, ayrıca `serde` `1`, `serde_json` `1` ve `chrono` `0.4`
 - Yalnızca Windows'a özgü Apps paneli kodu için `windows-sys` `0.61`
+- Linux'taki Apps paneli ve tasarım modu için `zbus`, `x11rb` ve `atspi`
 
 **Ön yüz (TypeScript)**
 
@@ -154,7 +172,9 @@ Gereksinimler ve notlar:
 ```
 src/                        React + TypeScript ön yüzü
   features/
-    terminal/               terminal bölmeleri, Split ve Free düzenleri, gruplar, kaynak şeridi
+    terminal/               terminal bölmeleri, Split düzeni, gruplar, kaynak şeridi
+      orbit/                Free düzeninin yörünge görünümü
+      space/                kayıtlı düzen modu, çıktı önizlemeleri ve terminal ekranları
     editor/                 Monaco editörü, dosya sekmeleri, hızlı açma, otomatik kaydetme
     explorer/               dosya gezgini ve klasör menüleri
     git/                    Git Changes, Git Graph, dal seçici, fark görünümleri
@@ -163,6 +183,7 @@ src/                        React + TypeScript ön yüzü
     agents/                 alt ajan ağacı ve Agents yardım penceresi
     ai-setup/               MCP kurulum komutları
     bridge/                 ajanlardan gelen uygulama istekleri
+    mcps/                   Settings > MCPs ve kullanım penceresindeki satır
     design/                 tasarım modu
     settings/               ayarlar penceresi
     releaseNotes/           uygulama içi sürüm notları (releases.json)
@@ -181,7 +202,9 @@ src-tauri/                  Rust arka ucu (Tauri 2)
   src/git/                  libgit2 ile Git okuma ve yazma işlemleri
   src/git_remote/           sistemdeki git ile fetch, pull ve push, ayrıca GitHub yayımlama
   src/git_gate.rs           aynı anda çalışan Git okumalarının sayısını sınırlar
-  src/app_panel/            tarayıcı uygulama pencerelerinin dock'a yerleştirilmesi (Windows)
+  src/app_panel/            uygulama pencerelerinin dock'a yerleştirilmesi (Windows, Linux X11 ve GNOME Wayland)
+  src/mcps/                 ajan araçlarındaki Yerminal MCP kayıtlarını denetler ve değiştirir
+  linux/                    GNOME Shell eklentisi ve masaüstü dosyası
   src/app_panel_apps/       hazır ve kullanıcı uygulamalarının kataloğu
   src/app_panel_rescue.rs   yerminal beklenmedik şekilde kapanırsa barındırılan pencereleri geri verir
   src/agent_usage/          yerel Codex CLI ve Claude Code kullanımı
@@ -260,7 +283,7 @@ Sorunlar (issue) ve pull request'ler memnuniyetle karşılanır.
 
 yerminal erken bir sürümdür, pürüzler olabilir.
 
-- Ana doğrulanan platform Windows'tur. Linux paketleri CI'da derlenir, Apps paneli orada henüz yoktur.
+- Ana doğrulanan platform Windows'tur. Linux paketleri CI'da derlenir.
 - Apps paneli Brave veya Microsoft Edge'e ve her uygulamanın kendi pencere davranışına bağlıdır. Taşınmayı ya da boyutlandırılmayı engelleyen uygulamalar dock'u tam olarak takip etmeyebilir.
 - Gezgin dosya sistemi olaylarıyla güncellenir. Git görünümleri dosya sistemi olaylarıyla yenilenmez. Git Changes içindeki yenile düğmesiyle yeniden yükleyin.
 
