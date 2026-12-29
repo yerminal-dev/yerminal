@@ -96,10 +96,11 @@ function satelliteRadius(
       const rx = box.x - parentPos.x, ry = box.y - parentPos.y;
       if (Math.hypot(rx, ry) < 1e-6) continue;
       const proj = rx * u.ux + ry * u.uy;
-      const perp2 = Math.max(0, rx * rx + ry * ry - proj * proj);
+      const perp = Math.sqrt(Math.max(0, rx * rx + ry * ry - proj * proj));
       const clearR = Math.hypot(box.hw, box.hh) + uRad + gap;
-      if (perp2 < clearR * clearR) {
-        const need = proj + Math.sqrt(clearR * clearR - perp2);
+      const limit = clearR * Math.SQRT2;
+      if (perp < limit) {
+        const need = proj + limit - perp;
         if (need > radius) radius = need;
       }
     }
