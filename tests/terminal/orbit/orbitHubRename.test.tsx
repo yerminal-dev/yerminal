@@ -1,8 +1,17 @@
+import { StrictMode } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OrbitStage } from "../../../src/features/terminal/orbit/OrbitStage";
 import { ORBIT_UNGROUPED_ID } from "../../../src/features/terminal/orbit/orbitCards";
 import type { OrbitCardData, OrbitEngine, OrbitNode, OrbitPoint, OrbitPrefs } from "../../../src/features/terminal/orbit/orbitTypes";
+
+function pointerEvt(type: string, init: PointerEventInit): Event {
+  if (typeof PointerEvent !== "undefined") return new PointerEvent(type, { bubbles: true, cancelable: true, ...init });
+  const ev = new MouseEvent(type, { bubbles: true, cancelable: true, button: init.button ?? 0, buttons: init.buttons ?? 0, clientX: init.clientX ?? 0, clientY: init.clientY ?? 0 });
+  Object.defineProperty(ev, "pointerId", { value: init.pointerId ?? 1 });
+  Object.defineProperty(ev, "pointerType", { value: init.pointerType ?? "mouse" });
+  return ev;
+}
 
 function makeCard(overrides: Partial<OrbitCardData> & { id: string }): OrbitCardData {
   return {
@@ -61,6 +70,7 @@ function renderStage(overrides?: {
   onOpen?: ReturnType<typeof vi.fn>;
   onRenameGroup?: ReturnType<typeof vi.fn>;
   ungroupedGroupId?: string;
+  strict?: boolean;
 }) {
   const cards = overrides?.cards ?? [
     makeCard({ id: "c1", groupId: "g1" }),
@@ -76,7 +86,7 @@ function renderStage(overrides?: {
   const onChoice = vi.fn();
   const onCardMenu = vi.fn();
   const onMinimize = vi.fn();
-  const view = render(
+  const stageTree = (
     <OrbitStage
       cards={cards}
       groupNames={groupNames}
@@ -89,8 +99,9 @@ function renderStage(overrides?: {
       onCardMenu={onCardMenu}
       onMinimize={onMinimize}
       onRenameGroup={onRenameGroup}
-    />,
+    />
   );
+  const view = render(overrides?.strict ? <StrictMode>{stageTree}</StrictMode> : stageTree);
   const stage = view.container.querySelector(".orbit-stage") as HTMLElement;
   Object.defineProperty(stage, "clientWidth", { value: 960, configurable: true });
   Object.defineProperty(stage, "clientHeight", { value: 790, configurable: true });
@@ -230,146 +241,284 @@ describe("orbit hub label inline rename", () => {
     expect(ancestorKey).not.toHaveBeenCalled();
   });
 
-  it("handles edge cases: single group, group removed, last card minimised, new card, waiting question, open dialog, orbit off/reduced motion, workspace change, long name, double click", () => {
-    // 1. Single group: no hubs
-    const single = renderStage({ cards: [makeCard({ id: "c1", groupId: "g1" })], groupNames: { g1: "Solo" } });
-    expect(single.view.container.querySelectorAll("[data-orbit-hub]")).toHaveLength(0);
-    single.view.unmount();
+  it("saves a new name inside React.StrictMode on Enter", () => {
+    const onRenameGroup = vi.fn();
+    renderStage({ strict: true, onRenameGroup });
+    fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Renamed" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRenameGroup).toHaveBeenCalledTimes(1);
+    expect(onRenameGroup).toHaveBeenCalledWith("g1", "Renamed");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
 
-    // 2. Group removed while edited -> ends and saves nothing
-    const onRename1 = vi.fn();
-    const r1 = renderStage({ onRenameGroup: onRename1 });
+  it("cancels and returns focus inside React.StrictMode on Escape", () => {
+    const onRenameGroup = vi.fn();
+    renderStage({ strict: true, onRenameGroup });
+    fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "Renamed" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onRenameGroup).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
+  });
+
+  it("saves a new name inside React.StrictMode on blur", () => {
+    const onRenameGroup = vi.fn();
+    renderStage({ strict: true, onRenameGroup });
+    fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Blurred" } });
+    fireEvent.blur(input);
+    expect(onRenameGroup).toHaveBeenCalledTimes(1);
+    expect(onRenameGroup).toHaveBeenCalledWith("g1", "Blurred");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("ignores Enter and Escape during IME composition including keyCode 229", () => {
+    const onRenameGroup = vi.fn();
+    renderStage({ onRenameGroup });
+    fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Composed" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(onRenameGroup).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(onRenameGroup).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Escape", keyCode: 229 });
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRenameGroup).toHaveBeenCalledTimes(1);
+    expect(onRenameGroup).toHaveBeenCalledWith("g1", "Composed");
+  });
+
+  it("a card drag ending above a group label suppresses only that click", () => {
+    const onRenameGroup = vi.fn();
+    const { view } = renderStage({ prefs: { minimizedIds: [], running: false, speed: 1 }, onRenameGroup });
+    const card = view.container.querySelector('[data-orbit-card-id="c1"]') as HTMLElement;
+    const label = screen.getByRole("button", { name: "Rename terminal group Terminal 1" });
+    const dragAndReleaseOnLabel = () => {
+      fireEvent(card, pointerEvt("pointerdown", { pointerId: 1, button: 0, buttons: 1, clientX: 200, clientY: 200 }));
+      fireEvent(window, pointerEvt("pointermove", { pointerId: 1, button: 0, buttons: 1, clientX: 300, clientY: 260 }));
+      expect(card.classList.contains("is-dragging")).toBe(true);
+      fireEvent(label, pointerEvt("pointerup", { pointerId: 1, button: 0, buttons: 0, clientX: 300, clientY: 260 }));
+      expect(card.classList.contains("is-dragging")).toBe(false);
+    };
+    dragAndReleaseOnLabel();
+    fireEvent.click(label, { detail: 1 });
+    expect(view.container.querySelector(".orbit-hub-rename-overlay")).toBeNull();
+    fireEvent.click(label, { detail: 1 });
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    dragAndReleaseOnLabel();
+    fireEvent.click(label, { detail: 0 });
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("one group has no hubs and nothing to rename", () => {
+    const { view } = renderStage({ cards: [makeCard({ id: "c1", groupId: "g1" })], groupNames: { g1: "Solo" } });
+    expect(view.container.querySelectorAll("[data-orbit-hub]")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /Rename terminal group/ })).toBeNull();
+  });
+
+  it("opens the field from a label partly under a card", () => {
+    const engine = makeFakeEngine({ hubPositions: { g1: { x: 480, y: 395 }, g2: { x: 700, y: 395 } } });
+    const { view } = renderStage({ engine });
+    expect(view.container.querySelector('[data-orbit-card-id="c1"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
+    const overlay = view.container.querySelector(".orbit-hub-rename-overlay");
+    expect(overlay).not.toBeNull();
+    expect(overlay?.closest("[data-orbit-hub]")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+  });
+
+  it("cancels without saving when the edited group is removed", () => {
+    const onRenameGroup = vi.fn();
+    const r = renderStage({ onRenameGroup });
     fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 2" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "Unsaved" } });
-    r1.view.rerender(
+    r.view.rerender(
       <OrbitStage
-        cards={r1.cards.filter((c) => c.groupId !== "g2")}
+        cards={r.cards.filter((c) => c.groupId !== "g2")}
         groupNames={{ g1: "Terminal 1" }}
-        engine={r1.engine}
-        prefs={r1.prefs}
+        engine={r.engine}
+        prefs={r.prefs}
         openId={null}
-        onOpen={r1.onOpen}
-        onChoice={r1.onChoice}
-        onCardMenu={r1.onCardMenu}
-        onMinimize={r1.onMinimize}
-        onRenameGroup={onRename1}
+        onOpen={r.onOpen}
+        onChoice={r.onChoice}
+        onCardMenu={r.onCardMenu}
+        onMinimize={r.onMinimize}
+        onRenameGroup={onRenameGroup}
       />,
     );
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(onRename1).not.toHaveBeenCalled();
-    r1.view.unmount();
+    expect(onRenameGroup).not.toHaveBeenCalled();
+  });
 
-    // 3. Last card minimised while edited -> ball goes away, edit ends and saves nothing
-    const onRename2 = vi.fn();
-    const r2 = renderStage({ onRenameGroup: onRename2 });
+  it("cancels without saving when the last card of the edited group is minimised", () => {
+    const onRenameGroup = vi.fn();
+    const r = renderStage({ onRenameGroup });
     fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 2" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "MinUnsaved" } });
-    r2.view.rerender(
+    r.view.rerender(
       <OrbitStage
-        cards={r2.cards.map((c) => (c.groupId === "g2" ? { ...c, minimized: true } : c))}
-        groupNames={r2.groupNames}
-        engine={r2.engine}
-        prefs={{ ...r2.prefs, minimizedIds: ["c3"] }}
+        cards={r.cards.map((c) => (c.groupId === "g2" ? { ...c, minimized: true } : c))}
+        groupNames={r.groupNames}
+        engine={r.engine}
+        prefs={{ ...r.prefs, minimizedIds: ["c3"] }}
         openId={null}
-        onOpen={r2.onOpen}
-        onChoice={r2.onChoice}
-        onCardMenu={r2.onCardMenu}
-        onMinimize={r2.onMinimize}
-        onRenameGroup={onRename2}
+        onOpen={r.onOpen}
+        onChoice={r.onChoice}
+        onCardMenu={r.onCardMenu}
+        onMinimize={r.onMinimize}
+        onRenameGroup={onRenameGroup}
       />,
     );
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(onRename2).not.toHaveBeenCalled();
-    r2.view.unmount();
+    expect(onRenameGroup).not.toHaveBeenCalled();
+  });
 
-    // 4. New terminal added & waiting question arriving while edited -> text and focus stay
-    const onRename3 = vi.fn();
-    const r3 = renderStage({ onRenameGroup: onRename3 });
+  it("keeps text and focus when a new terminal is added while editing", () => {
+    const r = renderStage();
     fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
-    const input3 = screen.getByRole("textbox") as HTMLInputElement;
-    fireEvent.change(input3, { target: { value: "DraftName" } });
-    const withNewAndWaiting = [
-      ...r3.cards.map((c) => (c.id === "c1" ? { ...c, status: "waiting" as const, choices: [{ label: "Yes", input: "y\r" }, { label: "No", input: "n\r" }] } : c)),
-      makeCard({ id: "c4", groupId: "g2" }),
-    ];
-    r3.view.rerender(
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "DraftName" } });
+    r.view.rerender(
       <OrbitStage
-        cards={withNewAndWaiting}
-        groupNames={r3.groupNames}
-        engine={r3.engine}
-        prefs={r3.prefs}
+        cards={[...r.cards, makeCard({ id: "c4", groupId: "g2" })]}
+        groupNames={r.groupNames}
+        engine={r.engine}
+        prefs={r.prefs}
         openId={null}
-        onOpen={r3.onOpen}
-        onChoice={r3.onChoice}
-        onCardMenu={r3.onCardMenu}
-        onMinimize={r3.onMinimize}
-        onRenameGroup={onRename3}
+        onOpen={r.onOpen}
+        onChoice={r.onChoice}
+        onCardMenu={r.onCardMenu}
+        onMinimize={r.onMinimize}
+        onRenameGroup={r.onRenameGroup}
       />,
     );
     const sameInput = screen.getByRole("textbox") as HTMLInputElement;
-    expect(sameInput).toBe(input3);
+    expect(sameInput).toBe(input);
     expect(sameInput.value).toBe("DraftName");
     expect(document.activeElement).toBe(sameInput);
+  });
 
-    // 5. Open terminal dialog while edited -> ends without saving
-    r3.view.rerender(
+  it("keeps focus when a waiting question arrives while editing", () => {
+    const r = renderStage();
+    fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "DraftName" } });
+    r.view.rerender(
       <OrbitStage
-        cards={withNewAndWaiting}
-        groupNames={r3.groupNames}
-        engine={r3.engine}
-        prefs={r3.prefs}
+        cards={r.cards.map((c) => (c.id === "c1" ? { ...c, status: "waiting" as const, choices: [{ label: "Yes", input: "y\r" }, { label: "No", input: "n\r" }] } : c))}
+        groupNames={r.groupNames}
+        engine={r.engine}
+        prefs={r.prefs}
+        openId={null}
+        onOpen={r.onOpen}
+        onChoice={r.onChoice}
+        onCardMenu={r.onCardMenu}
+        onMinimize={r.onMinimize}
+        onRenameGroup={r.onRenameGroup}
+      />,
+    );
+    const sameInput = screen.getByRole("textbox") as HTMLInputElement;
+    expect(sameInput).toBe(input);
+    expect(sameInput.value).toBe("DraftName");
+    expect(document.activeElement).toBe(sameInput);
+  });
+
+  it("ends without saving when a terminal dialog opens while editing", () => {
+    const onRenameGroup = vi.fn();
+    const r = renderStage({ onRenameGroup });
+    fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "DialogUnsaved" } });
+    r.view.rerender(
+      <OrbitStage
+        cards={r.cards}
+        groupNames={r.groupNames}
+        engine={r.engine}
+        prefs={r.prefs}
         openId="c1"
-        onOpen={r3.onOpen}
-        onChoice={r3.onChoice}
-        onCardMenu={r3.onCardMenu}
-        onMinimize={r3.onMinimize}
-        onRenameGroup={onRename3}
+        onOpen={r.onOpen}
+        onChoice={r.onChoice}
+        onCardMenu={r.onCardMenu}
+        onMinimize={r.onMinimize}
+        onRenameGroup={onRenameGroup}
       />,
     );
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(onRename3).not.toHaveBeenCalled();
-    r3.view.unmount();
+    expect(onRenameGroup).not.toHaveBeenCalled();
+  });
 
-    // 6. Orbit off (paused) stays paused after edit; workspace change (new engine) cancels without saving
-    const onRename4 = vi.fn();
-    const r4 = renderStage({ prefs: { minimizedIds: [], running: false, speed: 1 }, onRenameGroup: onRename4 });
-    expect(r4.stage.dataset.paused).toBe("true");
+  it("keeps the orbit paused after editing with orbit off and with reduced motion", () => {
+    const off = renderStage({ prefs: { minimizedIds: [], running: false, speed: 1 } });
+    expect(off.stage.dataset.paused).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
-    expect(r4.stage.dataset.paused).toBe("true");
+    expect(off.stage.dataset.paused).toBe("true");
+    off.view.unmount();
 
-    // Workspace change -> new engine cancels edit without saving
+    const originalMatchMedia = window.matchMedia;
+    const matchMedia = vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true });
+    try {
+      const reduced = renderStage();
+      expect(reduced.stage.dataset.paused).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
+      expect(reduced.stage.dataset.paused).toBe("true");
+      fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+      expect(reduced.stage.dataset.paused).toBe("true");
+    } finally {
+      Object.defineProperty(window, "matchMedia", { value: originalMatchMedia, configurable: true });
+    }
+  });
+
+  it("cancels without saving when the workspace changes while editing", () => {
+    const onRenameGroup = vi.fn();
+    const r = renderStage({ onRenameGroup });
     fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "WsUnsaved" } });
-    r4.view.rerender(
+    r.view.rerender(
       <OrbitStage
-        cards={r4.cards}
-        groupNames={r4.groupNames}
+        cards={r.cards}
+        groupNames={r.groupNames}
         engine={makeFakeEngine()}
-        prefs={r4.prefs}
+        prefs={r.prefs}
         openId={null}
-        onOpen={r4.onOpen}
-        onChoice={r4.onChoice}
-        onCardMenu={r4.onCardMenu}
-        onMinimize={r4.onMinimize}
-        onRenameGroup={onRename4}
+        onOpen={r.onOpen}
+        onChoice={r.onChoice}
+        onCardMenu={r.onCardMenu}
+        onMinimize={r.onMinimize}
+        onRenameGroup={onRenameGroup}
       />,
     );
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(onRename4).not.toHaveBeenCalled();
-    r4.view.unmount();
+    expect(onRenameGroup).not.toHaveBeenCalled();
+  });
 
-    // 7. Long name & double click
+  it("limits a long name to 60 characters", () => {
     const longName = "A".repeat(70);
-    const onRename5 = vi.fn();
-    const r5 = renderStage({ groupNames: { g1: longName, g2: "Terminal 2" }, onRenameGroup: onRename5 });
-    const btn5 = screen.getByRole("button", { name: `Rename terminal group ${longName}` });
-    fireEvent.click(btn5);
-    fireEvent.doubleClick(btn5);
-    const input5 = screen.getByRole("textbox") as HTMLInputElement;
-    expect(input5.maxLength).toBe(60);
-    expect(document.activeElement).toBe(input5);
-    r5.view.unmount();
+    renderStage({ groupNames: { g1: longName, g2: "Terminal 2" } });
+    fireEvent.click(screen.getByRole("button", { name: `Rename terminal group ${longName}` }));
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    expect(input.maxLength).toBe(60);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("opens one field and keeps focus on double click", () => {
+    const { view } = renderStage();
+    const button = screen.getByRole("button", { name: "Rename terminal group Terminal 1" });
+    fireEvent.click(button);
+    fireEvent.doubleClick(button);
+    expect(view.container.querySelectorAll(".orbit-hub-rename-overlay")).toHaveLength(1);
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
   });
 
   it("stays paused under reduced motion and keeps overlay above a card covering the hub", () => {

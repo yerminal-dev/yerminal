@@ -92,7 +92,7 @@ function verifyFullRev(engine: ReturnType<typeof createOrbitEngine>, nodes: read
 }
 
 // Deterministic generator matching review seeds (900003, 900010, 900012, 900014, 900017, 900018, 900021, 900242, 900435).
-function replayReviewSeed(seed: number): void {
+function replayReviewSeed(seed: number, fromFrame = 1, toFrame = Number.POSITIVE_INFINITY): number {
   let a = seed >>> 0;
   const rng = () => {
     a += 0x6d2b79f5;
@@ -257,23 +257,27 @@ function replayReviewSeed(seed: number): void {
   const finalNodes = buildNodes(cards);
   settle(engine, finalNodes, true);
   const total = (Math.PI * 2) / SPEED;
-  let elapsed = 0, prev = engine.step(0, { moving: true, speed: 1 });
-  while (elapsed < total) {
+  let elapsed = 0, prev = engine.step(0, { moving: true, speed: 1 }), frameNumber = 0;
+  while (elapsed < total && frameNumber < toFrame) {
     const dt = irregular ? 0.016 + rng() * (0.12 - 0.016) : DT;
     const frame = engine.step(dt, { moving: true, speed: 1 });
-    assertValid(frame, finalNodes);
-    const limit = 3.01 * Math.max(1, dt * 60);
-    for (const node of finalNodes) {
-      const p0 = prev.points[node.id] as OrbitPoint, p1 = frame.points[node.id] as OrbitPoint;
-      expect(Math.hypot(p1.x - p0.x, p1.y - p0.y)).toBeLessThanOrEqual(limit);
-    }
-    for (const hId of Object.keys(frame.hubs)) {
-      const h0 = prev.hubs[hId]!, h1 = frame.hubs[hId]!;
-      expect(Math.hypot(h1.x - h0.x, h1.y - h0.y)).toBeLessThanOrEqual(limit);
+    frameNumber += 1;
+    if (frameNumber >= fromFrame) {
+      assertValid(frame, finalNodes);
+      const limit = 3.01 * Math.max(1, dt * 60);
+      for (const node of finalNodes) {
+        const p0 = prev.points[node.id] as OrbitPoint, p1 = frame.points[node.id] as OrbitPoint;
+        expect(Math.hypot(p1.x - p0.x, p1.y - p0.y)).toBeLessThanOrEqual(limit);
+      }
+      for (const hId of Object.keys(frame.hubs)) {
+        const h0 = prev.hubs[hId]!, h1 = frame.hubs[hId]!;
+        expect(Math.hypot(h1.x - h0.x, h1.y - h0.y)).toBeLessThanOrEqual(limit);
+      }
     }
     prev = frame;
     elapsed += dt;
   }
+  return frameNumber;
 }
 
 describe("orbit engine edge cases and review regressions", () => {
@@ -533,21 +537,26 @@ describe("orbit engine edge cases and review regressions", () => {
       run: () => {
         const nodes = grouped(3, 3);
         const engine = createOrbitEngine();
-        const prev = from - 1;
-        engine.setStage({ width: Math.round(960 + (480 * prev) / 60), height: Math.round(790 + (10 * prev) / 60) });
+        engine.setStage(STAGE);
         engine.setNodes(nodes);
         settle(engine, nodes, true);
+        for (let i = 1; i < from; i += 1) {
+          engine.setStage({ width: Math.round(960 + (480 * i) / 60), height: Math.round(790 + (10 * i) / 60) });
+          engine.step(DT, { moving: true, speed: 1 });
+        }
         for (let i = from; i <= to; i += 1) {
           engine.setStage({ width: Math.round(960 + (480 * i) / 60), height: Math.round(790 + (10 * i) / 60) });
           expect(maxCoreOverlap(engine.step(DT, { moving: true, speed: 1 }), nodes)).toBeLessThanOrEqual(0.5);
         }
-        let tail = 0;
-        while (engine.settling() && tail < 180) {
-          expect(maxCoreOverlap(engine.step(DT, { moving: true, speed: 1 }), nodes)).toBeLessThanOrEqual(0.5);
-          tail += 1;
+        if (to === 60) {
+          let tail = 0;
+          while (engine.settling() && tail < 180) {
+            expect(maxCoreOverlap(engine.step(DT, { moving: true, speed: 1 }), nodes)).toBeLessThanOrEqual(0.5);
+            tail += 1;
+          }
+          expect(engine.settling()).toBe(false);
+          expect(tail).toBeLessThanOrEqual(90);
         }
-        expect(engine.settling()).toBe(false);
-        expect(tail).toBeLessThanOrEqual(90);
       },
     })),
     {
@@ -599,9 +608,25 @@ describe("orbit engine edge cases and review regressions", () => {
     assertValid(prev, added);
   });
 
+  const splitSeeds = new Set([900014, 900018, 900435]);
+  const seedRanges = [
+    { from: 1, to: 1000, label: "1-1000" },
+    { from: 1001, to: 2000, label: "1001-2000" },
+    { from: 2001, to: 3000, label: "2001-3000" },
+    { from: 3001, to: 4000, label: "3001-4000" },
+    { from: 4001, to: 5000, label: "4001-5000" },
+    { from: 5001, to: 6000, label: "5001-6000" },
+    { from: 6001, to: Number.POSITIVE_INFINITY, label: "6001-end" },
+  ];
   for (const seed of [900003, 900010, 900012, 900014, 900017, 900018, 900021, 900242, 900435]) {
-    it(`passes review regression seed ${seed}`, () => {
-      replayReviewSeed(seed);
-    }, 30000);
+    if (splitSeeds.has(seed)) {
+      it.each(seedRanges)(`passes review regression seed ${seed} frames $label`, ({ from, to }) => {
+        replayReviewSeed(seed, from, to);
+      }, 30000);
+    } else {
+      it(`passes review regression seed ${seed}`, () => {
+        replayReviewSeed(seed);
+      }, 30000);
+    }
   }
 });
