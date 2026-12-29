@@ -95,12 +95,14 @@ export function OrbitHubRenameOverlay({ groupId, initialName, left, top, width, 
   };
 
   useEffect(() => {
+    closedRef.current = false;
     const input = inputRef.current;
     if (!input) return;
     input.focus();
     input.select();
     const onKeyDown = (event: KeyboardEvent) => {
       event.stopPropagation();
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Enter") {
         event.preventDefault();
         commit(true);
