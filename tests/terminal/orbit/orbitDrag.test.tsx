@@ -31,6 +31,7 @@ function pointerEvt(type: string, init: PointerEventInit): Event {
   if (typeof PointerEvent !== "undefined") return new PointerEvent(type, { bubbles: true, cancelable: true, ...init });
   const ev = new MouseEvent(type, { bubbles: true, cancelable: true, button: init.button ?? 0, buttons: init.buttons ?? 0, clientX: init.clientX ?? 0, clientY: init.clientY ?? 0 });
   Object.defineProperty(ev, "pointerId", { value: init.pointerId ?? 1 });
+  Object.defineProperty(ev, "pointerType", { value: init.pointerType ?? "mouse" });
   return ev;
 }
 
@@ -315,5 +316,67 @@ describe("orbit drag release safety", () => {
     expect(c0.classList.contains("is-dragging")).toBe(false);
     expect(tracked.dropCount()).toBe(1);
     expect(nextOnOpen).not.toHaveBeenCalled();
+  });
+
+  it("keeps a touch drag going when pointermove reports buttons 0 and ends on pointerup", () => {
+    const { card, tracked, onOpen } = renderStage();
+    const c0 = card("c0");
+    dispatchPointer(c0, "pointerdown", { pointerId: 21, pointerType: "touch", button: 0, buttons: 1, clientX: 200, clientY: 200 });
+    dispatchPointer(c0, "pointermove", { pointerId: 21, pointerType: "touch", button: 0, buttons: 0, clientX: 260, clientY: 240 });
+    expect(c0.classList.contains("is-dragging")).toBe(true);
+    dispatchPointer(window, "pointermove", { pointerId: 21, pointerType: "touch", button: 0, buttons: 0, clientX: 300, clientY: 280 });
+    expect(c0.classList.contains("is-dragging")).toBe(true);
+    expect(tracked.dropCount()).toBe(0);
+    dispatchPointer(window, "pointerup", { pointerId: 21, pointerType: "touch", button: 0, buttons: 0, clientX: 300, clientY: 280 });
+    expect(c0.classList.contains("is-dragging")).toBe(false);
+    expect(tracked.dropCount()).toBe(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("ignores a second pointerdown while a drag is active and restarts on same-pointer pointerdown", () => {
+    const { card, tracked } = renderStage();
+    const c0 = card("c0");
+    const c1 = card("c1");
+    startDrag(c0, 1);
+    expect(c0.classList.contains("is-dragging")).toBe(true);
+    // Second pointer presses on c1 while c0 is actively dragging -> ignored, one drop only.
+    dispatchPointer(c1, "pointerdown", { pointerId: 2, button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    dispatchPointer(c1, "pointermove", { pointerId: 2, button: 0, buttons: 1, clientX: 460, clientY: 340 });
+    dispatchPointer(c1, "pointerup", { pointerId: 2, button: 0, buttons: 0, clientX: 460, clientY: 340 });
+    expect(c0.classList.contains("is-dragging")).toBe(true);
+    expect(c1.classList.contains("is-dragging")).toBe(false);
+    expect(tracked.dropCount()).toBe(0);
+    dispatchPointer(window, "pointerup", { pointerId: 1, button: 0, buttons: 0, clientX: 260, clientY: 240 });
+    expect(c0.classList.contains("is-dragging")).toBe(false);
+    expect(tracked.dropCount()).toBe(1);
+
+    // Same pointer presses again after missed release -> ends old drag (drop 2) and starts new one.
+    startDrag(c0, 5);
+    expect(c0.classList.contains("is-dragging")).toBe(true);
+    dispatchPointer(c1, "pointerdown", { pointerId: 5, button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    expect(c0.classList.contains("is-dragging")).toBe(false);
+    expect(tracked.dropCount()).toBe(2);
+    dispatchPointer(c1, "pointermove", { pointerId: 5, button: 0, buttons: 1, clientX: 460, clientY: 340 });
+    expect(c1.classList.contains("is-dragging")).toBe(true);
+    dispatchPointer(window, "pointerup", { pointerId: 5, button: 0, buttons: 0, clientX: 460, clientY: 340 });
+    expect(c1.classList.contains("is-dragging")).toBe(false);
+    expect(tracked.dropCount()).toBe(3);
+  });
+
+  it("suppresses post-drag click safely when card id contains quotes or brackets", () => {
+    const weirdId = 'card-"quoted"[0]';
+    const cards: OrbitCardData[] = [
+      { id: weirdId, name: "alpha", status: "idle", task: "t0", context: "", lineCount: 1, choices: [], satellite: false, minimized: false, childCount: 0, groupId: "g0" },
+      { id: "c1", name: "beta", status: "idle", task: "t1", context: "", lineCount: 1, choices: [], satellite: false, minimized: false, childCount: 0, groupId: "g1" },
+    ];
+    const { view, tracked, onOpen } = renderStage(cards);
+    const el = Array.from(view.container.querySelectorAll<HTMLElement>("[data-orbit-card-id]")).find((n) => n.dataset.orbitCardId === weirdId)!;
+    startDrag(el, 8);
+    expect(el.classList.contains("is-dragging")).toBe(true);
+    dispatchPointer(el, "pointerup", { pointerId: 8, button: 0, buttons: 0, clientX: 260, clientY: 240 });
+    expect(el.classList.contains("is-dragging")).toBe(false);
+    expect(tracked.dropCount()).toBe(1);
+    expect(() => fireEvent.click(el, { detail: 1 })).not.toThrow();
+    expect(onOpen).not.toHaveBeenCalled();
   });
 });
