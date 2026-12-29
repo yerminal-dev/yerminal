@@ -7,6 +7,7 @@ use std::time::Instant;
 use serde_json::Value;
 use tauri::{Emitter, Manager};
 
+use super::defaults::{DefaultsState, SubAgentDefaults};
 use super::permission::{Level, PermissionArgs, PermissionEnv};
 use super::registry::{AgentRegistry, Limits};
 use crate::terminal::caller::{caller_for_pid, Caller, TerminalRoot};
@@ -49,12 +50,34 @@ pub struct StartSpec {
     pub args: Vec<String>,
 }
 
+/// What of an answer is about to be typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerStep {
+    /// The key of a choice.
+    Key,
+    /// The text of a text choice, and its Enter.
+    Text,
+}
+
 pub trait AgentHost: Clone + Send + Sync + 'static {
     fn registry(&self) -> Arc<AgentRegistry>;
     /// The agent-tree limits (the `[limits]` table of `agents.toml`).
     fn limits(&self) -> Limits {
         Limits::default()
     }
+    /// The user's sub-agent defaults.
+    fn defaults(&self) -> SubAgentDefaults {
+        SubAgentDefaults::default()
+    }
+    /// Presses `key` in the menu of the terminal and, with `text`, types that and Enter, each only
+    /// while `same` still holds for what the screen shows.
+    fn answer_menu(
+        &self,
+        terminal: &str,
+        key: &str,
+        text: Option<&str>,
+        same: impl Fn(&ScreenSource, AnswerStep) -> bool + Send + Sync + 'static,
+    ) -> Result<(), LineError>;
     /// The terminal the process `pid` runs in.
     fn terminal_of(&self, pid: u32) -> Option<String>;
     /// Like [`Self::terminal_of`], for a call that says nothing about the program's screen: the
@@ -123,6 +146,22 @@ impl AgentHost for tauri::AppHandle {
 
     fn limits(&self) -> Limits {
         crate::terminal::load_agent_limits(self)
+    }
+
+    fn defaults(&self) -> SubAgentDefaults {
+        self.try_state::<DefaultsState>().map(|state| state.get()).unwrap_or_default()
+    }
+
+    fn answer_menu(
+        &self,
+        terminal: &str,
+        key: &str,
+        text: Option<&str>,
+        same: impl Fn(&ScreenSource, AnswerStep) -> bool + Send + Sync + 'static,
+    ) -> Result<(), LineError> {
+        // The manager is not held while the keys are typed.
+        let input = with_manager(self, |m| m.input(terminal)).ok_or("Terminal manager is unavailable".to_owned())??;
+        input.answer_menu(key, text, std::sync::Arc::new(same))
     }
 
     fn terminal_of(&self, pid: u32) -> Option<String> {

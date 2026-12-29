@@ -30,8 +30,9 @@ pub fn is_batch(executable: &str) -> bool {
 }
 
 /// The task as one safe argument: control characters and line breaks become single spaces,
-/// `"` becomes `'`, and for a batch file `%` becomes ` percent`. The note is appended.
-pub fn task_argument(task: &str, batch: bool) -> Result<String, TaskError> {
+/// `"` becomes `'`, and for a batch file `%` becomes ` percent`. `note` (the user's rules; plain
+/// text of this app, may be empty) and the report note are appended.
+pub fn task_argument(task: &str, note: &str, batch: bool) -> Result<String, TaskError> {
     let cleaned: String = task
         .chars()
         .map(|c| match c {
@@ -45,7 +46,9 @@ pub fn task_argument(task: &str, batch: bool) -> Result<String, TaskError> {
     if words.is_empty() {
         return Err(TaskError::Empty);
     }
-    Ok(format!("{} {REPORT_NOTE}", words.join(" ")))
+    let task = words.join(" ");
+    let gap = if note.is_empty() { "" } else { " " };
+    Ok(format!("{task}{gap}{note} {REPORT_NOTE}"))
 }
 
 /// Length of the command line Windows builds for `executable` and `args` (UTF-16 units), counted
@@ -62,9 +65,9 @@ pub fn command_line_length(executable: &str, args: &[String]) -> usize {
 
 /// The arguments to append to the profile's for `task`: the task argument, checked against the
 /// command-line limit of `executable` together with `profile_args`.
-pub fn task_args(executable: &str, profile_args: &[String], task: &str) -> Result<Vec<String>, TaskError> {
+pub fn task_args(executable: &str, profile_args: &[String], task: &str, note: &str) -> Result<Vec<String>, TaskError> {
     let batch = is_batch(executable);
-    let argument = task_argument(task, batch)?;
+    let argument = task_argument(task, note, batch)?;
     let mut all = profile_args.to_vec();
     all.push(argument);
     let length = command_line_length(executable, &all);
@@ -96,38 +99,38 @@ mod tests {
 
     #[test]
     fn the_task_becomes_one_line_with_the_note() {
-        let arg = task_argument("fix the\r\nbuild\tnow", false).unwrap();
+        let arg = task_argument("fix the\r\nbuild\tnow", "", false).unwrap();
         assert_eq!(arg, format!("fix the build now {REPORT_NOTE}"));
         assert!(!arg.contains('\n') && !arg.contains('\r'));
     }
 
     #[test]
     fn double_quotes_become_single_quotes() {
-        let arg = task_argument(r#"say "hi" & echo "x""#, false).unwrap();
+        let arg = task_argument(r#"say "hi" & echo "x""#, "", false).unwrap();
         assert!(!arg.contains('"'), "{arg}");
         assert!(arg.starts_with("say 'hi' & echo 'x'"));
     }
 
     #[test]
     fn percent_is_spelled_out_only_for_batch_files() {
-        let batch = task_argument("print %PATH% at 100%", true).unwrap();
+        let batch = task_argument("print %PATH% at 100%", "", true).unwrap();
         assert!(!batch.contains('%'), "{batch}");
         assert!(batch.starts_with("print percent PATH percent at 100 percent"));
-        let program = task_argument("print %PATH%", false).unwrap();
+        let program = task_argument("print %PATH%", "", false).unwrap();
         assert!(program.starts_with("print %PATH%"));
     }
 
     #[test]
     fn metacharacters_stay_inside_one_quoted_argument() {
-        let arg = task_argument("a & b | c > d ^ (e) <f>", true).unwrap();
+        let arg = task_argument("a & b | c > d ^ (e) <f>", "", true).unwrap();
         // One argument with spaces: always quoted, and no quote inside can end the quoting early.
         assert!(arg.contains(' ') && !arg.contains('"'));
     }
 
     #[test]
     fn a_blank_task_is_refused() {
-        assert_eq!(task_argument(" \r\n\t ", false), Err(TaskError::Empty));
-        assert_eq!(task_argument("\u{7}\u{1b}", true), Err(TaskError::Empty));
+        assert_eq!(task_argument(" \r\n\t ", "", false), Err(TaskError::Empty));
+        assert_eq!(task_argument("\u{7}\u{1b}", "", true), Err(TaskError::Empty));
     }
 
     #[test]
@@ -140,20 +143,20 @@ mod tests {
 
     #[test]
     fn the_task_is_appended_after_the_profile_arguments() {
-        let args = task_args("claude.exe", &["--model".into(), "x".into()], "do it").unwrap();
+        let args = task_args("claude.exe", &["--model".into(), "x".into()], "do it", "").unwrap();
         assert_eq!(args, vec![format!("do it {REPORT_NOTE}")]);
     }
 
     #[test]
     fn the_limit_depends_on_the_program_kind() {
         let task = "a".repeat(9_000);
-        match task_args("claude.cmd", &[], &task) {
+        match task_args("claude.cmd", &[], &task, "") {
             Err(TaskError::TooLong { limit, .. }) => assert_eq!(limit, BATCH_LINE_LIMIT),
             other => panic!("{other:?}"),
         }
-        assert!(task_args("claude.exe", &[], &task).is_ok());
+        assert!(task_args("claude.exe", &[], &task, "").is_ok());
         let huge = "a".repeat(31_000);
-        assert!(matches!(task_args("claude.exe", &[], &huge), Err(TaskError::TooLong { limit: PROGRAM_LINE_LIMIT, .. })));
+        assert!(matches!(task_args("claude.exe", &[], &huge, ""), Err(TaskError::TooLong { limit: PROGRAM_LINE_LIMIT, .. })));
     }
 
     #[test]
@@ -166,7 +169,7 @@ mod tests {
     #[test]
     fn a_prompt_flag_task_keeps_quotes_and_percent_safe_in_a_batch_shim() {
         let flags = vec!["--prompt".to_owned()];
-        let args = task_args(r"C:\npm\opencode.cmd", &flags, r#"print "100%" & run %PATH%"#).unwrap();
+        let args = task_args(r"C:\npm\opencode.cmd", &flags, r#"print "100%" & run %PATH%"#, "").unwrap();
         assert_eq!(args, vec![format!("print '100 percent ' & run percent PATH percent {REPORT_NOTE}")]);
         assert!(!args[0].contains('"') && !args[0].contains('%'), "{args:?}");
     }

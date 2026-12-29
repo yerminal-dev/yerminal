@@ -7,8 +7,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
+use super::answer;
 use super::command;
-use super::host::{AgentHost, StartSpec};
+use super::defaults::{SubAgentDefaults, SHIPPED_TOOL};
+use super::host::{AgentHost, ResolvedProfile, StartSpec};
 use super::notices;
 use super::permission::{Level, NotAllowed};
 use super::registry::{AgentRecord, AgentStatus, RegistryError, Report, ReportStatus, Watch};
@@ -25,8 +27,6 @@ pub const SPAWNED_EVENT: &str = "agent-spawned";
 pub const CLOSED_EVENT: &str = "agent-closed";
 /// Event: a sub-agent's status changed.
 pub const STATUS_EVENT: &str = "agent-status";
-/// Tool used when `agent_spawn` names none.
-pub const DEFAULT_TOOL: &str = "claude";
 /// Environment variable a sub-agent gets: the session id of the terminal that started it.
 pub const PARENT_ENV: &str = "YERMINAL_PARENT_SESSION_ID";
 /// Most characters of an `agent_report` summary.
@@ -53,8 +53,8 @@ pub struct SpawnRequest {
     pub name: Option<String>,
     /// Model for the program, passed through the profile's `model_flag` (default: the program's).
     pub model: Option<String>,
-    /// How much the sub-agent may do without asking (default `ask`).
-    pub permission: Level,
+    /// How much the sub-agent may do without asking (default: the user's).
+    pub permission: Option<Level>,
 }
 
 fn now_ms() -> u64 {
@@ -92,18 +92,60 @@ fn check_parent_level<H: AgentHost>(host: &H, parent: &str, level: Level) -> Res
     }
 }
 
+/// The profile the request names, or the user's default tool (the shipped one when that is gone).
+fn profile_of<H: AgentHost>(host: &H, wanted: Option<&str>, defaults: &SubAgentDefaults) -> Result<ResolvedProfile, AgentError> {
+    let resolve = |tool: &str| host.resolve_profile(tool).map_err(AgentError::Internal);
+    if let Some(tool) = wanted {
+        return resolve(tool)?.ok_or_else(|| AgentError::UnknownProfile(tool.to_owned()));
+    }
+    match host.resolve_profile(&defaults.tool) {
+        Ok(Some(profile)) => Ok(profile),
+        _ => resolve(SHIPPED_TOOL)?.ok_or_else(|| AgentError::UnknownProfile(SHIPPED_TOOL.to_owned())),
+    }
+}
+
+/// The model the request names, or the user's when this is the tool it was chosen for and can
+/// still take it.
+fn model_of<H: AgentHost>(host: &H, request: Option<String>, profile: &ResolvedProfile, defaults: &SubAgentDefaults) -> Result<Option<String>, AgentError> {
+    if let Some(model) = request {
+        command::check_model(profile, &model)?;
+        return Ok(Some(model));
+    }
+    let same_tool = host.resolve_profile(&defaults.tool).ok().flatten().is_some_and(|own| own.id == profile.id);
+    Ok(defaults.model.clone().filter(|model| same_tool && command::check_model(profile, model).is_ok()))
+}
+
+/// The level and its flags. A given level is refused when it cannot be met; the user's default is
+/// lowered to the highest one the parent and the profile allow.
+fn level_of<H: AgentHost>(
+    host: &H,
+    parent: &str,
+    wanted: Option<Level>,
+    profile: &ResolvedProfile,
+    default: Level,
+) -> Result<(Level, Vec<String>), AgentError> {
+    if let Some(level) = wanted {
+        check_parent_level(host, parent, level)?;
+        return Ok((level, command::permission_flags(profile, level)?));
+    }
+    let lower = [Level::Full, Level::Auto, Level::Edits].into_iter().filter(|level| *level <= default);
+    for level in lower {
+        if check_parent_level(host, parent, level).is_ok() {
+            if let Ok(flags) = command::permission_flags(profile, level) {
+                return Ok((level, flags));
+            }
+        }
+    }
+    Ok((Level::Ask, command::permission_flags(profile, Level::Ask)?))
+}
+
 /// Starts a sub-agent of `parent` running `request.task`; emits `agent-spawned`.
 pub fn spawn<H: AgentHost>(host: &H, parent: &str, request: SpawnRequest) -> Result<AgentRecord, AgentError> {
     let registry = host.registry();
-    check_parent_level(host, parent, request.permission)?;
-    let tool = request.tool.as_deref().unwrap_or(DEFAULT_TOOL).to_owned();
-    let profile = host
-        .resolve_profile(&tool)
-        .map_err(AgentError::Internal)?
-        .ok_or_else(|| AgentError::UnknownProfile(tool.clone()))?;
-    if let Some(model) = &request.model {
-        command::check_model(&profile, model)?;
-    }
+    let defaults = host.defaults();
+    let profile = profile_of(host, request.tool.as_deref(), &defaults)?;
+    let (level, flags) = level_of(host, parent, request.permission, &profile, defaults.permission)?;
+    let model = model_of(host, request.model.clone(), &profile, &defaults)?;
     let base = host.working_directory(parent).unwrap_or_default();
     let wanted = match request.cwd.as_deref().filter(|c| !c.trim().is_empty()) {
         Some(cwd) if std::path::Path::new(cwd).is_absolute() || base.is_empty() => cwd.to_owned(),
@@ -111,9 +153,8 @@ pub fn spawn<H: AgentHost>(host: &H, parent: &str, request: SpawnRequest) -> Res
         None => base,
     };
     let cwd = host.resolve_directory(&wanted).map_err(AgentError::BadRequest)?;
-    let flags = command::permission_flags(&profile, request.permission)?;
-    let args = command::arguments(&profile, request.model.as_deref(), flags, &request.task)?;
-    let mut env = command::permission_env(&profile, request.permission);
+    let args = command::arguments(&profile, model.as_deref(), flags, &request.task, &defaults.note())?;
+    let mut env = command::permission_env(&profile, level);
     env.push((PARENT_ENV.to_owned(), parent.to_owned()));
     let record = AgentRecord {
         id: new_id(),
@@ -121,7 +162,8 @@ pub fn spawn<H: AgentHost>(host: &H, parent: &str, request: SpawnRequest) -> Res
         name: display_name(request.name.as_deref(), &request.task),
         tool: profile.id.clone(),
         cwd: cwd.clone(),
-        permission: profile.permission_args.effective(request.permission),
+        model,
+        permission: profile.permission_args.effective(level),
         started_at: now_ms(),
         status: AgentStatus::Running,
         report: None,
@@ -214,7 +256,11 @@ pub fn read<H: AgentHost>(host: &H, parent: &str, id: &str, lines: Option<usize>
         host.withdraw_line(parent, &stop_key(id));
         host.registry().stop_seen(parent, id);
     }
-    Ok(json!({ "text": text }))
+    let mut reply = json!({ "text": text });
+    if let Some(menu) = answer::offer(host, parent, &host.registry().owned(parent, id)?) {
+        reply["menu"] = menu;
+    }
+    Ok(reply)
 }
 
 /// Types `text` into the sub-agent's terminal and submits it. The sub-agent then runs again: its
@@ -238,7 +284,7 @@ pub fn send<H: AgentHost>(host: &H, parent: &str, id: &str, text: &str) -> Resul
         registry.undo(id, undo);
         return Err(match error {
             LineError::NotRunning => AgentError::AgentEnded,
-            LineError::Confirming => AgentError::NeedsConfirmation,
+            LineError::Confirming | LineError::MenuChanged => AgentError::NeedsConfirmation,
             LineError::Failed(message) => AgentError::Internal(message),
         });
     }

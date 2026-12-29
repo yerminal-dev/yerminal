@@ -77,6 +77,8 @@ pub struct AgentRecord {
     /// Agent profile id (`claude`, `codex`, ...).
     pub tool: String,
     pub cwd: String,
+    /// The model it was started with; `None` is the tool's own default.
+    pub model: Option<String>,
     /// What it may do without asking; the most it can give its own sub-agents.
     pub permission: Level,
     /// Unix time in milliseconds.

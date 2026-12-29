@@ -41,13 +41,13 @@ fn the_parts_follow_the_documented_order() {
     let profile = full_profile("all.exe");
     let approve = r#"{"allow":["mcp(yerminal-agents/agent_list)"]}"#;
     let task = format!("t {REPORT_NOTE}");
-    let with_model = command::arguments(&profile, Some("a/b"), strings(&["--full"]), "t").unwrap();
+    let with_model = command::arguments(&profile, Some("a/b"), strings(&["--full"]), "t", "").unwrap();
     assert_eq!(
         with_model,
         strings(&["mini", "--own", "--model", "a/b", "--allow", approve, "--full", "--prompt", &task])
     );
     // Without a model neither its flag nor the model arguments appear.
-    let without = command::arguments(&profile, None, Vec::new(), "t").unwrap();
+    let without = command::arguments(&profile, None, Vec::new(), "t", "").unwrap();
     assert_eq!(without, strings(&["--own", "--allow", approve, "--prompt", &task]));
 }
 
@@ -73,12 +73,12 @@ fn ask_flags_keep_the_argument_order_with_and_without_a_model() {
     assert_eq!(flags, strings(&["--standalone"]));
     let approve = r#"{"allow":["mcp(yerminal-agents/agent_list)"]}"#;
     let task = format!("t {REPORT_NOTE}");
-    let with_model = command::arguments(&profile, Some("a/b"), flags.clone(), "t").unwrap();
+    let with_model = command::arguments(&profile, Some("a/b"), flags.clone(), "t", "").unwrap();
     assert_eq!(
         with_model,
         strings(&["mini", "--own", "--model", "a/b", "--allow", approve, "--standalone", "--prompt", &task])
     );
-    let without = command::arguments(&profile, None, flags, "t").unwrap();
+    let without = command::arguments(&profile, None, flags, "t", "").unwrap();
     assert_eq!(without, strings(&["--own", "--allow", approve, "--standalone", "--prompt", &task]));
     assert_eq!(
         command::permission_env(&profile, Level::Ask),
@@ -149,9 +149,9 @@ fn approve_arguments_go_to_every_level_and_the_environment_follows_the_level() {
 #[test]
 fn approve_arguments_count_toward_the_command_line_length() {
     let mut profile = full_profile("all.cmd");
-    assert!(command::arguments(&profile, None, Vec::new(), "t").is_ok());
+    assert!(command::arguments(&profile, None, Vec::new(), "t", "").is_ok());
     profile.approve_args = vec!["x".repeat(7_990)];
-    assert!(matches!(command::arguments(&profile, None, Vec::new(), "t"), Err(AgentError::TaskTooLong(_))));
+    assert!(matches!(command::arguments(&profile, None, Vec::new(), "t", ""), Err(AgentError::TaskTooLong(_))));
 }
 
 /// Starts real programs the way a session does and compares the arguments they receive.

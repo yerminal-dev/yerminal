@@ -29,7 +29,8 @@ pub fn sub_agent_path() -> Option<std::ffi::OsString> {
 #[cfg(test)]
 mod test_support;
 
-pub(crate) use attention::{CONFIRM_KEY, NEWS_KEY};
+pub(crate) use attention::{is_key_hint, is_rule, shows_menu, CONFIRM_KEY, NEWS_KEY};
+pub(crate) use input::one_line;
 pub use attention::{
     configure_attention, register_attention_actions, show_attention_toast, spawn_attention_monitor,
 };

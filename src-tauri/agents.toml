@@ -79,7 +79,7 @@ models = [
   "claude-sonnet-5-5-medium",
   "claude-sonnet-5-5-high",
 ]
-approve_args = ["--settings", '{"permissions":{"allow":["mcp(yerminal-agents/agent_list)","mcp(yerminal-agents/agent_spawn)","mcp(yerminal-agents/agent_status)","mcp(yerminal-agents/agent_wait)","mcp(yerminal-agents/agent_read)","mcp(yerminal-agents/agent_send)","mcp(yerminal-agents/agent_report)","mcp(yerminal-agents/agent_close)"]}}']
+approve_args = ["--settings", '{"permissions":{"allow":["mcp(yerminal-agents/agent_list)","mcp(yerminal-agents/agent_spawn)","mcp(yerminal-agents/agent_status)","mcp(yerminal-agents/agent_wait)","mcp(yerminal-agents/agent_read)","mcp(yerminal-agents/agent_send)","mcp(yerminal-agents/agent_answer)","mcp(yerminal-agents/agent_report)","mcp(yerminal-agents/agent_close)"]}}']
 level_notes = { edits = "file edits auto-approved", auto = "edits and safe commands run, the rest is reviewed; not available on every system", full = "all prompts skipped" }
 
 [[agents]]

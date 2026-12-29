@@ -58,6 +58,10 @@ pub mod codes {
     pub const NOT_IN_TERMINAL: &str = "not_in_terminal";
     /// The sub-agent's program shows a menu (folder trust, permission, a question); nothing was typed.
     pub const NEEDS_CONFIRMATION: &str = "needs_confirmation";
+    /// `agent_answer`: the sub-agent no longer shows the menu the caller read, or it read none.
+    pub const MENU_CHANGED: &str = "menu_changed";
+    /// `agent_answer`: only the user may answer this menu.
+    pub const LEFT_TO_USER: &str = "left_to_user";
     /// The calling terminal already has the most sub-agents it may run at once.
     pub const LIMIT_REACHED: &str = "limit_reached";
     /// The `agent_spawn` task does not fit on the command line of the agent program.

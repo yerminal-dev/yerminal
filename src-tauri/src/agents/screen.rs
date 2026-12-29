@@ -27,6 +27,15 @@ pub fn last_lines(data: &[u8], cols: u16, rows: u16, lines: usize) -> String {
     kept[start..].join("\n")
 }
 
+/// The rows a `cols` x `rows` terminal shows after `data`.
+pub fn visible_rows(data: &[u8], cols: u16, rows: u16) -> Vec<String> {
+    let cols_nz = NonZeroU16::new(cols.max(2)).unwrap_or(NonZeroU16::MIN);
+    let rows_nz = NonZeroU16::new(rows.max(2)).unwrap_or(NonZeroU16::MIN);
+    let mut parser = vt100::Parser::new(rows_nz, cols_nz, 0);
+    parser.process(data);
+    parser.screen().rows(0, cols_nz.get()).collect()
+}
+
 /// Every line of the scrollback followed by every row of the screen, oldest first.
 fn all_lines(screen: &mut vt100::Screen) -> Vec<String> {
     let width = screen.size().1.get();

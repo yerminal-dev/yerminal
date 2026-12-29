@@ -19,6 +19,8 @@ pub enum LineError {
     NotRunning,
     /// The program shows a menu, where Enter would pick a choice.
     Confirming,
+    /// The menu an answer was for is no longer shown.
+    MenuChanged,
     Failed(String),
 }
 
@@ -27,6 +29,7 @@ impl std::fmt::Display for LineError {
         match self {
             Self::NotRunning => f.write_str("No agent program runs in the terminal"),
             Self::Confirming => f.write_str("The agent program waits for a confirmation in the terminal"),
+            Self::MenuChanged => f.write_str("The menu in the terminal changed"),
             Self::Failed(message) => f.write_str(message),
         }
     }
@@ -41,7 +44,7 @@ impl From<String> for LineError {
 /// `text` with every run of line breaks and other control characters as one space. Typed as they
 /// are, they would act as keys: a line break submits the first part and can answer a menu that
 /// opens then, ESC cancels, Ctrl+C ends the program.
-pub(super) fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.split(char::is_control).map(str::trim).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
@@ -60,6 +63,8 @@ type LineGuard = Box<dyn Fn(LineStep) -> Result<(), LineError> + Send>;
 pub(super) struct Line {
     text: Vec<u8>,
     guard: Option<LineGuard>,
+    /// Whether Enter follows the text.
+    enter: bool,
     done: Option<mpsc::Sender<Result<(), LineError>>>,
 }
 
@@ -69,7 +74,16 @@ impl Line {
         guard: impl Fn(LineStep) -> Result<(), LineError> + Send + 'static,
         done: mpsc::Sender<Result<(), LineError>>,
     ) -> Self {
-        Self { text: text.as_bytes().to_vec(), guard: Some(Box::new(guard)), done: Some(done) }
+        Self { text: text.as_bytes().to_vec(), guard: Some(Box::new(guard)), enter: true, done: Some(done) }
+    }
+
+    /// A key pressed in a menu: [`Self::guarded`] without the Enter.
+    pub(super) fn key(
+        key: &str,
+        guard: impl Fn(LineStep) -> Result<(), LineError> + Send + 'static,
+        done: mpsc::Sender<Result<(), LineError>>,
+    ) -> Self {
+        Self { enter: false, ..Self::guarded(key, guard, done) }
     }
 
     fn allow(&self, step: LineStep) -> Result<(), LineError> {
@@ -80,7 +94,7 @@ impl Line {
 #[cfg(test)]
 impl From<&str> for Line {
     fn from(text: &str) -> Self {
-        Self { text: text.as_bytes().to_vec(), guard: None, done: None }
+        Self { text: text.as_bytes().to_vec(), guard: None, enter: true, done: None }
     }
 }
 
@@ -243,6 +257,10 @@ fn write_line(writer: &mut dyn Write, line: &Line, shared: &Shared) -> std::io::
             return Ok(());
         }
         write_chunk(writer, &line.text)?;
+        if !line.enter {
+            tell(Ok(()));
+            return Ok(());
+        }
         let (guard, _) = shared
             .closed
             .wait_timeout_while(lock(&shared.state), LINE_ENTER_DELAY, |state| !state.closed)
