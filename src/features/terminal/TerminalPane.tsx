@@ -144,6 +144,10 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       },
     });
     let disposed = false;
+    let inputReady = false;
+    let terminalExited = false;
+    const pendingPastes: string[] = [];
+    let pasteChain: Promise<void> = Promise.resolve();
     const handledShortcutEvents = new WeakSet<KeyboardEvent>();
     const notifyClipboard = (message: string) => {
       (onNoticeRef.current ?? onLinkHintRef.current)?.(message);
@@ -169,19 +173,52 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       terminal.paste(text);
       terminal.focus();
     };
+    const flushPendingPastes = () => {
+      if (!inputReady || disposed) return;
+      while (pendingPastes.length > 0) {
+        const text = pendingPastes.shift()!;
+        if (!shortcutAllowed()) {
+          notifyClipboard("Click a terminal first");
+          continue;
+        }
+        if (terminalExited) {
+          notifyClipboard("The terminal has exited");
+          continue;
+        }
+        pasteIntoTerminal(text);
+      }
+    };
+    const enqueuePaste = (text: string) => {
+      if (!text || disposed) return;
+      if (!inputReady) {
+        pendingPastes.push(text);
+        return;
+      }
+      if (!shortcutAllowed()) {
+        notifyClipboard("Click a terminal first");
+        return;
+      }
+      if (terminalExited) {
+        notifyClipboard("The terminal has exited");
+        return;
+      }
+      pasteIntoTerminal(text);
+    };
     const pasteFromClipboard = () => {
-      void readClipboard().then((result) => {
+      pasteChain = pasteChain.then(async () => {
+        if (disposed) return;
+        if (terminalExited) {
+          notifyClipboard("The terminal has exited");
+          return;
+        }
+        const result = await readClipboard();
         if (disposed) return;
         if (!result.ok) {
           notifyClipboard("The clipboard has no text");
           return;
         }
-        if (!shortcutAllowed()) {
-          notifyClipboard("Click a terminal first");
-          return;
-        }
-        pasteIntoTerminal(result.text);
-      });
+        enqueuePaste(result.text);
+      }).catch(() => {});
     };
     const shortcutAllowed = () => !disposed && visibleRef.current && activeRef.current && interactiveRef.current
       && (detailRef.current === undefined || detailRef.current === "near");
@@ -191,6 +228,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       if (!shortcutAllowed() || !clipboardShortcutTargetAllowed(event.target, hostRef.current)) return false;
       if (eligibleClipboardTerminalCount() !== 1) return false;
       event.preventDefault();
+      if (event.repeat) return true;
       if (handledShortcutEvents.has(event)) return true;
       handledShortcutEvents.add(event);
       if (action === "copy") void copySelection();
@@ -332,6 +370,8 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       if (!isTauri()) {
         terminal.writeln("Desktop runtime required. Launch this workspace with npm run tauri dev.");
         terminal.writeln("Rust and Cargo must be installed to start the Tauri application.");
+        inputReady = true;
+        flushPendingPastes();
         return;
       }
       // A hidden host has no size and the fit would read its "100%" width as 100 px, starting the shell about 11 columns wide.
@@ -358,6 +398,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
         sessionId,
         terminal,
         onExit: () => {
+          terminalExited = true;
           terminal.writeln("\r\n[process exited]");
           onExitRef.current(sessionId);
         },
@@ -385,6 +426,8 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       terminal.onData((data) => {
         void queueInput(data);
       });
+      inputReady = true;
+      flushPendingPastes();
       fitAndSchedulePtyResize();
     };
     void initialize().catch((error: unknown) => {
