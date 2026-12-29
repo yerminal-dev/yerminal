@@ -8,7 +8,12 @@ use super::{session_env, SpawnOptions};
 
 /// `executable` in `cwd` with the app's environment, the session's variables and then those of
 /// `options`, which win on a clash.
-pub(in crate::terminal) fn session_command(id: &str, executable: &str, options: SpawnOptions, cwd: &Path) -> CommandBuilder {
+pub(in crate::terminal) fn session_command(
+    id: &str,
+    executable: &str,
+    options: SpawnOptions,
+    cwd: &Path,
+) -> CommandBuilder {
     let mut command = CommandBuilder::new(executable);
     command.args(options.args);
     command.cwd(cwd);

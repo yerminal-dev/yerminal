@@ -43,7 +43,8 @@ pub(crate) use profiles::find_agent_profile_in;
 pub use resources::{TerminalResourceMonitor, TerminalResourceReport};
 pub use session::{
     close_session, reap_all_on_exit, resolve_agent_directory, resolve_agent_program, write_to_session,
-    resolve_sub_agent_program, Activity, ScreenSource, SessionManager, SpawnOptions, TerminalInput, MAX_TERMINAL_INPUT_BYTES, SESSION_ID_ENV,
+    resolve_sub_agent_program, Activity, ScreenSource, SessionManager, SpawnOptions,
+    TerminalInput, MAX_TERMINAL_INPUT_BYTES, SESSION_ID_ENV,
 };
 
 use serde::Serialize;

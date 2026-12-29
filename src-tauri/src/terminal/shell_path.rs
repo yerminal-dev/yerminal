@@ -40,13 +40,20 @@ pub(super) fn sub_agent_path() -> Option<OsString> {
 
 /// The shell new terminals start (see `default_shell`).
 fn terminal_shell() -> Option<PathBuf> {
-    let kind = if default_shell() == "zsh" { ShellKind::Zsh } else { ShellKind::Bash };
+    let kind = if default_shell() == "zsh" {
+        ShellKind::Zsh
+    } else {
+        ShellKind::Bash
+    };
     resolve_shell(kind).ok().map(PathBuf::from)
 }
 
 /// A marker no start file prints by chance.
 fn marker() -> String {
-    format!("yerminal-{:016x}", RandomState::new().build_hasher().finish())
+    format!(
+        "yerminal-{:016x}",
+        RandomState::new().build_hasher().finish()
+    )
 }
 
 /// The PATH `shell` has after its start files, or `None` when it did not say within `limit`.
@@ -86,11 +93,15 @@ fn probe(shell: &Path, envs: &[(&str, &OsStr)], limit: Duration) -> Option<OsStr
         let (sender, receiver) = mpsc::channel();
         // Read apart: a program a start file left behind may hold the pipe open for ever.
         thread::spawn(move || sender.send(between(stdout, &begin, &end)));
-        receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()?
+        receiver
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok()?
     });
     let answered = answer.is_some();
     thread::spawn(move || finish(child, job, answered, deadline));
-    answer.filter(|path| !path.is_empty()).map(OsString::from_vec)
+    answer
+        .filter(|path| !path.is_empty())
+        .map(OsString::from_vec)
 }
 
 /// Reaps the shell. One that does not end by itself is killed with everything it started.
@@ -167,7 +178,11 @@ struct PathCache {
 }
 
 impl PathCache {
-    fn start(self: &Arc<Self>, limit: Duration, probe: impl FnOnce() -> Option<OsString> + Send + 'static) {
+    fn start(
+        self: &Arc<Self>,
+        limit: Duration,
+        probe: impl FnOnce() -> Option<OsString> + Send + 'static,
+    ) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if state.deadline.is_some() {
             return;
@@ -176,7 +191,11 @@ impl PathCache {
         let cache = Arc::clone(self);
         thread::spawn(move || {
             let answer = probe();
-            cache.state.lock().unwrap_or_else(PoisonError::into_inner).answer = Some(answer);
+            cache
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .answer = Some(answer);
             cache.answered.notify_all();
         });
     }

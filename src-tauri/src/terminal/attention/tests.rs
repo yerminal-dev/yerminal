@@ -191,7 +191,11 @@ fn only_output_like_a_programs_work_counts_as_work() {
     let attention = SessionAttention::new(true);
     attention.observe_output("s1", &"x".repeat(100));
     assert!(attention.activity().last_output.is_some());
-    assert_eq!(attention.activity().last_work, None, "a little output is no work");
+    assert_eq!(
+        attention.activity().last_work,
+        None,
+        "a little output is no work"
+    );
     let tracker = &mut AttentionTracker::default();
     let start = Instant::now();
     tracker.on_output(start, 2048);
@@ -199,5 +203,9 @@ fn only_output_like_a_programs_work_counts_as_work() {
     tracker.on_output(start + Duration::from_secs(2), 10);
     assert_eq!(tracker.last_work(), Some(start + Duration::from_secs(2)));
     tracker.on_output(start + Duration::from_secs(60), 10);
-    assert_eq!(tracker.last_work(), Some(start + Duration::from_secs(2)), "a redraw is no work");
+    assert_eq!(
+        tracker.last_work(),
+        Some(start + Duration::from_secs(2)),
+        "a redraw is no work"
+    );
 }

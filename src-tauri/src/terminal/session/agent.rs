@@ -157,7 +157,11 @@ impl SessionManager {
         self.reserve_start(&id)?;
         let cwd = resolve_working_directory(Some(working_directory.to_owned()))?;
         // The PATH the sub-agent gets (see `sub_agent_path`) also finds its program.
-        let path = options.env.iter().find(|(key, _)| key == "PATH").map(|(_, value)| std::ffi::OsStr::new(value));
+        let path = options
+            .env
+            .iter()
+            .find(|(key, _)| key == "PATH")
+            .map(|(_, value)| std::ffi::OsStr::new(value));
         let executable = resolve_program_on(&profile.command, path)?;
         self.spawn_process(app, id, executable, options, profile.name, true, cwd, cols, rows)
     }
@@ -184,7 +188,10 @@ impl SessionManager {
 
     /// See [`Activity`]; the default when there is no such session.
     pub fn activity(&self, id: &str) -> Activity {
-        self.sessions.get(id).map(|session| session.attention.activity()).unwrap_or_default()
+        self.sessions
+            .get(id)
+            .map(|session| session.attention.activity())
+            .unwrap_or_default()
     }
 
     /// Whether the program in the session shows a menu that waits for a choice.
@@ -253,7 +260,10 @@ pub fn resolve_agent_program(command: &str) -> Result<String, String> {
 }
 
 /// [`resolve_agent_program`] on the PATH a sub-agent gets; `None` is the app's own.
-pub fn resolve_sub_agent_program(command: &str, path: Option<&std::ffi::OsStr>) -> Result<String, String> {
+pub fn resolve_sub_agent_program(
+    command: &str,
+    path: Option<&std::ffi::OsStr>,
+) -> Result<String, String> {
     resolve_program_on(command, path)
 }
 
