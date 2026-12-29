@@ -27,7 +27,7 @@ vi.mock("../../src/features/terminal/TerminalPane", async () => {
 });
 
 import App from "../../src/App";
-import { activeGroup, activeGroupSelector } from "../support/terminalGroupMenu";
+import { activeGroup } from "../support/terminalGroupMenu";
 import { invoke } from "@tauri-apps/api/core";
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -37,7 +37,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const selectorName = () => activeGroupSelector().querySelector(".ts-selector-name")?.textContent;
+const selectorName = () => activeGroup().querySelector(".ts-selector-name")?.textContent;
 const cards = () => screen.queryAllByRole("button", { name: /^Select terminal / });
 const activePaneTitle = () => document.querySelector(".terminal-pane-frame[data-active=\"true\"] .terminal-pane-title");
 
