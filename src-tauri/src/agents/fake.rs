@@ -42,6 +42,8 @@ pub struct State {
     pub answers: Vec<(String, String, Option<String>)>,
     /// The terminal shows this when the answer is about to be typed.
     pub screen_on_answer: Option<(String, String)>,
+    /// The terminal shows this after the key, when the text is about to be typed.
+    pub screen_before_text: Option<(String, String)>,
     /// Agent-tree limits; the defaults unless a test sets them.
     pub limits: Limits,
     /// How far the test clock was moved on.
@@ -217,6 +219,13 @@ impl AgentHost for FakeHost {
         }
         if !self.screen(terminal).is_some_and(|source| same(&source, AnswerStep::Key)) {
             return Err(LineError::MenuChanged);
+        }
+        let change = self.state().screen_before_text.take();
+        if let (Some(_), Some((id, screen))) = (text, change) {
+            self.set_screen(&id, &screen, 120, 40);
+            if !self.screen(terminal).is_some_and(|source| same(&source, AnswerStep::Text)) {
+                return Err(LineError::MenuChanged);
+            }
         }
         self.state().answers.push((terminal.into(), key.into(), text.map(str::to_owned)));
         Ok(())

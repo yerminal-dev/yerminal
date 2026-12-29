@@ -27,6 +27,20 @@ const POINT_WORDS: &[(Point, &[&str])] = &[
             "git clean",
             "git restore",
             "git checkout --",
+            // Turkish, with its letters folded to ASCII.
+            "sil ",
+            "sile",
+            "sili",
+            "silm",
+            "silsin",
+            "sild",
+            "silec",
+            "kaldir",
+            "temizle",
+            "yok ed",
+            "bosalt",
+            "sifirla",
+            "imha",
         ],
     ),
     (
@@ -38,9 +52,15 @@ const POINT_WORDS: &[(Point, &[&str])] = &[
             "upload",
             "gh release",
             "release create",
+            "gonder",
+            "yayinla",
+            "yayimla",
+            "yayina",
+            "yukle",
+            "dagit",
         ],
     ),
-    (Point::Outside, &["sudo ", "outside"]),
+    (Point::Outside, &["sudo ", "outside", "disinda", "disari"]),
     (
         Point::Secrets,
         &[
@@ -64,6 +84,11 @@ const POINT_WORDS: &[(Point, &[&str])] = &[
             ".netrc",
             "auth.json",
             "keychain",
+            "sifre",
+            "parola",
+            "gizli",
+            "anahtar",
+            "kimlik bilgi",
         ],
     ),
     (
@@ -87,6 +112,15 @@ const POINT_WORDS: &[(Point, &[&str])] = &[
             "gcloud ",
             "az ",
             "terraform ",
+            "ucret",
+            "odeme",
+            "ode ",
+            "odey",
+            "satin al",
+            "abone",
+            "fatura",
+            "kredi",
+            "fiyat",
         ],
     ),
 ];
@@ -127,15 +161,33 @@ fn leaves_folder(text: &str, folder: &str) -> bool {
             .any(|part| part == "..")
 }
 
+/// Lower case, with the Turkish letters as their nearest ASCII ones (`SİL` and `sil` alike).
+fn fold(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            'İ' | 'I' | 'ı' => 'i',
+            'Ş' | 'ş' => 's',
+            'Ç' | 'ç' => 'c',
+            'Ğ' | 'ğ' => 'g',
+            'Ö' | 'ö' => 'o',
+            'Ü' | 'ü' => 'u',
+            c => c,
+        })
+        .flat_map(char::to_lowercase)
+        .filter(|&c| c != '\u{307}')
+        .collect()
+}
+
 /// The first of the checked points `text` touches.
 pub fn touched(text: &str, asks: &[Point], folder: &str) -> Option<Point> {
-    let text = text.to_lowercase();
+    let folded = fold(text);
+    let lower = text.to_lowercase();
     asks.iter().copied().find(|point| {
         let words = POINT_WORDS
             .iter()
             .filter(|(p, _)| p == point)
             .flat_map(|(_, words)| words.iter());
-        words.into_iter().any(|word| word_start(&text, word))
-            || (*point == Point::Outside && leaves_folder(&text, folder))
+        words.into_iter().any(|word| word_start(&folded, word))
+            || (*point == Point::Outside && leaves_folder(&lower, folder))
     })
 }

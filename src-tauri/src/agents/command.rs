@@ -87,7 +87,7 @@ pub fn arguments(
     model: Option<&str>,
     permission_flags: Vec<String>,
     task: &str,
-    note: &str,
+    notes: &[&str],
 ) -> Result<Vec<String>, AgentError> {
     let mut args = Vec::new();
     if model.is_some() {
@@ -100,7 +100,7 @@ pub fn arguments(
     args.extend(profile.approve_args.iter().cloned());
     args.extend(permission_flags);
     args.extend(profile.prompt_flag.iter().cloned());
-    let task = task_args(&profile.executable, &args, task, note).map_err(|error| match error {
+    let task = task_args(&profile.executable, &args, task, notes).map_err(|error| match error {
         TaskError::Empty => AgentError::BadRequest("The task is empty".to_owned()),
         TaskError::TooLong { length, limit } => {
             AgentError::TaskTooLong(format!("The command line would be {length} characters; at most {limit} fit"))

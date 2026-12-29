@@ -9,10 +9,18 @@ use crate::agents::fake::FakeHost;
 use crate::agents::{notices, service, AgentError};
 
 const RULE: &str = "────────────────────────────────────────";
+const DASHES: &str = "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌";
 
 fn command_menu(command: &str) -> String {
     format!(
         "{RULE}\n Bash command\n\n   {command}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for this command\n   3. No\n\n Esc to cancel · Tab to amend"
+    )
+}
+
+/// A file edit of Claude Code that adds `line` to `src/a.rs`.
+fn edit_menu(line: &str) -> String {
+    format!(
+        "{RULE}\n Edit file\n src/a.rs\n{DASHES}\n  1 +{line}\n{DASHES}\n Do you want to make this edit to a.rs?\n ❯ 1. Yes\n   2. Yes, allow all edits during this session (shift+tab)\n   3. No\n\n Esc to cancel · Tab to amend"
     )
 }
 
@@ -60,9 +68,12 @@ fn choose(
 fn the_parent_answers_the_menu_it_has_read() {
     let host = main_answers();
     let id = spawn(&host, "t");
-    show(&host, &id, &command_menu("npm test"));
+    show(&host, &id, &edit_menu("fn a() {}"));
     let menu = read(&host, PARENT, &id);
-    assert_eq!(menu["question"], json!("Do you want to proceed?"));
+    assert_eq!(
+        menu["question"],
+        json!("Do you want to make this edit to a.rs?")
+    );
     assert_eq!(menu["choices"][2], json!("No"));
     let reply = choose(&host, PARENT, &id, menu["token"].as_str().unwrap(), "Yes").unwrap();
     assert_eq!(reply, json!({ "answered": "Yes" }));
@@ -82,7 +93,7 @@ fn the_parent_answers_the_menu_it_has_read() {
 fn an_answer_needs_the_menu_to_be_read_first() {
     let host = main_answers();
     let id = spawn(&host, "t");
-    show(&host, &id, &command_menu("npm test"));
+    show(&host, &id, &edit_menu("fn a() {}"));
     assert!(matches!(
         choose(&host, PARENT, &id, "made-up", "Yes"),
         Err(AgentError::MenuChanged(_))
@@ -94,9 +105,9 @@ fn an_answer_needs_the_menu_to_be_read_first() {
 fn a_menu_that_changed_since_it_was_read_is_refused() {
     let host = main_answers();
     let id = spawn(&host, "t");
-    show(&host, &id, &command_menu("npm test"));
+    show(&host, &id, &edit_menu("fn a() {}"));
     let old = token(&host, &id);
-    show(&host, &id, &command_menu("npm run build"));
+    show(&host, &id, &edit_menu("fn b() {}"));
     assert!(matches!(
         choose(&host, PARENT, &id, &old, "Yes"),
         Err(AgentError::MenuChanged(_))
@@ -104,7 +115,7 @@ fn a_menu_that_changed_since_it_was_read_is_refused() {
     // It changes between the check and the keys: the terminal refuses.
     let fresh = token(&host, &id);
     host.state().screen_on_answer =
-        Some((id.clone(), command_menu("git push").replace('\n', "\r\n")));
+        Some((id.clone(), edit_menu("fn c() {}").replace('\n', "\r\n")));
     assert!(matches!(
         choose(&host, PARENT, &id, &fresh, "Yes"),
         Err(AgentError::MenuChanged(_))
@@ -117,23 +128,23 @@ fn only_the_agent_that_started_it_answers_and_only_when_the_user_set_main() {
     let host = main_answers();
     let child = spawn_under(&host, PARENT, "child");
     let grandchild = spawn_under(&host, &child, "grandchild");
-    show(&host, &grandchild, &command_menu("npm test"));
+    show(&host, &grandchild, &question_menu());
     assert!(read(&host, PARENT, &grandchild).is_null());
     let menu = read(&host, &child, &grandchild);
     let token = menu["token"].as_str().unwrap().to_owned();
     assert!(matches!(
-        choose(&host, PARENT, &grandchild, &token, "Yes"),
+        choose(&host, PARENT, &grandchild, &token, "Tea"),
         Err(AgentError::LeftToUser(_))
     ));
     assert!(matches!(
-        choose(&host, "other", &grandchild, &token, "Yes"),
+        choose(&host, "other", &grandchild, &token, "Tea"),
         Err(AgentError::NotFound)
     ));
     for who in ["you", "nobody"] {
         host.state().defaults = SubAgentDefaults::from_value(&json!({ "answers": who }));
         assert!(read(&host, &child, &grandchild).is_null());
         assert!(matches!(
-            choose(&host, &child, &grandchild, &token, "Yes"),
+            choose(&host, &child, &grandchild, &token, "Tea"),
             Err(AgentError::LeftToUser(_))
         ));
     }
@@ -150,6 +161,7 @@ fn some_menus_are_always_left_to_the_user() {
         command_menu("rm -rf build"),
         command_menu("git push origin main"),
         command_menu("cat .env"),
+        command_menu("npm test"),
     ];
     for screen in screens {
         show(&host, &id, &screen);
@@ -175,7 +187,11 @@ fn an_unchecked_point_may_be_answered() {
     host.state().defaults =
         SubAgentDefaults::from_value(&json!({ "answers": "main", "asks": ["delete"] }));
     let id = spawn(&host, "t");
-    show(&host, &id, &command_menu("git push origin main"));
+    show(
+        &host,
+        &id,
+        &question_menu().replace("Tea or coffee?", "Push it now?"),
+    );
     let token = token(&host, &id);
     assert!(choose(&host, PARENT, &id, &token, "1").is_ok());
 }
@@ -184,9 +200,9 @@ fn an_unchecked_point_may_be_answered() {
 fn a_choice_that_changes_permissions_is_left_to_the_user() {
     let host = main_answers();
     let id = spawn(&host, "t");
-    show(&host, &id, &command_menu("npm test"));
+    show(&host, &id, &edit_menu("fn a() {}"));
     let token = token(&host, &id);
-    let always = "Yes, and don't ask again for this command";
+    let always = "Yes, allow all edits during this session (shift+tab)";
     assert!(matches!(
         choose(&host, PARENT, &id, &token, always),
         Err(AgentError::LeftToUser(_))
@@ -206,7 +222,7 @@ fn a_choice_that_changes_permissions_is_left_to_the_user() {
 fn text_goes_only_into_a_menu_with_a_text_choice_and_touches_no_point() {
     let host = main_answers();
     let id = spawn(&host, "t");
-    show(&host, &id, &command_menu("npm test"));
+    show(&host, &id, &edit_menu("fn a() {}"));
     let menu_token = token(&host, &id);
     let text = |t: &str| Reply::Text(t.into());
     let refused = answer::answer(&host, PARENT, &id, &menu_token, text("hello"));
@@ -232,7 +248,7 @@ fn text_goes_only_into_a_menu_with_a_text_choice_and_touches_no_point() {
 fn the_notice_carries_the_menu_and_a_new_menu_is_told_again() {
     let host = main_answers();
     let id = spawn(&host, "t");
-    show(&host, &id, &command_menu("npm test"));
+    show(&host, &id, &edit_menu("fn a() {}"));
     notices::confirm(&host, &id, true);
     assert!(
         host.queued_for(PARENT)[0].contains("agent_answer"),
@@ -244,7 +260,7 @@ fn the_notice_carries_the_menu_and_a_new_menu_is_told_again() {
     assert!(menu["token"].is_string(), "{news}");
     notices::confirm(&host, &id, true);
     assert_eq!(notices::attach(&host, PARENT, json!({})), json!({}));
-    show(&host, &id, &command_menu("npm run build"));
+    show(&host, &id, &edit_menu("fn b() {}"));
     notices::confirm(&host, &id, true);
     let news = notices::attach(&host, PARENT, json!({}));
     assert_ne!(
@@ -266,7 +282,7 @@ fn a_menu_the_user_keeps_is_announced_as_before() {
 fn the_next_menu_after_an_answer_is_told_even_when_it_looks_the_same() {
     let host = main_answers();
     let id = spawn(&host, "t");
-    show(&host, &id, &command_menu("npm test"));
+    show(&host, &id, &edit_menu("fn a() {}"));
     notices::confirm(&host, &id, true);
     let news = notices::attach(&host, PARENT, json!({}));
     let token = news["needs_confirmation"][0]["menu"]["token"]
@@ -278,7 +294,7 @@ fn the_next_menu_after_an_answer_is_told_even_when_it_looks_the_same() {
     host.set_screen(&id, "working", 120, 40);
     notices::confirm(&host, &id, true);
     assert_eq!(notices::attach(&host, PARENT, json!({})), json!({}));
-    show(&host, &id, &command_menu("npm test"));
+    show(&host, &id, &edit_menu("fn a() {}"));
     notices::confirm(&host, &id, true);
     let news = notices::attach(&host, PARENT, json!({}));
     assert!(

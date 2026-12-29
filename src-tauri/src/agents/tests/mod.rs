@@ -10,6 +10,7 @@ mod notices;
 mod permissions;
 mod quiet;
 mod reports;
+mod review;
 mod spawning;
 mod stops;
 mod told;
