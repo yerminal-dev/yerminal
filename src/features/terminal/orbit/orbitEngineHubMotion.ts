@@ -144,9 +144,10 @@ export function stepHubScene(params: {
       if (hs.framesLeft > 0 && safeDt > 0) {
         const rem = Math.max(1, hs.framesLeft);
         const tangentR = Math.max(1, Math.hypot(rx * Math.sin(hs.angle), ry * Math.cos(hs.angle)));
-        const capAtMaxStep = distToTarget <= (MAX_STEP - 0.1) * rem;
+        const hubCap = options.moving ? MAX_STEP - 0.2 : MAX_STEP;
+        const capAtMaxStep = distToTarget <= (hubCap - 0.1) * rem;
         if (Math.abs(dAngle) > ANGLE_EPS) {
-          const maxAngPerFrame = capAtMaxStep ? (MAX_STEP * 0.96) / tangentR : Math.max(MAX_STEP / tangentR, Math.abs(dAngle) / rem);
+          const maxAngPerFrame = capAtMaxStep ? (hubCap * 0.96) / tangentR : Math.max(hubCap / tangentR, Math.abs(dAngle) / rem);
           const angStep = Math.min(Math.abs(dAngle), maxAngPerFrame * framesScale);
           hs.angle += Math.sign(dAngle) * angStep;
         } else {
@@ -156,7 +157,7 @@ export function stepHubScene(params: {
         const liveRects = clusterRectsAtScale(liveCluster, scale);
         const desiredPos = placeHubSmooth(hs.angle, rx, ry, center, liveRects);
         const dPos = Math.hypot(desiredPos.x - hs.x, desiredPos.y - hs.y);
-        const maxPosPerFrame = capAtMaxStep ? MAX_STEP : Math.max(MAX_STEP, dPos / rem);
+        const maxPosPerFrame = capAtMaxStep ? hubCap : Math.max(hubCap, dPos / rem);
         const moved = advanceToward(hs, desiredPos, maxPosPerFrame * framesScale);
         hs.x = moved.x;
         hs.y = moved.y;
@@ -240,7 +241,7 @@ export function stepHubScene(params: {
         const nx = bx + (target.x - bx) * alpha;
         const ny = by + (target.y - by) * alpha;
         const close = Math.hypot(target.x - nx, target.y - ny) < 1.0 || alpha >= 0.999;
-        point = close ? { x: target.x, y: target.y } : clampToBounds(nx, ny, hw, hh, content);
+        point = close ? { x: target.x, y: target.y } : { x: Math.max(hw, Math.min(content.width - hw, nx)), y: Math.max(hh, Math.min(content.height - hh, ny)) };
         if (close) st.returning = false;
       }
     } else if ((st.transitFrames ?? 0) > 0) {
@@ -249,18 +250,20 @@ export function stepHubScene(params: {
       } else {
         const rem = Math.max(1, st.transitFrames!);
         const gId = st.node.groupId ?? "";
-        const hd = !st.regrouped ? hubDeltas.get(gId) : undefined;
+        const hd = st.transitFast && !st.regrouped ? hubDeltas.get(gId) : undefined;
         const baseX = st.x + (hd?.x ?? 0), baseY = st.y + (hd?.y ?? 0);
         const dist = Math.hypot(target.x - baseX, target.y - baseY);
         const minSpeed = dist / rem;
         const capSpeed = st.transitFast ? Math.max(MAX_STEP, Math.min(TRANSIT_FAST_SPEED, dist / 45)) : MAX_STEP;
         const speedPerFrame = Math.max(capSpeed, minSpeed);
+        const stepCap = speedPerFrame * framesScale;
         const ownHub = !st.regrouped && !info.satellite.get(id) ? liveHubs.get(gId) : undefined;
         const moved = ownHub
-          ? stepAroundHub({ x: baseX, y: baseY }, target, ownHub, hw, hh, scale, speedPerFrame * framesScale, bounds)
-          : advanceToward({ x: baseX, y: baseY }, target, speedPerFrame * framesScale);
+          ? stepAroundHub({ x: baseX, y: baseY }, target, ownHub, hw, hh, scale, stepCap, bounds)
+          : advanceToward({ x: baseX, y: baseY }, target, stepCap);
         st.transitFrames = Math.max(0, st.transitFrames! - framesScale);
-        if (Math.hypot(target.x - moved.x, target.y - moved.y) <= SNAP_EPS || st.transitFrames <= 0) {
+        const remDist = Math.hypot(target.x - moved.x, target.y - moved.y);
+        if (st.transitFrames <= 0 || remDist <= 1e-6 || (remDist <= SNAP_EPS && Math.hypot(target.x - st.x, target.y - st.y) <= stepCap + 1e-6)) {
           point = { x: target.x, y: target.y };
           st.transitFrames = 0;
           st.transitFast = false;
