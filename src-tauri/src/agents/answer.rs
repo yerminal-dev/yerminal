@@ -108,9 +108,9 @@ pub fn answer<H: AgentHost>(
     if let Some(reason) = menus::refusal(&menu, &record.tool, &defaults.asks, &record.cwd) {
         return Err(left(reason));
     }
-    let read = registry.notices.read().get(id).cloned();
     let fingerprint = menu.fingerprint();
-    if read != Some((token.to_owned(), fingerprint, seen)) {
+    let expected = (token.to_owned(), fingerprint, seen);
+    if registry.notices.read().get(id) != Some(&expected) {
         return Err(changed());
     }
     let (choice, text) = match reply {
@@ -160,7 +160,15 @@ pub fn answer<H: AgentHost>(
             AnswerStep::Text => now.body_fingerprint() == body && now.marked == number,
         })
     };
-    registry.notices.read().remove(id);
+    // Taken and compared under one lock, so of two calls with one token only one types. It stays
+    // used up when the typing fails: the menu has to be read again.
+    {
+        let mut read = registry.notices.read();
+        if read.get(id) != Some(&expected) {
+            return Err(changed());
+        }
+        read.remove(id);
+    }
     host.answer_menu(id, &choice.number.to_string(), text.as_deref(), same)
         .map_err(|error| match error {
             LineError::NotRunning => AgentError::AgentEnded,
