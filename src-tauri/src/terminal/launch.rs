@@ -26,7 +26,7 @@ pub(super) fn resolve_working_directory(value: Option<String>) -> Result<PathBuf
         .map_err(|error| format!("Could not open working directory: {error}"))
 }
 
-pub(super) fn resolve_shell(shell: ShellKind) -> Result<String, String> {
+pub(in crate::terminal) fn resolve_shell(shell: ShellKind) -> Result<String, String> {
     #[cfg(target_os = "windows")]
     let candidates: Vec<String> = match shell {
         ShellKind::Powershell => vec!["powershell.exe".into(), "pwsh.exe".into()],

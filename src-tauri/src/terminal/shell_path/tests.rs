@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::{choose_shell, merge, probe, PathCache};
+use super::{merge, probe, terminal_shell, PathCache};
 
 const LIMIT: Duration = Duration::from_secs(5);
 /// A PATH without any folder a user installs programs in.
@@ -38,12 +38,10 @@ fn has(path: &str, entry: &str) -> bool {
 
 #[test]
 fn text_printed_by_the_start_files_is_ignored() {
-    let home = home(&[(".profile", "echo Welcome\nprintf 'no newline'\nexport PATH=\"/opt/tools:$PATH\"\ntrap 'echo bye' EXIT\n")]);
-    for shell in ["/bin/bash", "/bin/sh"] {
-        let path = ask(shell, home.path(), LIMIT).unwrap_or_else(|| panic!("{shell}"));
-        assert!(has(&path, "/opt/tools"), "{path}");
-        assert!(!path.contains("Welcome") && !path.contains("bye") && !path.contains('\n'), "{path}");
-    }
+    let home = home(&[(".bashrc", "echo Welcome\nprintf 'no newline'\nexport PATH=\"/opt/tools:$PATH\"\ntrap 'echo bye' EXIT\n")]);
+    let path = ask("/bin/bash", home.path(), LIMIT).unwrap();
+    assert!(has(&path, "/opt/tools"), "{path}");
+    assert!(!path.contains("Welcome") && !path.contains("bye") && !path.contains('\n'), "{path}");
 }
 
 #[test]
@@ -55,7 +53,7 @@ fn a_bashrc_alone_is_read() {
 
 #[test]
 fn a_folder_with_npx_is_found_through_the_shell() {
-    let home = home(&[(".profile", "export PATH=\"$HOME/node/bin:$PATH\"\n")]);
+    let home = home(&[(".bashrc", "export PATH=\"$HOME/node/bin:$PATH\"\n")]);
     let bin = home.path().join("node/bin");
     fs::create_dir_all(&bin).unwrap();
     script(&bin.join("npx"), "#!/bin/sh\n");
@@ -72,7 +70,7 @@ fn alive(pid: &str) -> bool {
 #[test]
 #[cfg(target_os = "linux")]
 fn a_hanging_start_file_is_given_up_and_its_whole_tree_killed() {
-    let home = home(&[(".profile", "setsid sh -c 'echo $$ > \"$HOME/away\"; exec sleep 60' &\nsleep 60 &\necho $! > \"$HOME/near\"\nwait\n")]);
+    let home = home(&[(".bashrc", "setsid sh -c 'echo $$ > \"$HOME/away\"; exec sleep 60' &\nsleep 60 &\necho $! > \"$HOME/near\"\nwait\n")]);
     let started = Instant::now();
     assert_eq!(ask("/bin/bash", home.path(), Duration::from_secs(1)), None);
     assert!(started.elapsed() < Duration::from_millis(1_500), "{:?}", started.elapsed());
@@ -88,48 +86,53 @@ fn a_hanging_start_file_is_given_up_and_its_whole_tree_killed() {
 
 #[test]
 fn a_start_file_that_exits_gives_nothing_and_a_failing_command_is_no_failure() {
-    let gone = home(&[(".profile", "exit 3\n")]);
+    let gone = home(&[(".bashrc", "exit 3\n")]);
     assert_eq!(ask("/bin/bash", gone.path(), LIMIT), None);
-    let failing = home(&[(".profile", "export PATH=\"/opt/tools:$PATH\"\nfalse\n")]);
+    let failing = home(&[(".bashrc", "export PATH=\"/opt/tools:$PATH\"\nfalse\n")]);
     assert!(has(&ask("/bin/bash", failing.path(), LIMIT).unwrap(), "/opt/tools"));
     assert_eq!(ask("/no/such/shell", failing.path(), LIMIT), None);
 }
 
 #[test]
 fn an_empty_path_gives_nothing() {
-    let home = home(&[(".profile", "PATH=\nexport PATH\n")]);
+    let home = home(&[(".bashrc", "PATH=\nexport PATH\n")]);
     assert_eq!(ask("/bin/bash", home.path(), LIMIT), None);
 }
 
 #[test]
 fn a_background_program_of_a_start_file_does_not_hold_the_answer() {
-    let home = home(&[(".profile", "sleep 3 &\nexport PATH=\"/opt/tools:$PATH\"\n")]);
+    let home = home(&[(".bashrc", "sleep 3 &\nexport PATH=\"/opt/tools:$PATH\"\n")]);
     let started = Instant::now();
     assert!(ask("/bin/bash", home.path(), LIMIT).is_some());
     assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
 }
 
-/// A stand-in for fish: it refuses syntax fish does not have.
+/// Yerminal's terminals start their shell interactive, not as a login shell; it is asked the same way.
 #[test]
-fn fish_is_asked_in_syntax_it_has() {
+fn the_shell_is_asked_the_way_a_terminal_starts_it() {
     let home = home(&[]);
-    let fish = home.path().join("fish");
+    let shell = home.path().join("zsh");
     script(
-        &fish,
-        "#!/bin/sh\n[ \"$1 $2 $3\" = '-l -i -c' ] || exit 2\ncase \"$4\" in *'$'*|*'{'*|*'&&'*|*'||'*|*'='*) exit 3;; esac\n\
-         echo 'Welcome to fish'\nPATH=/opt/fish/bin:/usr/bin\nexport PATH\neval \"$4\"\n",
+        &shell,
+        "#!/bin/sh\n[ \"$1 $2 $TERM\" = '-i -c xterm-256color' ] || exit 2\nPATH=/opt/z/bin:/usr/bin\nexport PATH\neval \"$3\"\n",
     );
-    let path = ask(fish.to_str().unwrap(), home.path(), LIMIT).unwrap();
-    assert_eq!(path, "/opt/fish/bin:/usr/bin");
+    assert_eq!(ask(shell.to_str().unwrap(), home.path(), LIMIT).unwrap(), "/opt/z/bin:/usr/bin");
+    let terminal = crate::terminal::launch::resolve_shell(match crate::terminal::default_shell() {
+        "zsh" => crate::terminal::ShellKind::Zsh,
+        _ => crate::terminal::ShellKind::Bash,
+    });
+    assert_eq!(terminal_shell(), terminal.ok().map(PathBuf::from));
 }
 
 #[test]
-fn only_known_shells_are_asked() {
-    assert_eq!(choose_shell(Some(OsStr::new("/bin/bash"))), Path::new("/bin/bash"));
-    assert_eq!(choose_shell(Some(OsStr::new("/bin/sh"))), Path::new("/bin/sh"));
-    for other in [None, Some("/usr/bin/nu"), Some("bash"), Some("/no/such/zsh"), Some("")] {
-        assert_eq!(choose_shell(other.map(OsStr::new)), Path::new("/bin/bash"), "{other:?}");
-    }
+fn a_bash_profile_that_skips_bashrc_changes_nothing() {
+    let home = home(&[
+        (".bash_profile", "export PATH=\"/opt/login-only:$PATH\"\n"),
+        (".bashrc", "export PATH=\"/opt/terminal:$PATH\"\n"),
+    ]);
+    let path = ask("/bin/bash", home.path(), LIMIT).unwrap();
+    assert!(has(&path, "/opt/terminal"), "{path}");
+    assert!(!has(&path, "/opt/login-only"), "a terminal does not read it either: {path}");
 }
 
 #[test]

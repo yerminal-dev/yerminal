@@ -1,14 +1,13 @@
 //! The PATH of the user's shell, for sub-agents. An app started from the desktop lacks what the
-//! shell's start files add (nvm, for one), and a sub-agent is started without a shell. The shell is
-//! asked once per run, as an interactive login shell with no terminal; only PATH is taken over and
-//! nothing is logged.
+//! shell's start files add (nvm, for one), and a sub-agent is started without a shell. The shell
+//! Yerminal's terminals start is asked once per run, the way they start it (interactive, not a login
+//! shell) but without a terminal; only PATH is taken over and nothing is logged.
 
 use std::collections::hash_map::RandomState;
 use std::ffi::{OsStr, OsString};
 use std::hash::{BuildHasher, Hasher};
 use std::io::Read;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -17,18 +16,19 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::job::ProcessJob;
+use super::launch::{default_shell, resolve_shell};
+use super::ShellKind;
 
 /// Longest the shell may take; also the longest a start can wait for it.
 const LIMIT: Duration = Duration::from_secs(5);
 /// Most output kept while looking for the answer.
 const MAX_OUTPUT: usize = 1 << 20;
-const FALLBACK_SHELL: &str = "/bin/bash";
 
 static CACHE: LazyLock<Arc<PathCache>> = LazyLock::new(Arc::default);
 
 /// Asks the shell in the background, once per run.
 pub(super) fn start() {
-    CACHE.start(LIMIT, || probe(&choose_shell(std::env::var_os("SHELL").as_deref()), &[], LIMIT));
+    CACHE.start(LIMIT, || probe(&terminal_shell()?, &[], LIMIT));
 }
 
 /// The PATH a sub-agent gets: the shell's first, then what the app's own adds. `None` when the
@@ -38,33 +38,10 @@ pub(super) fn sub_agent_path() -> Option<OsString> {
     merge(&CACHE.get()?, std::env::var_os("PATH").as_deref())
 }
 
-/// `shell` (`$SHELL`) when it is one that can be asked, else bash.
-fn choose_shell(shell: Option<&OsStr>) -> PathBuf {
-    shell
-        .map(Path::new)
-        .filter(|path| {
-            let known = path.file_name().and_then(OsStr::to_str).is_some_and(|name| ["bash", "zsh", "fish", "sh"].contains(&name));
-            known
-                && path.is_absolute()
-                && path.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        })
-        .map_or_else(|| PathBuf::from(FALLBACK_SHELL), Path::to_path_buf)
-}
-
-/// The command, in words every handled shell knows. A login bash reads `.bashrc` only when a login
-/// file sources it, so without any login file it is sourced here, as the usual `.profile` does.
-fn script(shell: &Path, home: Option<&Path>, begin: &str, end: &str) -> String {
-    let ask = format!("echo {begin}; /usr/bin/printenv PATH; echo {end}");
-    let bashrc_only = shell.file_name() == Some(OsStr::new("bash"))
-        && home.is_some_and(|home| {
-            home.join(".bashrc").is_file()
-                && [".bash_profile", ".bash_login", ".profile"].iter().all(|file| !home.join(file).exists())
-        });
-    if bashrc_only {
-        format!(". ~/.bashrc; {ask}")
-    } else {
-        ask
-    }
+/// The shell new terminals start (see `default_shell`).
+fn terminal_shell() -> Option<PathBuf> {
+    let kind = if default_shell() == "zsh" { ShellKind::Zsh } else { ShellKind::Bash };
+    resolve_shell(kind).ok().map(PathBuf::from)
 }
 
 /// A marker no start file prints by chance.
@@ -76,13 +53,14 @@ fn marker() -> String {
 /// `envs` are set on top of the app's environment.
 fn probe(shell: &Path, envs: &[(&str, &OsStr)], limit: Duration) -> Option<OsString> {
     let deadline = Instant::now() + limit;
-    let home = envs.iter().find(|(key, _)| *key == "HOME").map(|(_, value)| PathBuf::from(value));
-    let home = home.or_else(|| std::env::var_os("HOME").map(PathBuf::from));
     let (begin, end) = (marker(), marker());
     let mut command = Command::new(shell);
     command
-        .args(["-l", "-i", "-c"])
-        .arg(script(shell, home.as_deref(), &begin, &end))
+        .args(["-i", "-c"])
+        .arg(format!("echo {begin}; /usr/bin/printenv PATH; echo {end}"))
+        // What a terminal sets, for start files that look at it.
+        .env("TERM", "xterm-256color")
+        .env("COLORTERM", "truecolor")
         .envs(envs.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
