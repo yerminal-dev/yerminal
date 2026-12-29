@@ -1,10 +1,11 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { OrbitCardData, OrbitChoice, OrbitEngine, OrbitPrefs, OrbitSize } from "./orbitTypes";
 import { OrbitControls } from "./OrbitControls";
 import { OrbitDock } from "./OrbitDock";
 import { OrbitStage } from "./OrbitStage";
 import type { OrbitZoomCommands } from "./useOrbitCamera";
 import { OrbitTerminalDialog, type OrbitRename } from "./OrbitTerminalDialog";
+import { ORBIT_SELECTION_EVENTS, blockOrbitSelection } from "./orbitSelection";
 import "./orbit-view.css";
 
 type Props = {
@@ -58,7 +59,14 @@ export function OrbitView({ cards, groupNames, ungroupedGroupId, engine, prefs, 
     onOpen(id);
   }, [cards, restore, onOpen]);
 
-  return <div className="orbit-view">
+  const viewRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const view = viewRef.current;
+    for (const type of ORBIT_SELECTION_EVENTS) view?.addEventListener(type, blockOrbitSelection);
+    return () => { for (const type of ORBIT_SELECTION_EVENTS) view?.removeEventListener(type, blockOrbitSelection); };
+  }, []);
+
+  return <div ref={viewRef} className="orbit-view">
     <OrbitDock cards={cards} onRestore={restore} onToggleIdle={onToggleIdle} />
     <OrbitStage
       cards={cards}

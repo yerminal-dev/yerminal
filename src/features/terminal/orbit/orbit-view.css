@@ -65,7 +65,10 @@
   --orbit-font-body: var(--font-text);
   --orbit-font-mono: var(--font-code);
 }
+/* The stage, dock and controls are not text: a drag, double click or Ctrl+wheel must not select their labels. */
 .orbit-view {
+  user-select: none;
+  -webkit-user-select: none;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -89,6 +92,8 @@
 }
 .orbit-view, .orbit-view *,
 .orbit-dialog-backdrop, .orbit-dialog-backdrop * { box-sizing: border-box; }
+/* The rename field stays a text field: it is the one control in the stage whose text can be selected. */
+.orbit-view :where(input, textarea) { user-select: text; -webkit-user-select: text; }
 .orbit-view :where(button),
 .orbit-dialog-backdrop :where(button) { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .orbit-view :where(h2, p),
