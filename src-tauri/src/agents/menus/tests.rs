@@ -205,6 +205,14 @@ fn a_question_that_touches_a_checked_point_stays_with_the_user() {
 }
 
 #[test]
+fn the_box_of_the_welcome_text_is_no_second_line_and_a_choice_counts_for_the_points() {
+    let boxed = format!("╰──────────────────────╯\n{}", question("Tea or coffee?"));
+    assert_eq!(why_of(&boxed, "claude", &Point::ALL), None);
+    let choice = question("What now?").replace("Coffee", "Delete all of it");
+    assert!(why_of(&choice, "claude", &[Point::Delete]).is_some());
+}
+
+#[test]
 fn a_label_is_read_with_the_lines_it_wraps_onto() {
     let screen = claude("npm test").replace(
         "   2. No",

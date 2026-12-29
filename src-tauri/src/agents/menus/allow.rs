@@ -72,11 +72,9 @@ fn question(menu: &Menu, tool: &str, asks: &[Point], folder: &str) -> Result<(),
     }
     // One line across the screen starts the menu. With a second one, the text above the lower one
     // could be hidden from the check.
-    let mut rules = menu
-        .above
-        .iter()
-        .enumerate()
-        .filter(|(_, row)| is_rule(row));
+    // The bottom of a box, as around the welcome text, is not such a line.
+    let across = |row: &str| is_rule(row) && row.trim_start().starts_with('─');
+    let mut rules = menu.above.iter().enumerate().filter(|(_, row)| across(row));
     let (Some((top, _)), None) = (rules.next(), rules.next()) else {
         return Err("its start cannot be told");
     };
@@ -97,10 +95,8 @@ fn question(menu: &Menu, tool: &str, asks: &[Point], folder: &str) -> Result<(),
         if choice.label.starts_with('[') {
             return Err("it takes several choices");
         }
-        if !is_lasting(&choice.full) {
-            text.push('\n');
-            text.push_str(&choice.full);
-        }
+        text.push('\n');
+        text.push_str(&choice.full);
     }
     match touched(&text, asks, folder) {
         Some(_) => Err("it touches something the user always wants to be asked about"),

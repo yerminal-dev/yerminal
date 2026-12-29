@@ -95,7 +95,7 @@ fn claude(menu: &Menu) -> Option<Vec<Change>> {
     let (asked, diff) = match title {
         "Edit file" => ("Do you want to make this edit to ", true),
         "Create file" => ("Do you want to create ", false),
-        "Overwrite file" => ("Do you want to overwrite ", false),
+        "Overwrite file" => ("Do you want to overwrite ", true),
         _ => return None,
     };
     let name = path.rsplit(['/', '\\']).next()?;
