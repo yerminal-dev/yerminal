@@ -10,6 +10,22 @@ mod profiles;
 mod reader;
 mod resources;
 mod session;
+#[cfg(not(windows))]
+mod shell_path;
+
+/// Asks the user's shell for its PATH in the background, before the first sub-agent needs it.
+pub fn start_shell_path_probe() {
+    #[cfg(not(windows))]
+    shell_path::start();
+}
+
+/// The PATH a sub-agent gets; `None` leaves the app's own (always on Windows).
+pub fn sub_agent_path() -> Option<std::ffi::OsString> {
+    #[cfg(not(windows))]
+    return shell_path::sub_agent_path();
+    #[cfg(windows)]
+    return None;
+}
 #[cfg(test)]
 mod test_support;
 
@@ -27,7 +43,7 @@ pub(crate) use profiles::find_agent_profile_in;
 pub use resources::{TerminalResourceMonitor, TerminalResourceReport};
 pub use session::{
     close_session, reap_all_on_exit, resolve_agent_directory, resolve_agent_program, write_to_session,
-    InputState, ScreenSource, SessionManager, SpawnOptions, TerminalInput, MAX_TERMINAL_INPUT_BYTES, SESSION_ID_ENV,
+    resolve_sub_agent_program, InputState, ScreenSource, SessionManager, SpawnOptions, TerminalInput, MAX_TERMINAL_INPUT_BYTES, SESSION_ID_ENV,
 };
 
 use serde::Serialize;

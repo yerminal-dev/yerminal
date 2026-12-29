@@ -4,7 +4,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, Child, MasterPty, PtySize};
 use tauri::AppHandle;
 
 use super::attention::SessionAttention;
@@ -19,11 +19,13 @@ use super::resources::{read_process_start_time, TerminalProcessRoot};
 use super::{ShellKind, TerminalInfo};
 
 mod agent;
+mod command;
+pub(in crate::terminal) use command::session_command;
 mod idle;
 mod reap;
 #[cfg(test)]
 use reap::reap_all_bounded;
-pub use agent::{resolve_agent_directory, resolve_agent_program, InputState, ScreenSource};
+pub use agent::{resolve_agent_directory, resolve_agent_program, resolve_sub_agent_program, InputState, ScreenSource};
 pub use reap::{close_session, reap_all_on_exit, PendingKill};
 
 pub(super) struct TerminalSession {
@@ -303,15 +305,8 @@ impl SessionManager {
             })
             .map_err(|error| format!("Could not create terminal: {error}"))?;
 
-        let mut command = CommandBuilder::new(&executable);
-        command.args(options.args);
-        command.cwd(&cwd);
-        for (key, value) in session_env(&id, &crate::bridge::endpoint()) {
-            command.env(key, value);
-        }
-        for (key, value) in options.env {
-            command.env(key, value);
-        }
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let mut command = session_command(&id, &executable, options, &cwd);
         // After the caller's variables: nothing may replace the tag its processes are found by.
         #[cfg(target_os = "linux")]
         let tag = super::job::TerminalTag::new();

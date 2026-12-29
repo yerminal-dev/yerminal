@@ -88,6 +88,14 @@ pub(super) fn resolve_program(program: &str) -> Result<String, String> {
     )
 }
 
+/// [`resolve_program`] on the search path `path` when one is given.
+pub(super) fn resolve_program_on(program: &str, path: Option<&std::ffi::OsStr>) -> Result<String, String> {
+    match path {
+        Some(path) => resolve_program_in(program, Some(path), std::env::var("PATHEXT").ok().as_deref()),
+        None => resolve_program(program),
+    }
+}
+
 /// Resolves `program` against an explicit search path (and, on Windows, an
 /// explicit PATHEXT list) so the lookup order is testable without touching
 /// the process environment.

@@ -9,7 +9,7 @@ use super::{validate_terminal_input, SessionManager, SpawnOptions, TerminalInfo,
 use crate::terminal::agent_chain::AgentProcess;
 use crate::terminal::attention::{input_box, shows_menu};
 use crate::terminal::input::{one_line, Line, LineError};
-use crate::terminal::launch::{resolve_program, resolve_working_directory};
+use crate::terminal::launch::{resolve_program, resolve_program_on, resolve_working_directory};
 use crate::terminal::profiles::find_agent_profile;
 
 /// The output history of a session and its terminal size, to render what it shows.
@@ -152,7 +152,9 @@ impl SessionManager {
             .ok_or_else(|| format!("Unknown agent profile: {profile_id}"))?;
         self.reserve_start(&id)?;
         let cwd = resolve_working_directory(Some(working_directory.to_owned()))?;
-        let executable = resolve_program(&profile.command)?;
+        // The PATH the sub-agent gets (see `sub_agent_path`) also finds its program.
+        let path = options.env.iter().find(|(key, _)| key == "PATH").map(|(_, value)| std::ffi::OsStr::new(value));
+        let executable = resolve_program_on(&profile.command, path)?;
         self.spawn_process(app, id, executable, options, profile.name, true, cwd, cols, rows)
     }
 
@@ -244,6 +246,11 @@ impl SessionManager {
 /// The executable an agent profile's `command` starts (searched on `PATH`, with `PATHEXT`).
 pub fn resolve_agent_program(command: &str) -> Result<String, String> {
     resolve_program(command)
+}
+
+/// [`resolve_agent_program`] on the PATH a sub-agent gets; `None` is the app's own.
+pub fn resolve_sub_agent_program(command: &str, path: Option<&std::ffi::OsStr>) -> Result<String, String> {
+    resolve_program_on(command, path)
 }
 
 /// `path` as an existing, canonical folder.

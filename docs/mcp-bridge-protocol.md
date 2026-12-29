@@ -185,6 +185,11 @@ It may also have `previous_report` (the report from before the newest `agent_sen
   `task_too_long`; an unknown profile with `unknown_profile`; a terminal that already runs
   `max_live_per_parent` sub-agents (`[limits]`, default 16) with `limit_reached` (exited ones do not
   count).
+- On Linux and macOS the sub-agent starts without a shell, so the app asks the user's shell for its
+  PATH once per run (`$SHELL` if it is bash, zsh, fish or sh, else `/bin/bash`; interactive login
+  shell, no terminal, 5 seconds at most). The sub-agent's PATH, also used to find its program, is
+  that PATH followed by the missing entries of the app's own, absolute entries only. If the shell
+  gives none in time, the app's own PATH stays. No other variable is taken over.
 - `model` is 1 to 64 characters of `A-Z a-z 0-9 . _ : / @ -` and does not start with `-`. It goes
   to the program unchanged through the profile's `model_flag` and need not be a listed model; the
   result names it when it was given. `bad_request` when it is malformed, when the profile has no

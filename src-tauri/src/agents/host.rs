@@ -137,7 +137,8 @@ impl AgentHost for tauri::AppHandle {
         let Some(profile) = crate::terminal::find_agent_profile(self, tool)? else {
             return Ok(None);
         };
-        let executable = crate::terminal::resolve_agent_program(&profile.command)?;
+        let path = crate::terminal::sub_agent_path();
+        let executable = crate::terminal::resolve_sub_agent_program(&profile.command, path.as_deref())?;
         Ok(Some(ResolvedProfile {
             id: profile.id,
             args: profile.args,
@@ -161,7 +162,11 @@ impl AgentHost for tauri::AppHandle {
     }
 
     fn start(&self, spec: &StartSpec) -> Result<(), String> {
-        let options = SpawnOptions { env: spec.env.clone(), args: spec.args.clone() };
+        let mut options = SpawnOptions { env: spec.env.clone(), args: spec.args.clone() };
+        // Asked before the manager lock is taken: the first start may wait for the shell.
+        if let Some(path) = crate::terminal::sub_agent_path().and_then(|path| path.into_string().ok()) {
+            options.env.push(("PATH".to_owned(), path));
+        }
         let app = self.clone();
         with_manager(self, move |m| {
             m.create_sub_agent(app, spec.id.clone(), &spec.profile_id, &spec.cwd, START_COLS, START_ROWS, options)
