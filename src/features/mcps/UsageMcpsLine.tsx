@@ -6,7 +6,9 @@ import { readAppSettings } from "../settings/appSettings";
 
 /** The usage popover's one line: which Yerminal MCPs the shown agent has. */
 export function UsageMcpsLine({ agentId }: { agentId: string }) {
-  const tool = MCP_TOOLS.find((item) => item.id === agentId);
+  // The usage panel calls Antigravity by its program's name.
+  const id = agentId === "agy" ? "antigravity" : agentId;
+  const tool = MCP_TOOLS.find((item) => item.id === id);
   const checking = readAppSettings().mcpCheck === true && isTauri();
   const { status, failed } = useMcpStatus(checking);
   if (!tool) return null;

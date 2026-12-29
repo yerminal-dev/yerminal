@@ -41,7 +41,8 @@
 
 .mcps-details { margin-top: 12px; padding: 12px; border: 1px solid var(--theme-border); border-radius: 12px; background: var(--theme-raised); }
 .mcps-details h4 { margin: 0; font: 500 var(--fs-md)/18px var(--font-code); }
-.mcps-details > p:not(.mcps-say, .mcps-problem) { margin: 2px 0 8px; font-size: var(--fs-sm); color: var(--text-muted); }
+.mcps-details > p:not(.mcps-say, .mcps-problem, .mcps-saved) { margin: 2px 0 8px; font-size: var(--fs-sm); color: var(--text-muted); }
+.mcps-saved { margin: 0 0 8px; color: var(--text-muted); font-size: var(--fs-sm); line-height: 16px; overflow-wrap: anywhere; }
 .mcps-say { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--theme-border); border-radius: 8px; background: var(--theme-background); }
 .mcps-say i { flex: none; font-style: normal; font-size: var(--fs-sm); color: var(--text-muted); }
 .mcps-say code { flex: 1; min-width: 0; font: var(--fs-sm)/16px var(--font-code); color: var(--theme-accent); }

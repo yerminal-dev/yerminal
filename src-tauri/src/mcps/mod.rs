@@ -88,7 +88,7 @@ impl Tool {
         match self {
             Tool::Claude => "claude",
             Tool::Codex => "codex",
-            Tool::Antigravity => "agy",
+            Tool::Antigravity => "antigravity",
             Tool::OpenCode => "opencode",
             Tool::Kimi => "kimi",
         }
@@ -106,7 +106,10 @@ impl Tool {
 
     /// The program that is looked for on PATH.
     pub fn program(self) -> &'static str {
-        self.id()
+        match self {
+            Tool::Antigravity => "agy",
+            _ => self.id(),
+        }
     }
 
     pub fn from_id(id: &str) -> Option<Tool> {
@@ -142,8 +145,8 @@ pub struct Listing {
 
 /// The list of servers. `env` is asked for only when `checking`, so nothing is read otherwise.
 pub fn listing(checking: bool, env: impl FnOnce() -> Env) -> Listing {
-    let tools: Vec<(Tool, Option<Result<read::Found, read::Broken>>)> = if checking {
-        let env = env();
+    let env = checking.then(env).filter(Env::has_home);
+    let tools: Vec<(Tool, Option<Result<read::Found, read::Broken>>)> = if let Some(env) = env {
         Tool::ALL
             .into_iter()
             .map(|tool| {

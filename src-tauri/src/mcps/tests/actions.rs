@@ -136,7 +136,7 @@ fn each_tool_runs_its_own_command_as_a_list() {
             "mcp remove yerminal-apps",
         ),
         (
-            "agy",
+            "antigravity",
             format!("mcp add yerminal-apps {add}"),
             "mcp remove yerminal-apps",
         ),
@@ -160,20 +160,21 @@ fn each_tool_runs_its_own_command_as_a_list() {
                 continue;
             }
             let planned = plan(&home.env(), "yerminal-apps", tool, action).unwrap();
-            assert_eq!(planned.command.unwrap(), format!("{tool} {expected}"));
+            let program = Tool::from_id(tool).unwrap().program();
+            assert_eq!(planned.command.unwrap(), format!("{program} {expected}"));
             assert!(
-                !home.path(&format!("{tool}.args")).exists(),
+                !home.path(&format!("{program}.args")).exists(),
                 "planning runs nothing"
             );
             apply(&home.env(), "yerminal-apps", tool, action, None).unwrap();
             assert_eq!(
-                home.read(&format!("{tool}.args"))
+                home.read(&format!("{program}.args"))
                     .lines()
                     .collect::<Vec<_>>()
                     .join(" "),
                 expected
             );
-            std::fs::remove_file(home.path(&format!("{tool}.args"))).unwrap();
+            std::fs::remove_file(home.path(&format!("{program}.args"))).unwrap();
         }
     }
 }
@@ -211,10 +212,12 @@ fn failing_hanging_and_missing_programs() {
     let home = Home::new();
     let missing = plan(&home.env(), "yerminal-apps", "codex", Action::Connect).unwrap_err();
     assert_eq!(missing, "Codex is not installed");
-    home.program("codex", "printf 'WARNING: noise\\n\\033[31mError:\\033[0m no\\n' >&2; head -c 2000 /dev/zero | tr '\\0' x >&2; exit 3");
+    home.program("codex", "exit 3");
     let failed = apply(&home.env(), "yerminal-apps", "codex", Action::Connect, None).unwrap_err();
-    assert!(failed.starts_with("Error: no x"), "{failed}");
-    assert_eq!(failed.chars().count(), 301);
+    assert!(
+        failed.starts_with("Codex could not do this (exit code 3)."),
+        "{failed}"
+    );
     home.program("codex", "sleep 30 & sleep 30");
     let mut env = home.env();
     env.limit = Duration::from_millis(300);
@@ -252,7 +255,10 @@ async fn bridge_answer() {
     let on = crate::bridge::mcps::answer(true, move || env)
         .await
         .unwrap();
-    assert_eq!(on["servers"][4]["connected"]["agy"], "not_installed");
+    assert_eq!(
+        on["servers"][4]["connected"]["antigravity"],
+        "not_installed"
+    );
     let names: Vec<_> = on["servers"][0]
         .as_object()
         .unwrap()

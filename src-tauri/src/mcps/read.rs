@@ -54,6 +54,20 @@ impl Env {
         }
     }
 
+    /// An unset or relative home would turn every place into one below the working directory.
+    pub(super) fn has_home(&self) -> bool {
+        self.home.is_absolute()
+    }
+
+    /// Whether every place the tool's files may be is a full path.
+    pub(super) fn can_look(&self, tool: Tool) -> bool {
+        self.has_home()
+            && self
+                .config_files(tool)
+                .iter()
+                .all(|file| file.is_absolute())
+    }
+
     pub(super) fn find_program(&self, name: &str) -> Option<PathBuf> {
         let suffixes: &[&str] = if cfg!(windows) {
             &[".exe", ".cmd", ".bat"]
@@ -72,7 +86,8 @@ impl Env {
 
     /// Kimi Code (the current CLI) has no `mcp` command; the older kimi-cli has one and its own folder.
     pub(super) fn kimi_is_old(&self) -> bool {
-        self.kimi_home.is_none()
+        self.has_home()
+            && self.kimi_home.is_none()
             && !self.home.join(".kimi-code").exists()
             && self.home.join(".kimi").is_dir()
     }
@@ -164,6 +179,9 @@ pub(super) fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, Broken> {
 }
 
 pub(super) fn read_tool(env: &Env, tool: Tool) -> Result<Found, Broken> {
+    if !env.can_look(tool) {
+        return Err(Broken);
+    }
     let mut found = Found::default();
     for file in env.config_files(tool) {
         if let Some(bytes) = read_bytes(&file)? {

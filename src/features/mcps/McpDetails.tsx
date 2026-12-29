@@ -5,7 +5,7 @@ import { MCP_TOOLS, type McpAction, type McpServer, type McpStatus, type McpTool
 const KIMI_HINT = "Kimi Code has no command to add a server. Use /mcp-config inside Kimi.";
 
 /** The selected server: what to say to an agent, and each tool with its Connect or Remove. */
-export function McpDetails({ server, tools, message, onAct }: { server: McpServer; tools: McpStatus["tools"]; message: string | null; onAct: (tool: McpToolId, action: McpAction) => void }) {
+export function McpDetails({ server, tools, message, backup, onAct }: { server: McpServer; tools: McpStatus["tools"]; message: string | null; backup: string | null; onAct: (tool: McpToolId, action: McpAction) => void }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => { setCopied(false); }, [server.name]);
   const copy = () => { void navigator.clipboard.writeText(server.example).then(() => setCopied(true)).catch(() => undefined); };
@@ -19,6 +19,7 @@ export function McpDetails({ server, tools, message, onAct }: { server: McpServe
       <button type="button" className="mcps-button" aria-label="Copy example sentence" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
     </p>
     {message && <p className="mcps-problem" role="alert">{message}</p>}
+    {backup && <p className="mcps-saved" role="status">The file before this change is saved as {backup}</p>}
     {MCP_TOOLS.map(({ id, label }) => {
       const state = server.connected[id];
       const button = (action: McpAction, text: string) => <button type="button" className="mcps-button" data-mcp-focus={`act-${server.name}-${id}`} aria-label={`${text} ${server.name}, ${label}`} onClick={() => onAct(id, action)}>{text}</button>;
