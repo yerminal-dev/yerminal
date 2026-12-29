@@ -23,6 +23,7 @@ type TerminalWorkspaceLayoutProps = {
   onModeState: (mode: "tiled" | "floating", setMode: (mode: "tiled" | "floating") => void, workspaceId: string) => void;
   activeTerminalId: string | null;
   onLinkHint?: (message: string) => void;
+  onNotice?: (message: string) => void;
   onFocus: (sessionId: string) => void;
   onExit: (sessionId: string, options?: TerminalExitOptions) => void;
   onClose: (sessionId: string) => void;
@@ -43,7 +44,7 @@ type TerminalWorkspaceLayoutProps = {
   onToggleFocus: (terminalId: string) => void;
 };
 
-export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, visibleTerminalIds, restoringTerminals = false, workspaceId, onModeState, activeTerminalId, onLinkHint, onFocus, onExit, onClose, onMove, onResize, groups, activeGroupId, editingTerminalId, terminalNameDraft, nameInputRef, onBeginRename, onChangeRenameDraft, onSaveRename, onCancelRename, onRenameTerminalGroup, onMoveToGroup, onSplit, onToggleFocus }: TerminalWorkspaceLayoutProps) {
+export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, visibleTerminalIds, restoringTerminals = false, workspaceId, onModeState, activeTerminalId, onLinkHint, onNotice, onFocus, onExit, onClose, onMove, onResize, groups, activeGroupId, editingTerminalId, terminalNameDraft, nameInputRef, onBeginRename, onChangeRenameDraft, onSaveRename, onCancelRename, onRenameTerminalGroup, onMoveToGroup, onSplit, onToggleFocus }: TerminalWorkspaceLayoutProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const scrollportRef = useRef<HTMLDivElement>(null);
   const paneRefs = useRef(new Map<string, HTMLDivElement>());
@@ -185,6 +186,7 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
             interactive={spaceActive ? orbitOpen : undefined}
             renaming={editingTerminalId === terminal.id}
             onLinkHint={onLinkHint}
+            onNotice={onNotice}
             onFocus={onFocus}
             onExit={onExit}
           />

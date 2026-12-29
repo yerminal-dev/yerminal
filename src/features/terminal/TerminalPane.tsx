@@ -4,7 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { rendererQueue } from "./rendererQueue";
-import { readClipboard, writeClipboard } from "./terminalClipboard";
+import { createTerminalClipboardController } from "./terminalClipboardController";
 import { createTerminalInputQueue } from "./terminalInput";
 import { registerUrlLinks } from "./terminalLinks";
 import { openTerminalOutput, type TerminalOutputAttachment } from "./terminalOutput";
@@ -26,6 +26,7 @@ type TerminalPaneProps = {
   interactive?: boolean;
   renaming?: boolean;
   onLinkHint?: (message: string) => void;
+  onNotice?: (message: string) => void;
   onFocus: (sessionId: string) => void;
   onExit: (sessionId: string, options?: TerminalExitOptions) => void;
   startCommand?: string;
@@ -39,7 +40,7 @@ let lastVisibleSize: { cols: number; rows: number } | null = null;
 
 export type TerminalExitOptions = { startFailed?: boolean };
 
-export function TerminalPane({ sessionId, shell, profileId, workingDirectory, active, visible, detail, interactive = true, renaming = false, onLinkHint, onFocus, onExit, startCommand, focusOnStart }: TerminalPaneProps) {
+export function TerminalPane({ sessionId, shell, profileId, workingDirectory, active, visible, detail, interactive = true, renaming = false, onLinkHint, onNotice, onFocus, onExit, startCommand, focusOnStart }: TerminalPaneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -55,6 +56,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
   const rendererSyncRef = useRef<() => void>(() => {});
   const previewFlushRef = useRef<() => void>(() => {});
   const onLinkHintRef = useRef(onLinkHint);
+  const onNoticeRef = useRef(onNotice);
   const onFocusRef = useRef(onFocus);
   const onExitRef = useRef(onExit);
   const linkHintShownRef = useRef(false);
@@ -64,6 +66,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
   interactiveRef.current = interactive;
   renamingRef.current = renaming;
   onLinkHintRef.current = onLinkHint;
+  onNoticeRef.current = onNotice;
   onFocusRef.current = onFocus;
   onExitRef.current = onExit;
 
@@ -142,23 +145,15 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
         onLinkHintRef.current?.(message);
       },
     });
-    // Ctrl+Shift+C / Ctrl+Shift+V: copy / paste. Without this xterm turns Ctrl+Shift+C into ^C and interrupts the running process.
-    terminal.attachCustomKeyEventHandler((event) => {
-      if (event.type !== "keydown" || !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return true;
-      const key = event.key.toLowerCase();
-      if (key === "c") {
-        event.preventDefault();
-        if (terminal.hasSelection()) void writeClipboard(terminal.getSelection());
-        return false;
-      }
-      if (key === "v") {
-        event.preventDefault();
-        void readClipboard().then((text) => {
-          if (text && !disposed) terminal.paste(text);
-        });
-        return false;
-      }
-      return true;
+    let disposed = false;
+    const clipboard = createTerminalClipboardController({
+      terminal,
+      host: hostRef.current,
+      isVisible: () => visibleRef.current,
+      isActive: () => activeRef.current,
+      acceptsInput: () => interactiveRef.current && (detailRef.current === undefined || detailRef.current === "near"),
+      notify: (message) => { (onNoticeRef.current ?? onLinkHintRef.current)?.(message); },
+      isDisposed: () => disposed,
     });
     const handleFocus = () => onFocusRef.current(sessionId);
     hostRef.current.addEventListener("focusin", handleFocus);
@@ -170,7 +165,6 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
     };
     hostRef.current.addEventListener("contextmenu", handleContextMenu);
 
-    let disposed = false;
     let outputAttachment: TerminalOutputAttachment | undefined;
     let previewTimer: number | null = null;
     let writeParsedListener: { dispose(): void } | null = null;
@@ -289,6 +283,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       if (!isTauri()) {
         terminal.writeln("Desktop runtime required. Launch this workspace with npm run tauri dev.");
         terminal.writeln("Rust and Cargo must be installed to start the Tauri application.");
+        clipboard.setInputReady();
         return;
       }
       // A hidden host has no size and the fit would read its "100%" width as 100 px, starting the shell about 11 columns wide.
@@ -315,6 +310,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
         sessionId,
         terminal,
         onExit: () => {
+          clipboard.markExited();
           terminal.writeln("\r\n[process exited]");
           onExitRef.current(sessionId);
         },
@@ -342,6 +338,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       terminal.onData((data) => {
         void queueInput(data);
       });
+      clipboard.setInputReady();
       fitAndSchedulePtyResize();
     };
     void initialize().catch((error: unknown) => {
@@ -429,6 +426,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       clearTerminalPreview(sessionId);
       if (resizeSyncRef.current === fitAndSchedulePtyResize) resizeSyncRef.current = () => {};
       outputAttachment?.dispose();
+      clipboard.dispose();
       hostRef.current?.removeEventListener("focusin", handleFocus);
       hostRef.current?.removeEventListener("contextmenu", handleContextMenu);
       releaseLegacy();

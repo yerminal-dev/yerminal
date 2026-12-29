@@ -41,7 +41,7 @@ import { tools, TOOL_GROUPS, type ToolId, type ToolGroupId } from "./features/wo
 import { useToolPanel, SIDEBAR_POPUP_SELECTOR } from "./features/workspace/useToolPanel";
 import { SIDEBAR_CENTER_MIN_PERCENT, sidebarDefaultPercent, sidebarMaxPercent, sidebarMinPercent } from "./features/workspace/sidebarWidth";
 import { WindowTitleBar } from "./shell/WindowTitleBar";
-import { useToast } from "./shell/useToast";
+import { useToast } from "./shell/useToast"; import { useClipboardShortcutFallback } from "./shell/useClipboardShortcutFallback";
 import { ToastNotice } from "./shell/ToastNotice";
 import { TerminalWorkspaceLayout } from "./features/terminal/TerminalWorkspaceLayout";
 import { agentPaneView } from "./features/agents/agentTerminals";
@@ -96,7 +96,7 @@ function App() {
   const terminalsRef = useRef(terminals);
   terminalsRef.current = terminals;
   const [editingTerminalId, setEditingTerminalId] = useState<string | null>(null);
-  const { toast, showToast, dismissToast } = useToast();
+  const { toast, showToast, dismissToast } = useToast(); useClipboardShortcutFallback(showToast);
   const [workspaceFolderRefresh, setWorkspaceFolderRefresh] = useState<{ root: string; path: string; nonce: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
@@ -442,7 +442,7 @@ function App() {
           {/* Full stage: the terminals stay mounted and running, only hidden. */}
           <div className="app-stage-terminals" hidden={stageMode?.mode === "full"}>
           <section className="terminal-surface" aria-label="Terminal workspace">
-            <TerminalWorkspaceLayout layout={agentPane.layout} focusedTerminalId={groupFocusedTerminalId} terminals={activeWorkspaceTerminals} visibleTerminalIds={agentPane.visibleIds} restoringTerminals={restoringTerminals} workspaceId={activeTerminalWorkspace?.id ?? ""} onDockToTiledLayout={dockTerminalToTiledLayout} onModeState={registerFloatingLayoutControl} activeTerminalId={terminalLayoutMode === "floating" ? activeTerminalId : agentPane.activeId} onLinkHint={showToast} onFocus={focusTerminalForLayout} onExit={handleTerminalExit} onClose={closeTerminal} onMove={moveTerminal} onResize={resizeLayoutSplit} groups={activeTerminalWorkspace?.groups ?? []} activeGroupId={activeTerminalWorkspace?.activeGroupId ?? ""} editingTerminalId={editingTerminalId} terminalNameDraft={terminalNameDraft} nameInputRef={terminalNameInputRef} onBeginRename={beginRenameTerminal} onChangeRenameDraft={setTerminalNameDraft} onSaveRename={saveTerminalName} onCancelRename={cancelTerminalRename} onRenameTerminalGroup={renameTerminalGroup} onMoveToGroup={moveTerminalToGroup} onSplit={(terminalId) => void splitActiveTerminal("horizontal", terminalId)} onToggleFocus={toggleTerminalFocus} />
+            <TerminalWorkspaceLayout layout={agentPane.layout} focusedTerminalId={groupFocusedTerminalId} terminals={activeWorkspaceTerminals} visibleTerminalIds={agentPane.visibleIds} restoringTerminals={restoringTerminals} workspaceId={activeTerminalWorkspace?.id ?? ""} onDockToTiledLayout={dockTerminalToTiledLayout} onModeState={registerFloatingLayoutControl} activeTerminalId={terminalLayoutMode === "floating" ? activeTerminalId : agentPane.activeId} onLinkHint={showToast} onNotice={showToast} onFocus={focusTerminalForLayout} onExit={handleTerminalExit} onClose={closeTerminal} onMove={moveTerminal} onResize={resizeLayoutSplit} groups={activeTerminalWorkspace?.groups ?? []} activeGroupId={activeTerminalWorkspace?.activeGroupId ?? ""} editingTerminalId={editingTerminalId} terminalNameDraft={terminalNameDraft} nameInputRef={terminalNameInputRef} onBeginRename={beginRenameTerminal} onChangeRenameDraft={setTerminalNameDraft} onSaveRename={saveTerminalName} onCancelRename={cancelTerminalRename} onRenameTerminalGroup={renameTerminalGroup} onMoveToGroup={moveTerminalToGroup} onSplit={(terminalId) => void splitActiveTerminal("horizontal", terminalId)} onToggleFocus={toggleTerminalFocus} />
             {(terminalLayoutMode === "floating" ? activeWorkspaceTerminalIds.length === 0 : agentPane.visibleIds.length === 0) && (workspaceFolders.length === 0 && activeWorkspaceTerminalIds.length === 0
               ? <WelcomeScreen onOpenFolder={() => void openFolderWorkspace()} onOpenWorkspace={() => setOpenWorkspaceOpen(true)} onNewTerminal={() => void addTerminalToActiveGroup()} recent={terminalWorkspaceState.workspaces.filter((workspace) => workspace.id !== activeTerminalWorkspace?.id && workspace.folderPaths.length > 0).sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0)).slice(0, 3).map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.rootPath, lastUsedAt: workspace.lastUsedAt }))} onOpenRecent={activateWorkspace} />
               : <div className="terminal-placeholder"><div className="welcome-title">Terminal group is empty</div><p>Add a terminal to get started.</p><button className="primary-button" onClick={() => void addTerminalToActiveGroup()} type="button">New Terminal</button></div>)}
