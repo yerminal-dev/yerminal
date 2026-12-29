@@ -67,7 +67,10 @@ fn a_redraw_does_not_end_a_quiet_stop_but_work_does() {
     assert!(host.queued_for(PARENT).is_empty(), "once per turn");
     host.set_waiting(&id, true);
     after(&host, 20);
-    assert!(host.queued_for(PARENT)[0].contains("stopped without a report"), "a real stop is still told");
+    assert!(
+        host.queued_for(PARENT)[0].contains("stopped without a report"),
+        "a real stop is still told"
+    );
 }
 
 #[test]
@@ -87,7 +90,12 @@ fn a_new_instruction_is_a_new_quiet_turn() {
 #[test]
 fn typing_a_menu_a_report_or_an_exit_keep_it_from_being_quiet() {
     let host = host();
-    let (typed, menu, reported, exited) = (connected(&host), connected(&host), connected(&host), connected(&host));
+    let (typed, menu, reported, exited) = (
+        connected(&host),
+        connected(&host),
+        connected(&host),
+        connected(&host),
+    );
     host.set_confirming(&menu, true);
     after(&host, 30);
     host.type_keys(&typed, false);
@@ -121,7 +129,10 @@ fn a_sub_agent_with_running_sub_agents_is_not_stopped() {
     host.set_confirming(&leaf, false);
     service::report(&host, &leaf, done("ok")).unwrap();
     after(&host, 19);
-    assert!(host.queued_for(PARENT).is_empty(), "counted from the end of the last one");
+    assert!(
+        host.queued_for(PARENT).is_empty(),
+        "counted from the end of the last one"
+    );
     host.advance(1);
     watcher::tick(&host);
     assert_eq!(view(&host, &middle)["stopped"], true);

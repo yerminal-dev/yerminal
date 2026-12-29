@@ -288,6 +288,7 @@ impl AgentRegistry {
             let agent = agents.iter_mut().find(|a| a.id == child).ok_or(RegistryError::NotASubAgent)?;
             agent.report = Some(report);
             agent.watch.stopped = None;
+            agent.watch.report_seen_by.clear();
             agent.watch.waiting_since = None;
             agent.watch.connected = true;
             agent.watch.silent_tool = false;

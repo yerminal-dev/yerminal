@@ -102,8 +102,14 @@ fn with_manager<T>(app: &tauri::AppHandle, work: impl FnOnce(&mut SessionManager
 
 fn caller_of(app: &tauri::AppHandle, pid: u32) -> Option<Caller> {
     let roots = with_manager(app, |m| m.session_roots())?;
-    let roots: Vec<TerminalRoot> =
-        roots.into_iter().map(|(id, pid, start_time)| TerminalRoot { id, pid, start_time }).collect();
+    let roots: Vec<TerminalRoot> = roots
+        .into_iter()
+        .map(|(id, pid, start_time)| TerminalRoot {
+            id,
+            pid,
+            start_time,
+        })
+        .collect();
     caller_for_pid(&roots, pid)
 }
 
@@ -138,7 +144,8 @@ impl AgentHost for tauri::AppHandle {
             return Ok(None);
         };
         let path = crate::terminal::sub_agent_path();
-        let executable = crate::terminal::resolve_sub_agent_program(&profile.command, path.as_deref())?;
+        let executable =
+            crate::terminal::resolve_sub_agent_program(&profile.command, path.as_deref())?;
         Ok(Some(ResolvedProfile {
             id: profile.id,
             args: profile.args,
@@ -162,9 +169,14 @@ impl AgentHost for tauri::AppHandle {
     }
 
     fn start(&self, spec: &StartSpec) -> Result<(), String> {
-        let mut options = SpawnOptions { env: spec.env.clone(), args: spec.args.clone() };
+        let mut options = SpawnOptions {
+            env: spec.env.clone(),
+            args: spec.args.clone(),
+        };
         // Asked before the manager lock is taken: the first start may wait for the shell.
-        if let Some(path) = crate::terminal::sub_agent_path().and_then(|path| path.into_string().ok()) {
+        if let Some(path) =
+            crate::terminal::sub_agent_path().and_then(|path| path.into_string().ok())
+        {
             options.env.push(("PATH".to_owned(), path));
         }
         let app = self.clone();

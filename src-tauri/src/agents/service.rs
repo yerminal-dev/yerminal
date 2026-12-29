@@ -164,6 +164,12 @@ pub fn views_read<H: AgentHost>(host: &H, parent: &str, records: &[AgentRecord])
         host.withdraw_line(parent, &stop_key(&record.id));
     }
     let registry = host.registry();
+    for record in records {
+        registry.stop_seen(parent, &record.id);
+        if let Some(report) = &record.report {
+            registry.report_seen(parent, &record.id, report);
+        }
+    }
     records
         .iter()
         .map(|record| {
@@ -206,12 +212,14 @@ pub fn read<H: AgentHost>(host: &H, parent: &str, id: &str, lines: Option<usize>
     };
     if record.watch.stopped.is_some() {
         host.withdraw_line(parent, &stop_key(id));
+        host.registry().stop_seen(parent, id);
     }
     Ok(json!({ "text": text }))
 }
 
 /// Types `text` into the sub-agent's terminal and submits it. The sub-agent then runs again: its
-/// report becomes `previous_report`, and its next report or stop is announced.
+/// report becomes `previous_report`, and its next report or stop is announced. A report the caller
+/// never got in a reply comes with this one, as `unread_report`.
 pub fn send<H: AgentHost>(host: &H, parent: &str, id: &str, text: &str) -> Result<Value, AgentError> {
     let record = host.registry().owned(parent, id)?;
     if record.status == AgentStatus::Exited || host.is_running(id) != Some(true) {
@@ -219,10 +227,13 @@ pub fn send<H: AgentHost>(host: &H, parent: &str, id: &str, text: &str) -> Resul
     }
     let registry = host.registry();
     // Before the line is typed: the answer to it may be reported before the write returns.
-    let undo = registry.instruct(id, host.now()).ok_or(AgentError::NotFound)?;
+    let undo = registry
+        .instruct(id, host.now())
+        .ok_or(AgentError::NotFound)?;
     if record.parent == parent && record.report.is_some() {
         host.withdraw_line(parent, id);
     }
+    let unread = undo.unread_report(parent).cloned();
     if let Err(error) = host.write_line(id, text) {
         registry.undo(id, undo);
         return Err(match error {
@@ -235,7 +246,11 @@ pub fn send<H: AgentHost>(host: &H, parent: &str, id: &str, text: &str) -> Resul
     if let Some(now) = registry.find(id).filter(|now| now.status != record.status) {
         host.emit(STATUS_EVENT, status_payload(&now));
     }
-    Ok(json!({ "sent": true }))
+    let mut reply = json!({ "sent": true });
+    if let Some(report) = unread {
+        reply["unread_report"] = json!(report);
+    }
+    Ok(reply)
 }
 
 /// What a closed descendant showed last: the kept text, or the screen it still had.

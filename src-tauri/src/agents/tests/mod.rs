@@ -5,11 +5,12 @@ mod closing;
 mod commands;
 mod limits;
 mod notices;
-mod quiet;
 mod permissions;
+mod quiet;
 mod reports;
 mod spawning;
 mod stops;
+mod told;
 mod turns;
 
 use super::fake::FakeHost;

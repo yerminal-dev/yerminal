@@ -25,7 +25,9 @@ pub fn tick<H: AgentHost>(host: &H) {
     let registry = host.registry();
     for id in registry.live_ids() {
         // Read first: an instruction that arrives during this pass voids what it sees.
-        let Some(before) = registry.find(&id) else { continue };
+        let Some(before) = registry.find(&id) else {
+            continue;
+        };
         let running = host.is_running(&id).unwrap_or(false);
         let waiting = running && host.is_waiting(&id);
         let confirming = waiting && host.is_confirming(&id);

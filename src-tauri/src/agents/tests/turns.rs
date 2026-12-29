@@ -20,7 +20,10 @@ fn a_send_after_a_report_starts_a_new_turn() {
     assert_eq!(view["status"], "running");
     assert_eq!(view.get("report"), None);
     assert_eq!(view["previous_report"]["summary"], "first");
-    assert_eq!(host.events_named(STATUS_EVENT).last().unwrap(), &json!({ "id": id, "status": "running" }));
+    assert_eq!(
+        host.events_named(STATUS_EVENT).last().unwrap(),
+        &json!({ "id": id, "status": "running" })
+    );
     assert!(host.queued_for(PARENT).is_empty());
     let reporter = host.clone();
     let child = id.clone();
@@ -78,7 +81,10 @@ fn a_line_that_was_not_typed_changes_nothing() {
     let id = spawn(&host, "t");
     service::report(&host, &id, done("old")).unwrap();
     host.state().line_error = Some(LineError::Confirming);
-    assert_eq!(service::send(&host, PARENT, &id, "x"), Err(AgentError::NeedsConfirmation));
+    assert_eq!(
+        service::send(&host, PARENT, &id, "x"),
+        Err(AgentError::NeedsConfirmation)
+    );
     let view = service::status(&host, PARENT, &id).unwrap();
     assert_eq!(view["status"], "reported");
     assert_eq!(view["report"]["summary"], "old");

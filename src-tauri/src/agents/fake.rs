@@ -141,7 +141,11 @@ impl FakeHost {
     /// The program in `terminal` prints a little now.
     pub fn print(&self, terminal: &str) {
         let now = self.now();
-        self.state().activities.entry(terminal.into()).or_default().last_output = Some(now);
+        self.state()
+            .activities
+            .entry(terminal.into())
+            .or_default()
+            .last_output = Some(now);
     }
 
     /// The program in `terminal` prints like a program at work now.
@@ -260,6 +264,8 @@ impl AgentHost for FakeHost {
             state.queued_late.push(key.into());
         }
         state.queued.retain(|(t, k, _)| !(t == terminal && k == key));
+        // As the real inbox does: a line queued anew was not typed yet.
+        state.typed.retain(|(t, k)| !(t == terminal && k == key));
         state.queued.push((terminal.into(), key.into(), line.into()));
         let due = state.report_on_queue.take_if(|(wanted, _, _)| wanted == key);
         drop(state);
@@ -293,7 +299,11 @@ impl AgentHost for FakeHost {
     }
 
     fn activity(&self, terminal: &str) -> Activity {
-        self.state().activities.get(terminal).copied().unwrap_or_default()
+        self.state()
+            .activities
+            .get(terminal)
+            .copied()
+            .unwrap_or_default()
     }
 
     fn emit(&self, event: &str, payload: Value) {

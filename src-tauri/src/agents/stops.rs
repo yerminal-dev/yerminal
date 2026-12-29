@@ -29,13 +29,20 @@ pub fn stop_key(id: &str) -> String {
 }
 
 fn stop_line(record: &AgentRecord) -> String {
-    let tool = if record.watch.silent_tool { format!(" {NO_TOOL_NOTE}") } else { String::new() };
+    let tool = if record.watch.silent_tool {
+        format!(" {NO_TOOL_NOTE}")
+    } else {
+        String::new()
+    };
     let name = typed_name(&record.name);
     let what = match record.watch.quiet_at {
         Some(_) => "has been quiet for 60 s without a report (it may still be working on something silent).",
         None => "stopped without a report.",
     };
-    format!("{name} {what}{tool} See its last output with agent_read ({}).", record.id)
+    format!(
+        "{name} {what}{tool} See its last output with agent_read ({}).",
+        record.id
+    )
 }
 
 /// One look at the running sub-agent `record`, taken before `waiting` and `confirming` were read.
@@ -44,8 +51,10 @@ pub fn watch<H: AgentHost>(host: &H, record: &AgentRecord, waiting: bool, confir
     let id = &record.id;
     let now = host.now();
     if registry.expire_report_tool(id, now, TOOL_GRACE) {
-        // A stop line that still waits says it, too.
-        if let Some(agent) = registry.find(id).filter(|agent| agent.watch.stopped.is_some()) {
+        // A stop line that still waits says it, too. A stop already told is not told again; the
+        // parent's next reply names the missing tool.
+        let untold = |agent: &AgentRecord| agent.watch.stopped.is_some() && !agent.watch.stop_told;
+        if let Some(agent) = registry.find(id).filter(untold) {
             if !host.line_typed(&agent.parent, &stop_key(id)) {
                 host.queue_line(&agent.parent, &stop_key(id), &stop_line(&agent));
             }
@@ -60,7 +69,10 @@ pub fn watch<H: AgentHost>(host: &H, record: &AgentRecord, waiting: bool, confir
     }
     let activity = host.activity(id);
     // A quiet stop stands until real work or input; a program that was quiet is not waiting.
-    let quiet_over = record.watch.quiet_at.is_some_and(|at| activity.last_work.max(activity.last_input) > Some(at));
+    let quiet_over = record
+        .watch
+        .quiet_at
+        .is_some_and(|at| activity.last_work.max(activity.last_input) > Some(at));
     let stands = record.watch.quiet_at.is_some() && !quiet_over;
     if confirming || busy_below || quiet_over {
         end(host, record);
@@ -74,7 +86,10 @@ pub fn watch<H: AgentHost>(host: &H, record: &AgentRecord, waiting: bool, confir
         }
     } else {
         end(host, record);
-        let since = [activity.last_output, activity.last_input].into_iter().flatten().fold(record.watch.idle_from, Instant::max);
+        let since = [activity.last_output, activity.last_input]
+            .into_iter()
+            .flatten()
+            .fold(record.watch.idle_from, Instant::max);
         if !record.watch.quiet_told && now.saturating_duration_since(since) >= QUIET_AFTER {
             announce(host, id, record.watch.turn, Some(now));
         }
@@ -90,13 +105,28 @@ fn end<H: AgentHost>(host: &H, record: &AgentRecord) {
 
 fn announce<H: AgentHost>(host: &H, id: &str, turn: u32, quiet_at: Option<Instant>) {
     let registry = host.registry();
-    let Some(mut agent) = registry.find(id).filter(|agent| agent.watch.stopped.is_none()) else { return };
+    let Some(mut agent) = registry
+        .find(id)
+        .filter(|agent| agent.watch.stopped.is_none())
+    else {
+        return;
+    };
     agent.watch.quiet_at = quiet_at;
     let text = host
         .screen(id)
-        .map(|source| last_lines(source.data.as_bytes(), source.cols, source.rows, LAST_TEXT_LINES))
+        .map(|source| {
+            last_lines(
+                source.data.as_bytes(),
+                source.cols,
+                source.rows,
+                LAST_TEXT_LINES,
+            )
+        })
         .unwrap_or_default();
-    let text: String = text.chars().filter(|c| *c == '\n' || !c.is_control()).collect();
+    let text: String = text
+        .chars()
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect();
     // Queued before the stop is recorded: a waiter it wakes reads it and withdraws the line.
     host.queue_line(&agent.parent, &stop_key(id), &stop_line(&agent));
     if registry.stop(id, turn, text, quiet_at).is_none() {

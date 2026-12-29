@@ -23,7 +23,8 @@
 //!   `parent` is the id of the terminal that started it.
 //! - `agent_read {id, lines?: 40}` -> `{text}`: the last `lines` (at most 200) lines of the screen,
 //!   as plain text.
-//! - `agent_send {id, text}` -> `{sent: true}`: types `text`, then Enter, while its program runs
+//! - `agent_send {id, text}` -> `{sent: true, unread_report?}` (the report the text replaces, when
+//!   the caller never got it in a reply): types `text`, then Enter, while its program runs
 //!   (`not_found` when it has ended, `needs_confirmation` when it shows a menu).
 //! - `agent_close {id}` -> `{closed: true}`: closes the sub-agent's terminal (running or finished)
 //!   and removes its row (`agent-closed`); afterwards the id is `not_found`. Its subtree closes
@@ -300,7 +301,9 @@ async fn agent_report<C: AgentHost>(ctx: C, params: Value) -> MethodResult {
 async fn agent_ready<C: AgentHost>(ctx: C, _params: Value) -> MethodResult {
     let pid = super::current_peer_pid();
     tokio::task::spawn_blocking(move || {
-        let terminal = pid.and_then(|pid| ctx.peer_terminal(pid)).ok_or(AgentError::NotInTerminal)?;
+        let terminal = pid
+            .and_then(|pid| ctx.peer_terminal(pid))
+            .ok_or(AgentError::NotInTerminal)?;
         ctx.registry().connect(&terminal);
         Ok::<_, AgentError>(serde_json::json!({ "accepted": true }))
     })

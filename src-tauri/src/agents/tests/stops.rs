@@ -42,7 +42,9 @@ fn stopped(host: &FakeHost, id: &str) -> bool {
 fn a_program_waiting_20_seconds_without_a_report_is_told_once() {
     let host = host();
     let id = waiting(&host);
-    let screen: String = (1..=30).map(|i| format!("row {i}\x1b[31m!\x1b[0m\r\n")).collect();
+    let screen: String = (1..=30)
+        .map(|i| format!("row {i}\x1b[31m!\x1b[0m\r\n"))
+        .collect();
     host.set_screen(&id, &format!("{screen}tab\there\u{9b}\r\n"), 40, 10);
     after(&host, 19);
     assert!(host.queued_for(PARENT).is_empty() && !stopped(&host, &id));
@@ -57,8 +59,14 @@ fn a_program_waiting_20_seconds_without_a_report_is_told_once() {
     assert_eq!(seen["stopped"], true);
     let text = seen["last_text"].as_str().unwrap();
     assert_eq!(text.lines().count(), 20);
-    assert!(text.lines().next().unwrap().starts_with("row 12!"), "{text}");
-    assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text:?}");
+    assert!(
+        text.lines().next().unwrap().starts_with("row 12!"),
+        "{text}"
+    );
+    assert!(
+        !text.chars().any(|c| c.is_control() && c != '\n'),
+        "{text:?}"
+    );
 }
 
 #[test]
@@ -141,7 +149,10 @@ fn typing_by_the_user_restarts_the_count() {
     assert!(stopped(&host, &id));
     host.type_keys(&id, true);
     watcher::tick(&host);
-    assert!(stopped(&host, &id) && host.queued_for(PARENT).len() == 1, "a draft is no work");
+    assert!(
+        stopped(&host, &id) && host.queued_for(PARENT).len() == 1,
+        "a draft is no work"
+    );
 }
 
 #[test]
@@ -158,7 +169,11 @@ fn a_nested_stop_goes_to_the_direct_parent() {
     assert_eq!(host.queued_for(&middle), [line(&leaf)]);
     assert!(host.queued_for(PARENT).is_empty());
     service::status(&host, PARENT, &leaf).unwrap();
-    assert_eq!(host.queued_for(&middle).len(), 1, "only the parent's own reading counts");
+    assert_eq!(
+        host.queued_for(&middle).len(),
+        1,
+        "only the parent's own reading counts"
+    );
 }
 
 #[test]
@@ -176,7 +191,12 @@ fn an_exit_during_the_count_is_told_as_an_exit() {
     after(&host, 15);
     host.set_running(&id, Some(false));
     after(&host, 30);
-    assert_eq!(host.queued_for(PARENT), [format!("t closed without a report. Read its screen with agent_read ({id}).")]);
+    assert_eq!(
+        host.queued_for(PARENT),
+        [format!(
+            "t closed without a report. Read its screen with agent_read ({id})."
+        )]
+    );
     assert!(!stopped(&host, &id));
 }
 
@@ -200,7 +220,12 @@ fn a_report_in_the_same_tick_wins() {
     host.state().report_on_queue = Some((format!("stop:{id}"), id.clone(), done("ok")));
     watcher::tick(&host);
     assert!(!stopped(&host, &id));
-    assert_eq!(host.queued_for(PARENT), [format!("t finished. Read its report with agent_status ({id}).")]);
+    assert_eq!(
+        host.queued_for(PARENT),
+        [format!(
+            "t finished. Read its report with agent_status ({id})."
+        )]
+    );
 }
 
 #[test]
@@ -209,10 +234,19 @@ fn a_report_after_the_stop_replaces_its_line() {
     let id = waiting(&host);
     after(&host, 20);
     service::report(&host, &id, done("ok")).unwrap();
-    assert_eq!(host.queued_for(PARENT), [format!("t finished. Read its report with agent_status ({id}).")]);
+    assert_eq!(
+        host.queued_for(PARENT),
+        [format!(
+            "t finished. Read its report with agent_status ({id})."
+        )]
+    );
     assert!(!stopped(&host, &id));
     after(&host, 60);
-    assert_eq!(host.queued_for(PARENT).len(), 1, "a reported agent does not stop");
+    assert_eq!(
+        host.queued_for(PARENT).len(),
+        1,
+        "a reported agent does not stop"
+    );
 }
 
 #[test]
@@ -240,7 +274,10 @@ fn a_program_without_the_report_tool_is_named_after_60_seconds() {
     assert_eq!(view(&host, &id)["can_report"], false);
     let reply = attach(&host, PARENT, json!({}));
     assert_eq!(reply["no_report_tool"][0]["id"], json!(id));
-    assert!(reply["no_report_tool"][0]["note"].as_str().unwrap().contains("has not connected"));
+    assert!(reply["no_report_tool"][0]["note"]
+        .as_str()
+        .unwrap()
+        .contains("has not connected"));
     assert_eq!(attach(&host, PARENT, json!({})), json!({}), "told once");
     host.set_waiting(&id, true);
     after(&host, 20);

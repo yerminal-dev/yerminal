@@ -173,7 +173,7 @@ It may also have `previous_report` (the report from before the newest `agent_sen
 | `agent_list` | `recursive` (boolean, default `true`: every descendant; `false`: only the direct sub-agents) | `{"agents": [agent]}`, oldest first |
 | `agent_status` | `id` | agent |
 | `agent_read` | `id`, `lines` (default 40, at most 200) | `{"text"}`: the last lines of the terminal as plain text |
-| `agent_send` | `id`, `text` | `{"sent": true}`; types `text`, then Enter as a separate write about 300 ms later. The text arrives as one line: line breaks and other control characters become spaces |
+| `agent_send` | `id`, `text` | `{"sent": true, "unread_report"?}`; types `text`, then Enter as a separate write about 300 ms later. The text arrives as one line: line breaks and other control characters become spaces |
 | `agent_close` | `id` | `{"closed": true}`; closes the sub-agent's terminal and forgets it; with a subtree, `agents` lists the closed descendants |
 | `agent_wait` | `ids` (default all direct sub-agents), `timeout_ms` (default and at most 55000) | `{"done": [agent], "running": [agent]}` |
 | `agent_report` | `status` (`done`, `blocked` or `failed`), `summary` (at most 8000 characters), `to` (an ancestor agent id; default the parent) | `{"accepted": true}` |
@@ -251,6 +251,11 @@ It may also have `previous_report` (the report from before the newest `agent_sen
 - `agent_send` starts a new turn: the sub-agent is `running` again, its report becomes
   `previous_report` and `stopped` goes, and the next report or stop is announced again. When nothing
   could be typed, nothing changes.
+- The line about a report that was still queued for the caller is withdrawn by `agent_send`. So
+  that nothing gets lost, a report the caller never got in an `agent_*` result (also one whose line
+  was already typed) comes once with the `agent_send` result, as `unread_report`.
+- A stop its parent was already told of, by the typed line or in a result, is not told again when
+  the 60 seconds for the report tool end afterwards; the next result names it in `no_report_tool`.
 - No sub-agent is ever closed on a timer.
 - `agent_read` still answers after the sub-agent exited: the last lines its terminal showed.
 - `agent_send` to a sub-agent whose program has ended fails with `not_found`, and one that
