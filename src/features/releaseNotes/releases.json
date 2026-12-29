@@ -2,8 +2,8 @@
   "repository": "https://github.com/yerminal-dev/yerminal",
   "releases": [
     {
-      "version": "1.1.3",
-      "date": null,
+      "version": "1.2.1",
+      "date": "2026-12-29",
       "issues": [
         { "number": 97, "title": "Editor dirty indicator remains set after undoing to saved content" },
         { "number": 203, "title": "Linux: background processes survive when their terminal is closed" },
@@ -30,8 +30,13 @@
         { "number": 225, "title": "New terminal dialog: Enter does not open from the \"Run command\" field" },
         { "number": 226, "title": "Keyboard shortcuts still act behind an open confirmation dialog" },
         { "number": 228, "title": "Apps panel on GNOME Wayland: ask before installing the shell extension, and allow it later from Settings" },
-        { "number": 229, "title": "Free layout: a zoomable space where each terminal card grows into its terminal" },
-        { "number": 230, "title": "OpenCode sub-agents cannot report back at the ask permission level" }
+        { "number": 229, "title": "feat(terminal): zoomable overview where each card grows into its terminal" },
+        { "number": 230, "title": "OpenCode sub-agents cannot report back at the ask permission level" },
+        { "number": 231, "title": "Free layout: zoom the orbit view with Ctrl+wheel" },
+        { "number": 232, "title": "Sub-agents: tell the parent when one stops without a report" },
+        { "number": 233, "title": "Linux: sub-agents do not get the PATH of the user's shell" },
+        { "number": 234, "title": "Settings: one page for Yerminal's MCP servers" },
+        { "number": 235, "title": "Settings: defaults for sub-agents" }
       ]
     },
     {

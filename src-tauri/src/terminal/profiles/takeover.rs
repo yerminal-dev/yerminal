@@ -20,7 +20,7 @@ const CURRENT: &str = include_str!("../../../agents.toml");
 const RELEASED: &str = include_str!("../../../agents-released.sha256");
 /// The last release. Its bundled text must be listed (a test checks it).
 #[cfg_attr(not(test), allow(dead_code))]
-pub const LAST_RELEASE: &str = "v0.8.9-build.13";
+pub const LAST_RELEASE: &str = "v1.2.1-build.14";
 
 /// What [`take_over_bundled`] did.
 #[derive(Debug, PartialEq, Eq)]

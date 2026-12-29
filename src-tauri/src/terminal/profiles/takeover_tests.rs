@@ -45,7 +45,7 @@ fn the_last_release_is_listed() {
 #[test]
 fn the_earlier_fixture_is_listed_under_the_release_that_last_carried_it() {
     assert_eq!(listed(EARLIER), Some("v0.7.2-build.12"));
-    assert_eq!(listed(CURRENT), None, "the current text is not a released one yet");
+    assert_ne!(listed(CURRENT), listed(EARLIER), "the current text is not the earlier one");
 }
 
 #[test]

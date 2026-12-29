@@ -4,3 +4,4 @@
 # (sha256sum of the file in the release commit) and move LAST_RELEASE in takeover.rs to that release.
 52964424457e291168bbd29563f1fea5c202c534234a68598424f616b7ad5331 v0.7.2-build.12
 301ae1b0f9a35ab6303ae11b40175c217044bac3b3c32f192d0872b15fb42cef v0.8.9-build.13
+03d7f5785fb7ff1779304c86d3d4aa39d1b3767038f456bc39ea11bcc8a590fb v1.2.1-build.14
