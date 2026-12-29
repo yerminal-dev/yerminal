@@ -19,6 +19,15 @@ pub struct ScreenSource {
     pub rows: u16,
 }
 
+/// What the user last did in a session.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct InputState {
+    /// The program waits, but text the user did not submit is in its input box.
+    pub held: bool,
+    /// When the user, or a line that started a new turn, last wrote to it.
+    pub last_input: Option<Instant>,
+}
+
 /// Longest wait for a line to be written; one that is still queued then (a terminal that reads
 /// nothing) counts as accepted.
 const LINE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -165,6 +174,11 @@ impl SessionManager {
     /// Whether the program in the session waits for input.
     pub fn is_waiting(&self, id: &str) -> bool {
         self.sessions.get(id).is_some_and(|session| session.attention.waiting())
+    }
+
+    /// See [`InputState`]; the default when there is no such session.
+    pub fn input_state(&self, id: &str) -> InputState {
+        self.sessions.get(id).map(|session| session.attention.input_state()).unwrap_or_default()
     }
 
     /// Whether the program in the session shows a menu that waits for a choice.

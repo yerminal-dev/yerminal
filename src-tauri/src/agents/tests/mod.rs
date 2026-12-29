@@ -8,6 +8,8 @@ mod notices;
 mod permissions;
 mod reports;
 mod spawning;
+mod stops;
+mod turns;
 
 use super::fake::FakeHost;
 use super::host::AgentHost;

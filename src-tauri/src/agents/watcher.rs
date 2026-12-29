@@ -1,6 +1,6 @@
 //! Follows the running sub-agents: whether each still runs or waits for input. A status change
 //! emits `agent-status`; an exit without a report also queues a notice for the parent, and so
-//! does a program that waits for a confirmation.
+//! does a program that waits for a confirmation or stopped without a report (see [`stops`]).
 
 use std::time::Duration;
 
@@ -8,6 +8,7 @@ use super::host::AgentHost;
 use super::notices;
 use super::screen::{last_lines, MAX_LINES};
 use super::service::{report_line, status_payload, STATUS_EVENT};
+use super::stops;
 
 const TICK: Duration = Duration::from_secs(1);
 
@@ -23,9 +24,17 @@ pub fn spawn_watcher(app: tauri::AppHandle) {
 pub fn tick<H: AgentHost>(host: &H) {
     let registry = host.registry();
     for id in registry.live_ids() {
+        // Read first: an instruction that arrives during this pass voids what it sees.
+        let Some(before) = registry.find(&id) else { continue };
         let running = host.is_running(&id).unwrap_or(false);
         let waiting = running && host.is_waiting(&id);
-        notices::confirm(host, &id, waiting && host.is_confirming(&id));
+        let confirming = waiting && host.is_confirming(&id);
+        notices::confirm(host, &id, confirming);
+        if running {
+            stops::watch(host, &before, waiting, confirming);
+        } else {
+            host.withdraw_line(&before.parent, &stops::stop_key(&id));
+        }
         let final_text = if running {
             None
         } else {

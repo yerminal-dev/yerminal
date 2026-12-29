@@ -164,6 +164,8 @@ An agent object is `{"id", "name", "tool", "status", "started_at", "depth", "par
 terminal), `reported` and `exited`, `depth` is 1 for a sub-agent of a
 terminal and grows by one per level, `parent` is the id of the terminal that started it, and
 `report` is `{"status": "done" | "blocked" | "failed", "summary"}` once the sub-agent reported.
+It may also have `previous_report` (the report from before the newest `agent_send`), `stopped`
+(`true`) with `last_text` (see below) and `can_report` (only ever `false`).
 
 | Method | Params | Result |
 | --- | --- | --- |
@@ -175,6 +177,7 @@ terminal and grows by one per level, `parent` is the id of the terminal that sta
 | `agent_close` | `id` | `{"closed": true}`; closes the sub-agent's terminal and forgets it; with a subtree, `agents` lists the closed descendants |
 | `agent_wait` | `ids` (default all direct sub-agents), `timeout_ms` (default and at most 55000) | `{"done": [agent], "running": [agent]}` |
 | `agent_report` | `status` (`done`, `blocked` or `failed`), `summary` (at most 8000 characters), `to` (an ancestor agent id; default the parent) | `{"accepted": true}` |
+| `agent_ready` | none | `{"accepted": true}`; sent once by the MCP server when it starts. An app without it answers `unknown_method` |
 
 - `agent_spawn` starts the agent profile in a new terminal with the task as its first prompt, as
   one line, followed by a note to call `agent_report` when done. A task that would make the command
@@ -208,8 +211,8 @@ terminal and grows by one per level, `parent` is the id of the terminal that sta
   once when none of them is unfinished, and otherwise after `timeout_ms`. In the terminal at the top
   of a tree it also returns when a sub-agent further down opens, and in any parent when a direct
   sub-agent begins to wait for a confirmation, so `done` may be empty: read `new_descendants` and
-  `needs_confirmation` and wait again. `done` holds the watched sub-agents that reported or exited,
-  `running` the rest.
+  `needs_confirmation` and wait again. `done` holds the watched sub-agents that reported, stopped
+  or exited, `running` the rest.
 - When a sub-agent opens an agent, the terminal at the top of the tree is told once: its next
   successful `agent_*` result has `new_descendants`, a list of `{"id", "name", "tool", "parent",
   "depth"}` (absent when there is nothing new), or, within a second or two even while it is busy, the line
@@ -222,6 +225,21 @@ terminal and grows by one per level, `parent` is the id of the terminal that sta
   never answers such a menu. It is recognized by its look (a marked choice above a key hint like
   `enter to confirm`); a program that draws it another way counts as `waiting` after 12 seconds of
   silence, but is not protected from typed lines.
+- A sub-agent whose program has waited for input for 20 seconds without a break, shows no menu and
+  has not reported since its last instruction has stopped: it gets `stopped` and `last_text` (the
+  last 20 lines of its screen, without control characters), `agent_wait` counts it as done, and its
+  parent gets the line `<name> stopped without a report. See its last output with agent_read
+  (<id>).` once per stop. The line is withdrawn when the parent reads the sub-agent or the program
+  goes on. What the user types in that terminal starts the 20 seconds anew. Whether a program waits
+  is told by the same signals as for notifications; one that works silently is not waiting.
+- A sub-agent whose program called neither `agent_ready` nor another `agent_*` method within 60
+  seconds of its start gets `can_report` `false`. Its parent is told once, with `no_report_tool`, a
+  list of `{"id", "name", "note"}`, in its next `agent_*` result, and a stop line says that the
+  program has not connected the report tool.
+- `agent_send` starts a new turn: the sub-agent is `running` again, its report becomes
+  `previous_report` and `stopped` goes, and the next report or stop is announced again. When nothing
+  could be typed, nothing changes.
+- No sub-agent is ever closed on a timer.
 - `agent_read` still answers after the sub-agent exited: the last lines its terminal showed.
 - `agent_send` to a sub-agent whose program has ended fails with `not_found`, and one that
   shows a menu with `needs_confirmation`; nothing is typed. For a program that just started it waits

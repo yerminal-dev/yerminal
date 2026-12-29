@@ -11,9 +11,10 @@ use super::command;
 use super::host::{AgentHost, StartSpec};
 use super::notices;
 use super::permission::{Level, NotAllowed};
-use super::registry::{AgentRecord, AgentStatus, RegistryError, Report, ReportStatus};
+use super::registry::{AgentRecord, AgentStatus, RegistryError, Report, ReportStatus, Watch};
 use super::screen::{last_lines, DEFAULT_LINES, MAX_LINES};
 use super::spawn::display_name;
+use super::stops::stop_key;
 use super::typed::typed_name;
 use super::AgentError;
 use crate::terminal::LineError;
@@ -124,6 +125,8 @@ pub fn spawn<H: AgentHost>(host: &H, parent: &str, request: SpawnRequest) -> Res
         started_at: now_ms(),
         status: AgentStatus::Running,
         report: None,
+        previous_report: None,
+        watch: Watch::new(host.now()),
         final_text: None,
     };
     registry.add(record.clone(), &host.limits())?;
@@ -156,6 +159,9 @@ pub fn spawn<H: AgentHost>(host: &H, parent: &str, request: SpawnRequest) -> Res
 pub fn views_read<H: AgentHost>(host: &H, parent: &str, records: &[AgentRecord]) -> Vec<Value> {
     for record in records.iter().filter(|r| r.finished()) {
         host.withdraw_line(parent, &record.id);
+    }
+    for record in records.iter().filter(|r| r.watch.stopped.is_some()) {
+        host.withdraw_line(parent, &stop_key(&record.id));
     }
     let registry = host.registry();
     records
@@ -198,20 +204,37 @@ pub fn read<H: AgentHost>(host: &H, parent: &str, id: &str, lines: Option<usize>
             all[all.len().saturating_sub(lines)..].join("\n")
         }
     };
+    if record.watch.stopped.is_some() {
+        host.withdraw_line(parent, &stop_key(id));
+    }
     Ok(json!({ "text": text }))
 }
 
-/// Types `text` into the sub-agent's terminal and submits it.
+/// Types `text` into the sub-agent's terminal and submits it. The sub-agent then runs again: its
+/// report becomes `previous_report`, and its next report or stop is announced.
 pub fn send<H: AgentHost>(host: &H, parent: &str, id: &str, text: &str) -> Result<Value, AgentError> {
     let record = host.registry().owned(parent, id)?;
     if record.status == AgentStatus::Exited || host.is_running(id) != Some(true) {
         return Err(AgentError::AgentEnded);
     }
-    host.write_line(id, text).map_err(|error| match error {
-        LineError::NotRunning => AgentError::AgentEnded,
-        LineError::Confirming => AgentError::NeedsConfirmation,
-        LineError::Failed(message) => AgentError::Internal(message),
-    })?;
+    let registry = host.registry();
+    // Before the line is typed: the answer to it may be reported before the write returns.
+    let undo = registry.instruct(id).ok_or(AgentError::NotFound)?;
+    if record.parent == parent && record.report.is_some() {
+        host.withdraw_line(parent, id);
+    }
+    if let Err(error) = host.write_line(id, text) {
+        registry.undo(id, undo);
+        return Err(match error {
+            LineError::NotRunning => AgentError::AgentEnded,
+            LineError::Confirming => AgentError::NeedsConfirmation,
+            LineError::Failed(message) => AgentError::Internal(message),
+        });
+    }
+    host.withdraw_line(&record.parent, &stop_key(id));
+    if let Some(now) = registry.find(id).filter(|now| now.status != record.status) {
+        host.emit(STATUS_EVENT, status_payload(&now));
+    }
     Ok(json!({ "sent": true }))
 }
 
@@ -264,7 +287,7 @@ pub fn close<H: AgentHost>(host: &H, caller: &str, id: &str) -> Result<Value, Ag
     Ok(reply)
 }
 
-/// `agent_wait`: `{done: [agent], running: [agent]}` once a watched sub-agent finishes,
+/// `agent_wait`: `{done: [agent], running: [agent]}` once a watched sub-agent finishes or stops,
 /// a sub-agent further down opens, one of `parent` waits for a confirmation (see [`notices`]) or
 /// `timeout` passes.
 pub async fn wait<H: AgentHost>(
@@ -317,6 +340,7 @@ pub fn report_to<H: AgentHost>(host: &H, child: &str, report: Report, to: Option
     let reader = to.unwrap_or(&announced.parent);
     host.queue_line(reader, child, &report_line(&announced));
     let record = registry.report(child, report).inspect_err(|_| host.withdraw_line(reader, child))?;
+    host.withdraw_line(&record.parent, &stop_key(child));
     host.emit(STATUS_EVENT, status_payload(&record));
     Ok(json!({ "accepted": true }))
 }

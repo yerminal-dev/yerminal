@@ -2,14 +2,15 @@
 //! tests use a fake.
 
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde_json::Value;
 use tauri::{Emitter, Manager};
 
 use super::permission::{Level, PermissionArgs, PermissionEnv};
 use super::registry::{AgentRegistry, Limits};
-use crate::terminal::caller::{caller_for_pid, TerminalRoot};
-use crate::terminal::{LineError, ScreenSource, SessionManager, SpawnOptions};
+use crate::terminal::caller::{caller_for_pid, Caller, TerminalRoot};
+use crate::terminal::{InputState, LineError, ScreenSource, SessionManager, SpawnOptions};
 
 /// Terminal size a sub-agent starts with; the page resizes it once it shows the terminal.
 pub const START_COLS: u16 = 120;
@@ -56,6 +57,17 @@ pub trait AgentHost: Clone + Send + Sync + 'static {
     }
     /// The terminal the process `pid` runs in.
     fn terminal_of(&self, pid: u32) -> Option<String>;
+    /// Like [`Self::terminal_of`], for a call that says nothing about the program's screen: the
+    /// terminal is not marked as started.
+    fn peer_terminal(&self, pid: u32) -> Option<String> {
+        self.terminal_of(pid)
+    }
+    /// The clock the stop and report-tool delays are measured on.
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+    /// What the user last did in the terminal.
+    fn input_state(&self, terminal: &str) -> InputState;
     /// The profile `tool`; `Ok(None)` when there is none.
     fn resolve_profile(&self, tool: &str) -> Result<Option<ResolvedProfile>, String>;
     /// The folder the terminal started in.
@@ -88,6 +100,13 @@ fn with_manager<T>(app: &tauri::AppHandle, work: impl FnOnce(&mut SessionManager
     Some(work(&mut guard))
 }
 
+fn caller_of(app: &tauri::AppHandle, pid: u32) -> Option<Caller> {
+    let roots = with_manager(app, |m| m.session_roots())?;
+    let roots: Vec<TerminalRoot> =
+        roots.into_iter().map(|(id, pid, start_time)| TerminalRoot { id, pid, start_time }).collect();
+    caller_for_pid(&roots, pid)
+}
+
 impl AgentHost for tauri::AppHandle {
     fn registry(&self) -> Arc<AgentRegistry> {
         match self.try_state::<Arc<AgentRegistry>>() {
@@ -101,12 +120,17 @@ impl AgentHost for tauri::AppHandle {
     }
 
     fn terminal_of(&self, pid: u32) -> Option<String> {
-        let roots = with_manager(self, |m| m.session_roots())?;
-        let roots: Vec<TerminalRoot> =
-            roots.into_iter().map(|(id, pid, start_time)| TerminalRoot { id, pid, start_time }).collect();
-        let caller = caller_for_pid(&roots, pid)?;
+        let caller = caller_of(self, pid)?;
         with_manager(self, |m| m.remember_agent(&caller.terminal, &caller.agent));
         Some(caller.terminal)
+    }
+
+    fn peer_terminal(&self, pid: u32) -> Option<String> {
+        caller_of(self, pid).map(|caller| caller.terminal)
+    }
+
+    fn input_state(&self, terminal: &str) -> InputState {
+        with_manager(self, |m| m.input_state(terminal)).unwrap_or_default()
     }
 
     fn resolve_profile(&self, tool: &str) -> Result<Option<ResolvedProfile>, String> {

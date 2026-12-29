@@ -10,6 +10,7 @@ pub mod registry;
 pub mod screen;
 pub mod service;
 pub mod spawn;
+pub mod stops;
 pub mod typed;
 pub mod watcher;
 

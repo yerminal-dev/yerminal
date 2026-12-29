@@ -199,6 +199,15 @@ impl AttentionTracker {
         self.waiting
     }
 
+    /// Whether the program waited when the user began a draft that is still there.
+    pub(crate) fn held(&self) -> bool {
+        self.paused
+    }
+
+    pub(crate) fn last_input(&self) -> Option<Instant> {
+        self.last_input
+    }
+
     /// A line was typed for the waiting program; it is busy again until the next transition.
     pub(crate) fn clear_waiting(&mut self) {
         self.waiting = false;

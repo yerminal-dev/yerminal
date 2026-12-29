@@ -23,7 +23,7 @@ mod idle;
 mod reap;
 #[cfg(test)]
 use reap::reap_all_bounded;
-pub use agent::{resolve_agent_directory, resolve_agent_program, ScreenSource};
+pub use agent::{resolve_agent_directory, resolve_agent_program, InputState, ScreenSource};
 pub use reap::{close_session, reap_all_on_exit, PendingKill};
 
 pub(super) struct TerminalSession {
