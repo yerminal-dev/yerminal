@@ -10,7 +10,7 @@ use tauri::{Emitter, Manager};
 use super::permission::{Level, PermissionArgs, PermissionEnv};
 use super::registry::{AgentRegistry, Limits};
 use crate::terminal::caller::{caller_for_pid, Caller, TerminalRoot};
-use crate::terminal::{InputState, LineError, ScreenSource, SessionManager, SpawnOptions};
+use crate::terminal::{Activity, LineError, ScreenSource, SessionManager, SpawnOptions};
 
 /// Terminal size a sub-agent starts with; the page resizes it once it shows the terminal.
 pub const START_COLS: u16 = 120;
@@ -67,7 +67,7 @@ pub trait AgentHost: Clone + Send + Sync + 'static {
         Instant::now()
     }
     /// What the user last did in the terminal.
-    fn input_state(&self, terminal: &str) -> InputState;
+    fn activity(&self, terminal: &str) -> Activity;
     /// The profile `tool`; `Ok(None)` when there is none.
     fn resolve_profile(&self, tool: &str) -> Result<Option<ResolvedProfile>, String>;
     /// The folder the terminal started in.
@@ -129,8 +129,8 @@ impl AgentHost for tauri::AppHandle {
         caller_of(self, pid).map(|caller| caller.terminal)
     }
 
-    fn input_state(&self, terminal: &str) -> InputState {
-        with_manager(self, |m| m.input_state(terminal)).unwrap_or_default()
+    fn activity(&self, terminal: &str) -> Activity {
+        with_manager(self, |m| m.activity(terminal)).unwrap_or_default()
     }
 
     fn resolve_profile(&self, tool: &str) -> Result<Option<ResolvedProfile>, String> {

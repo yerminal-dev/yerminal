@@ -40,6 +40,8 @@ pub(crate) struct AttentionTracker {
     burst_bytes: usize,
     last_output: Option<Instant>,
     last_input: Option<Instant>,
+    /// When output last amounted to a busy burst; kept across input.
+    last_work: Option<Instant>,
 }
 
 impl Default for AttentionTracker {
@@ -56,6 +58,7 @@ impl Default for AttentionTracker {
             burst_bytes: 0,
             last_output: None,
             last_input: None,
+            last_work: None,
         }
     }
 }
@@ -110,7 +113,11 @@ impl AttentionTracker {
         let span = self
             .burst_start
             .map_or(Duration::ZERO, |start| now.saturating_duration_since(start));
-        if !self.busy && self.burst_bytes >= BUSY_MIN_BYTES && span >= BUSY_MIN_SPAN {
+        let working = self.burst_bytes >= BUSY_MIN_BYTES && span >= BUSY_MIN_SPAN;
+        if working {
+            self.last_work = Some(now);
+        }
+        if !self.busy && working {
             self.busy = true;
             self.starting = false;
             self.waiting = false;
@@ -202,6 +209,10 @@ impl AttentionTracker {
     /// Whether the program waited when the user began a draft that is still there.
     pub(crate) fn held(&self) -> bool {
         self.paused
+    }
+
+    pub(crate) fn last_work(&self) -> Option<Instant> {
+        self.last_work
     }
 
     pub(crate) fn last_input(&self) -> Option<Instant> {

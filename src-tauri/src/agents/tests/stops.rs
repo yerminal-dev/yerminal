@@ -234,6 +234,7 @@ fn a_program_without_the_report_tool_is_named_after_60_seconds() {
     after(&host, 59);
     assert_eq!(view(&host, &id).get("can_report"), None);
     assert_eq!(attach(&host, PARENT, json!({})), json!({}));
+    host.print(&id);
     host.advance(1);
     watcher::tick(&host);
     assert_eq!(view(&host, &id)["can_report"], false);

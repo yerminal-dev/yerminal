@@ -186,8 +186,8 @@ It may also have `previous_report` (the report from before the newest `agent_sen
   `max_live_per_parent` sub-agents (`[limits]`, default 16) with `limit_reached` (exited ones do not
   count).
 - On Linux and macOS the sub-agent starts without a shell, so the app asks the user's shell for its
-  PATH once per run (`$SHELL` if it is bash, zsh, fish or sh, else `/bin/bash`; interactive login
-  shell, no terminal, 5 seconds at most). The sub-agent's PATH, also used to find its program, is
+  PATH once per run: the shell new terminals start (zsh or bash), started the way they start it
+  (interactive, not a login shell), with no terminal, 5 seconds at most. The sub-agent's PATH, also used to find its program, is
   that PATH followed by the missing entries of the app's own, absolute entries only. If the shell
   gives none in time, the app's own PATH stays. No other variable is taken over.
 - `model` is 1 to 64 characters of `A-Z a-z 0-9 . _ : / @ -` and does not start with `-`. It goes
@@ -237,6 +237,13 @@ It may also have `previous_report` (the report from before the newest `agent_sen
   (<id>).` once per stop. The line is withdrawn when the parent reads the sub-agent or the program
   goes on. What the user types in that terminal starts the 20 seconds anew. Whether a program waits
   is told by the same signals as for notifications; one that works silently is not waiting.
+- A turn too small or short for those signals is covered for sub-agents only: 60 seconds without
+  output or input, counted from the start of the turn, also makes it `stopped`, with the line `<name>
+  has been quiet for 60 s without a report (it may still be working on something silent). See its
+  last output with agent_read (<id>).`, at most once per turn. It stands until the program does real
+  work (at least 2 kB of output over 2 seconds) or gets input; a redraw does not end it.
+- A sub-agent whose own sub-agents still run is never `stopped`; both times are counted from when the
+  last of them has finished (reported, stopped or exited).
 - A sub-agent whose program called neither `agent_ready` nor another `agent_*` method within 60
   seconds of its start gets `can_report` `false`. Its parent is told once, with `no_report_tool`, a
   list of `{"id", "name", "note"}`, in its next `agent_*` result, and a stop line says that the

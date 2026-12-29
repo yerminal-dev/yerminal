@@ -5,6 +5,7 @@ mod closing;
 mod commands;
 mod limits;
 mod notices;
+mod quiet;
 mod permissions;
 mod reports;
 mod spawning;

@@ -172,16 +172,32 @@ fn a_redrawing_program_never_waits_and_unsent_text_is_held() {
         attention.observe_output("s1", &"x".repeat(100));
         attention.settle(start + Duration::from_secs(1));
     }
-    assert!(!attention.waiting() && !attention.input_state().held);
+    assert!(!attention.waiting() && !attention.activity().held);
     attention.observe_output("s1", "\x1b]9;ready\x07");
     assert!(attention.waiting());
-    assert_eq!(attention.input_state().last_input, None);
+    assert_eq!(attention.activity().last_input, None);
     attention.observe_input("h");
-    assert!(!attention.waiting() && attention.input_state().held);
+    assert!(!attention.waiting() && attention.activity().held);
     attention.observe_input("\x7f");
-    assert!(attention.waiting() && !attention.input_state().held);
+    assert!(attention.waiting() && !attention.activity().held);
     attention.observe_input("h");
     attention.observe_input("\r");
-    assert!(!attention.waiting() && !attention.input_state().held);
-    assert!(attention.input_state().last_input.is_some());
+    assert!(!attention.waiting() && !attention.activity().held);
+    assert!(attention.activity().last_input.is_some());
+}
+
+#[test]
+fn only_output_like_a_programs_work_counts_as_work() {
+    let attention = SessionAttention::new(true);
+    attention.observe_output("s1", &"x".repeat(100));
+    assert!(attention.activity().last_output.is_some());
+    assert_eq!(attention.activity().last_work, None, "a little output is no work");
+    let tracker = &mut AttentionTracker::default();
+    let start = Instant::now();
+    tracker.on_output(start, 2048);
+    assert_eq!(tracker.last_work(), None);
+    tracker.on_output(start + Duration::from_secs(2), 10);
+    assert_eq!(tracker.last_work(), Some(start + Duration::from_secs(2)));
+    tracker.on_output(start + Duration::from_secs(60), 10);
+    assert_eq!(tracker.last_work(), Some(start + Duration::from_secs(2)), "a redraw is no work");
 }

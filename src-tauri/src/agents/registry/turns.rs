@@ -17,6 +17,13 @@ pub struct Watch {
     pub waiting_since: Option<Instant>,
     /// The last lines of its screen, when it stopped without a report.
     pub stopped: Option<String>,
+    /// When it was told as stopped for being quiet, not for waiting.
+    pub quiet_at: Option<Instant>,
+    /// It was told as quiet in this turn.
+    pub quiet_told: bool,
+    /// Quiet is not counted from before this: the start of the turn, or the end of its last
+    /// running sub-agent.
+    pub idle_from: Instant,
     /// Its program called the app, so it has the report tool.
     pub connected: bool,
     /// It did not connect in time.
@@ -32,6 +39,9 @@ impl Watch {
             turn: 0,
             waiting_since: None,
             stopped: None,
+            quiet_at: None,
+            quiet_told: false,
+            idle_from: started,
             connected: false,
             silent_tool: false,
             tool_told: false,
@@ -102,21 +112,30 @@ impl AgentRegistry {
         self.with(id, |agent| agent.watch.waiting_since = None);
     }
 
+    /// Sub-agents of `id` still run at `now`: neither wait nor quiet is counted until they are done.
+    pub fn defer(&self, id: &str, now: Instant) {
+        self.with(id, |agent| agent.watch.idle_from = now);
+    }
+
     /// The program of `id` goes on; true when it had stopped.
     pub fn resume(&self, id: &str) -> bool {
         self.with(id, |agent| {
             agent.watch.waiting_since = None;
+            agent.watch.quiet_at = None;
             agent.watch.stopped.take().is_some()
         })
         .unwrap_or(false)
     }
 
-    /// Records that `id` stopped, unless it reported, exited or got an instruction after `turn`.
-    pub fn stop(&self, id: &str, turn: u32, last_text: String) -> Option<AgentRecord> {
+    /// Records that `id` stopped (`quiet_at`: as quiet), unless it reported, exited or got an
+    /// instruction after `turn`.
+    pub fn stop(&self, id: &str, turn: u32, last_text: String, quiet_at: Option<Instant>) -> Option<AgentRecord> {
         let record = self.with(id, |agent| {
             let current = agent.watch.turn == turn && agent.report.is_none() && agent.status != AgentStatus::Exited;
             current.then(|| {
                 agent.watch.stopped = Some(last_text);
+                agent.watch.quiet_at = quiet_at;
+                agent.watch.quiet_told |= quiet_at.is_some();
                 agent.clone()
             })
         })??;
@@ -124,8 +143,8 @@ impl AgentRegistry {
         Some(record)
     }
 
-    /// A new instruction for `id`: it runs again and its report becomes the previous one.
-    pub fn instruct(&self, id: &str) -> Option<Undo> {
+    /// A new instruction for `id` at `now`: it runs again and its report becomes the previous one.
+    pub fn instruct(&self, id: &str, now: Instant) -> Option<Undo> {
         self.with(id, |agent| {
             let undo = Undo {
                 turn: agent.watch.turn.wrapping_add(1),
@@ -136,6 +155,9 @@ impl AgentRegistry {
             };
             agent.watch.turn = undo.turn;
             agent.watch.waiting_since = None;
+            agent.watch.quiet_at = None;
+            agent.watch.quiet_told = false;
+            agent.watch.idle_from = now;
             if let Some(report) = agent.report.take() {
                 agent.previous_report = Some(report);
                 agent.status = AgentStatus::Running;

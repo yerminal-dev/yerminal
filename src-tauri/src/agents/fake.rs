@@ -9,7 +9,7 @@ use serde_json::Value;
 use super::host::{AgentHost, ResolvedProfile, StartSpec};
 use super::permission::{PermissionArgs, DEFAULT_MAX};
 use super::registry::{AgentRegistry, Limits, Report};
-use crate::terminal::{InputState, LineError, ScreenSource};
+use crate::terminal::{Activity, LineError, ScreenSource};
 
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
@@ -40,7 +40,7 @@ pub struct State {
     pub limits: Limits,
     /// How far the test clock was moved on.
     pub clock: Duration,
-    pub inputs: HashMap<String, InputState>,
+    pub activities: HashMap<String, Activity>,
     /// The sub-agent reports while a line is typed into it.
     pub report_on_write: Option<Report>,
     /// The sub-agent reports right after this key was queued.
@@ -132,7 +132,25 @@ impl FakeHost {
     /// The user writes to `terminal` now; `held` leaves text in its input box unsubmitted.
     pub fn type_keys(&self, terminal: &str, held: bool) {
         let now = self.now();
-        self.state().inputs.insert(terminal.into(), InputState { held, last_input: Some(now) });
+        let mut state = self.state();
+        let activity = state.activities.entry(terminal.into()).or_default();
+        activity.held = held;
+        activity.last_input = Some(now);
+    }
+
+    /// The program in `terminal` prints a little now.
+    pub fn print(&self, terminal: &str) {
+        let now = self.now();
+        self.state().activities.entry(terminal.into()).or_default().last_output = Some(now);
+    }
+
+    /// The program in `terminal` prints like a program at work now.
+    pub fn work(&self, terminal: &str) {
+        let now = self.now();
+        let mut state = self.state();
+        let activity = state.activities.entry(terminal.into()).or_default();
+        activity.last_output = Some(now);
+        activity.last_work = Some(now);
     }
 
     /// The program in `terminal` shows a menu (then it also waits), or no longer does.
@@ -274,8 +292,8 @@ impl AgentHost for FakeHost {
         *EPOCH + self.state().clock
     }
 
-    fn input_state(&self, terminal: &str) -> InputState {
-        self.state().inputs.get(terminal).copied().unwrap_or_default()
+    fn activity(&self, terminal: &str) -> Activity {
+        self.state().activities.get(terminal).copied().unwrap_or_default()
     }
 
     fn emit(&self, event: &str, payload: Value) {

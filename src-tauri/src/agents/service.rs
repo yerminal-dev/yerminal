@@ -219,7 +219,7 @@ pub fn send<H: AgentHost>(host: &H, parent: &str, id: &str, text: &str) -> Resul
     }
     let registry = host.registry();
     // Before the line is typed: the answer to it may be reported before the write returns.
-    let undo = registry.instruct(id).ok_or(AgentError::NotFound)?;
+    let undo = registry.instruct(id, host.now()).ok_or(AgentError::NotFound)?;
     if record.parent == parent && record.report.is_some() {
         host.withdraw_line(parent, id);
     }
