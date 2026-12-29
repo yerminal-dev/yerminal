@@ -51,7 +51,7 @@ describe("Settings > Terminal > Sub-agents", () => {
     expect(last().permission).toBe("full");
     await user.click(screen.getByRole("button", { name: "Main agent" }));
     expect(last().answers).toBe("main");
-    expect(screen.getByText("It answers questions only. Commands, file edits, folder trust, sign-in and permission changes always come to you.")).toBeInTheDocument();
+    expect(screen.getByText("It answers Claude Code's questions only. Commands, file edits, folder trust, sign-in and permission changes always come to you, and so do questions of other tools.")).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Push" }));
     expect(last().asks).toEqual(["delete", "outside", "secrets", "paid"]);
     await user.click(screen.getByRole("checkbox", { name: "Push" }));
