@@ -24,12 +24,13 @@ import { CodeWorkspace } from "./features/editor/CodeWorkspace";
 import { QuickOpenDialog, type QuickOpenFile } from "./features/editor/QuickOpenDialog";
 import { type TerminalLayoutMode } from "./features/terminal/floatingTerminalLayout";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
-import { SettingsDialog, type SectionId } from "./features/settings/SettingsDialog";
+import { SettingsDialog } from "./features/settings/SettingsDialog";
 import { DEFAULT_TERMINAL_SCROLLBACK } from "./features/terminal/terminalScrollback";
 import { normalizeTerminalGpuRendering } from "./features/terminal/terminalGpuRendering";
 import { ReleaseNotesDialog } from "./features/releaseNotes/ReleaseNotesDialog";
 import { CURRENT_VERSION } from "./features/releaseNotes/releaseNotes";
-import { useAppSettings } from "./features/settings/useAppSettings"; import { useOpenMcps } from "./features/mcps/openMcps";
+import { useAppSettings } from "./features/settings/useAppSettings";
+import { useSettingsDialog } from "./features/settings/useSettingsDialog";
 import { WorkspaceViewLayout } from "./features/workspace/WorkspaceViewLayout";
 import { WorkspacePanel } from "./features/workspace/WorkspacePanel";
 import { WorkspaceFolderMenu } from "./features/workspace/WorkspaceFolderMenu";
@@ -100,7 +101,7 @@ function App() {
   const { toast, showToast, dismissToast } = useToast();
   useClipboardShortcutFallback(showToast);
   const [workspaceFolderRefresh, setWorkspaceFolderRefresh] = useState<{ root: string; path: string; nonce: number } | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { settingsOpen, setSettingsOpen, settingsInitialSection, setSettingsInitialSection, closeSettings } = useSettingsDialog();
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
   const appsSupported = isWindowsPlatform();
   /** A Linux session with a backend (X11, GNOME on Wayland) has the Apps panel and Design too. */
@@ -163,12 +164,10 @@ function App() {
       setAppBrowse(false);
     }
   }, [design.active, setAppPanel]);
-  const [settingsInitialSection, setSettingsInitialSection] = useState<SectionId>("appearance");
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const [folderReveal, setFolderReveal] = useState<{ workspaceId: string; root: string; path: string } | null>(null);
   const [openWorkspaceOpen, setOpenWorkspaceOpen] = useState(false);
 
-  const closeSettings = useCallback(() => setSettingsOpen(false), []); useOpenMcps(() => { setSettingsInitialSection("mcps"); setSettingsOpen(true); });
   const [settings, setSettings] = useAppSettings();
   const floatingModeSetterRef = useRef<((mode: TerminalLayoutMode) => void) | null>(null);
   const {

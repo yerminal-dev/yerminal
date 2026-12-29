@@ -15,6 +15,7 @@ export function McpsSettings({ checking, onCheckingChange }: { checking: boolean
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [backup, setBackup] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   /** Where focus goes once the next render has the element; a second choice if it is gone. */
   const focusNext = useRef<string[]>([]);
@@ -27,9 +28,9 @@ export function McpsSettings({ checking, onCheckingChange }: { checking: boolean
       if (element) { element.focus(); focusNext.current = []; return; }
     }
   });
-  useEffect(() => { if (!checking) { setPending(null); setMessage(null); } }, [checking]);
+  useEffect(() => { if (!checking) { setPending(null); setMessage(null); setBackup(null); } }, [checking]);
 
-  const select = (name: string) => { setSelected(name); setMessage(null); };
+  const select = (name: string) => { setSelected(name); setMessage(null); setBackup(null); };
   const server = status?.servers.find((item) => item.name === selected) ?? status?.servers[0];
   const label = (id: McpToolId) => MCP_TOOLS.find((tool) => tool.id === id)?.label ?? id;
 
@@ -37,6 +38,7 @@ export function McpsSettings({ checking, onCheckingChange }: { checking: boolean
     if (!server || planning.current) return;
     planning.current = true;
     setMessage(null);
+    setBackup(null);
     try {
       const plan = await invoke<McpPlan>("mcps_plan", { server: server.name, tool, action });
       setPending({ server: server.name, tool, action, plan });
@@ -55,13 +57,14 @@ export function McpsSettings({ checking, onCheckingChange }: { checking: boolean
     setBusy(true);
     let problem: string | null = null;
     try {
-      await invoke("mcps_apply", { server: name, tool, action, fingerprint: plan.fingerprint });
+      setBackup(await invoke<string | null>("mcps_apply", { server: name, tool, action, fingerprint: plan.fingerprint }) ?? null);
     } catch (error) { problem = String(error); }
     const next = await refresh();
     const state = next?.servers.find((item) => item.name === name)?.connected[tool];
     const wanted: McpState = action === "connect" ? "connected" : "not_connected";
     if (!problem && state && state !== wanted) problem = `Done, but the result is: ${STATE_WORDS[state].toLowerCase()}.`;
-    setMessage(problem && `${label(tool)}: ${problem}`);
+    // The command's own sentences already name the tool.
+    setMessage(problem && (problem.startsWith(label(tool)) ? problem : `${label(tool)}: ${problem}`));
     back(pending);
     setPending(null);
     setBusy(false);
@@ -103,7 +106,7 @@ export function McpsSettings({ checking, onCheckingChange }: { checking: boolean
           {MCP_TOOLS.map((tool) => <td key={tool.id}><McpStateLabel state={item.connected[tool.id]} /></td>)}
         </tr>)}</tbody>
       </table>
-      <McpDetails server={server} tools={status.tools} message={message} onAct={(tool, action) => void ask(tool, action)} />
+      <McpDetails server={server} tools={status.tools} message={message} backup={backup} onAct={(tool, action) => void ask(tool, action)} />
     </>}
     {pending && rootRef.current && <McpConfirm server={pending.server} tool={pending.tool} toolLabel={label(pending.tool)} action={pending.action} plan={pending.plan} busy={busy}
       host={rootRef.current.closest<HTMLElement>(".settings-overlay") ?? document.body} onCancel={cancel} onConfirm={() => void confirm()} />}

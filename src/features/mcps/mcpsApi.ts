@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 export type McpState = "connected" | "not_connected" | "not_installed" | "unknown";
-export type McpToolId = "claude" | "codex" | "agy" | "opencode" | "kimi";
+export type McpToolId = "claude" | "codex" | "antigravity" | "opencode" | "kimi";
 export type McpServer = { name: string; package: string; summary: string; example: string; published: boolean; connected: Record<McpToolId, McpState> };
 export type McpStatus = { checking: boolean; servers: McpServer[]; tools: { id: McpToolId; connect: boolean }[] };
 export type McpAction = "connect" | "remove";
@@ -11,7 +11,7 @@ export type McpPlan = { command: string | null; change: string | null; file: str
 export const MCP_TOOLS: readonly { id: McpToolId; label: string }[] = [
   { id: "claude", label: "Claude Code" },
   { id: "codex", label: "Codex" },
-  { id: "agy", label: "Antigravity" },
+  { id: "antigravity", label: "Antigravity" },
   { id: "opencode", label: "OpenCode" },
   { id: "kimi", label: "Kimi" },
 ];

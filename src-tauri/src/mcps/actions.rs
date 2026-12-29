@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -110,6 +111,9 @@ fn fingerprint(bytes: &[u8]) -> String {
 }
 
 fn check(env: &Env, server: &Server, tool: Tool, action: Action) -> Result<PathBuf, String> {
+    if !env.can_look(tool) {
+        return Err(format!("Could not check {}", tool.label()));
+    }
     let program = env
         .find_program(tool.program())
         .ok_or_else(|| format!("{} is not installed", tool.label()))?;
@@ -150,17 +154,18 @@ pub fn plan(env: &Env, server: &str, tool: &str, action: Action) -> Result<Plan,
     })
 }
 
+/// Does what was planned. After an edit of its own, returns where the old file was saved.
 pub fn apply(
     env: &Env,
     server: &str,
     tool: &str,
     action: Action,
     expected: Option<&str>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let (server, tool) = lookup(server, tool)?;
     let program = check(env, server, tool, action)?;
     if let Some(args) = arguments(env, server, tool, action) {
-        return run::run(env, &program, &args);
+        return run::run(env, tool, &program, &args).map(|()| None);
     }
     let (file, text) = holding(env, server, tool)?;
     if expected != Some(fingerprint(text.as_bytes()).as_str()) {
@@ -168,51 +173,85 @@ pub fn apply(
     }
     let next = jsonc::remove(&text, paths(tool).unwrap_or_default(), server.name)
         .ok_or("Yerminal could not take the entry out safely. Nothing was changed.")?;
-    replace(&file, text.as_bytes(), next.as_bytes(), || {})
+    let backup = replace(&file, text.as_bytes(), next.as_bytes(), || {})?;
+    Ok(Some(env.shown(&backup)))
 }
 
-/// Writes `next` over `file` in one step, keeping `old` beside it. Refused when the file no longer
-/// holds `old`. `before_swap` is where tests change the file.
+/// Writes `next` over `file` in one step, keeping `old` in a new file beside it, whose path is
+/// returned. Refused when the file no longer holds `old`. `before_swap` is where tests change it.
 pub(super) fn replace(
     file: &Path,
     old: &[u8],
     next: &[u8],
     before_swap: impl FnOnce(),
-) -> Result<(), String> {
+) -> Result<PathBuf, String> {
     let fail = |error: std::io::Error| format!("Could not write the file: {error}");
     // Through a link to the file itself, so the link stays a link.
     let target = std::fs::canonicalize(file).map_err(fail)?;
     let permissions = std::fs::metadata(&target).map_err(fail)?.permissions();
-    let beside = |suffix: &str| {
+    let beside = |suffix: String| {
         let mut name = target.file_name().unwrap_or_default().to_os_string();
         name.push(suffix);
         target.with_file_name(name)
     };
-    let write = |path: &Path, bytes: &[u8]| -> std::io::Result<()> {
-        let _ = std::fs::remove_file(path);
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut out = options.open(path)?;
-        out.write_all(bytes)?;
-        out.set_permissions(permissions.clone())?;
-        out.sync_all()
-    };
-    write(&beside(".yerminal-backup"), old).map_err(fail)?;
-    let temporary = beside(&format!(".yerminal-{}", std::process::id()));
-    let swapped = write(&temporary, next).map_err(fail).and_then(|()| {
-        before_swap();
-        if std::fs::read(&target).map_err(fail)? != old {
+    let backup = write_new(&permissions, old, |turn| match turn {
+        0 => beside(".yerminal-backup".to_owned()),
+        _ => beside(format!(".yerminal-backup-{}", turn + 1)),
+    })
+    .map_err(fail)?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let temporary = write_new(&permissions, next, |turn| {
+        beside(format!(
+            ".yerminal-tmp-{}-{stamp:x}-{turn}",
+            std::process::id()
+        ))
+    })
+    .map_err(fail)?;
+    before_swap();
+    let swapped = std::fs::read(&target).map_err(fail).and_then(|now| {
+        if now != old {
             return Err(CHANGED.to_owned());
         }
         std::fs::rename(&temporary, &target).map_err(fail)
     });
     if swapped.is_err() {
+        // Ours alone: it was created just above.
         let _ = std::fs::remove_file(&temporary);
     }
-    swapped
+    swapped.map(|()| backup)
+}
+
+/// Creates a file that did not exist, at the first free of `name(0)`, `name(1)`, ...
+fn write_new(
+    permissions: &std::fs::Permissions,
+    bytes: &[u8],
+    name: impl Fn(u32) -> PathBuf,
+) -> std::io::Result<PathBuf> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    for turn in 0..10_000 {
+        let path = name(turn);
+        let mut out = match options.open(&path) {
+            Ok(out) => out,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        };
+        let written = out
+            .write_all(bytes)
+            .and_then(|()| out.set_permissions(permissions.clone()))
+            .and_then(|()| out.sync_all());
+        if let Err(error) = written {
+            let _ = std::fs::remove_file(&path);
+            return Err(error);
+        }
+        return Ok(path);
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }

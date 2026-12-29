@@ -84,7 +84,7 @@ pub async fn mcps_apply(
     tool: String,
     action: Action,
     fingerprint: Option<String>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     allowed()?;
     blocking(move || {
         let _one = CHANGING

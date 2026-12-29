@@ -5,6 +5,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 mod actions;
+mod corrections;
+#[cfg(unix)]
+mod privacy;
 mod reading;
 
 /// A temporary HOME with fake programs on its own PATH.
@@ -38,12 +41,24 @@ impl Home {
 
     #[cfg(unix)]
     fn program(&self, name: &str, script: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        let path = self.write(
-            &format!("bin/{name}"),
-            format!("#!/bin/sh\nPATH=/usr/bin:/bin\n{script}\n"),
-        );
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        use std::io::Write;
+        // Written by a child: a file this process holds open for writing can be inherited by
+        // another test's fork, and then running it fails with "text file busy".
+        let path = self.path(&format!("bin/{name}"));
+        let mut writer = std::process::Command::new("/bin/sh")
+            .args(["-c", "/bin/cat > \"$0\" && /bin/chmod 755 \"$0\""])
+            .arg(path)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let text = format!("#!/bin/sh\nPATH=/usr/bin:/bin\n{script}\n");
+        writer
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        assert!(writer.wait().unwrap().success());
     }
 
     fn env(&self) -> Env {

@@ -158,15 +158,17 @@ Settings > MCPs.
 ```json
 {"id": 2, "result": {"checking": true, "servers": [
   {"name": "yerminal-agents", "package": "@yerminal/agents-mcp", "summary": "...", "example": "...", "published": true,
-   "connected": {"claude": "connected", "codex": "not_connected", "agy": "not_installed", "opencode": "unknown", "kimi": "not_installed"}}
+   "connected": {"claude": "connected", "codex": "not_connected", "antigravity": "not_installed", "opencode": "unknown", "kimi": "not_installed"}}
 ]}}
 ```
 
 - `checking` is `false` until the user allows checking on Settings > MCPs. Then nothing is read and
   every state is `unknown`.
+- The tools are `claude`, `codex`, `antigravity`, `kimi` and `opencode`.
 - A state is `connected` (an entry with that name exists, whatever command it runs),
   `not_connected`, `not_installed` (the tool's program is not on the user's PATH) or `unknown`
-  (checking is off, or the tool's config file is broken, unreadable or over 20 MB).
+  (checking is off, the tool's config file is broken, unreadable or over 20 MB, or there is no
+  absolute home folder).
 - `published` is `false` while the package is not on npm.
 - Nothing else of a tool's config files is in the answer.
 

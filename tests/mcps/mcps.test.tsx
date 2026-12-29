@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke, isTauri: () => true }));
 
 const server = (name: string, published: boolean, claude: string, extra: Record<string, string> = {}) => ({
   name, package: "p", summary: `Summary of ${name}`, example: `Say ${name}`, published,
-  connected: { claude, codex: "not_connected", agy: "not_connected", opencode: "connected", kimi: "not_installed", ...extra },
+  connected: { claude, codex: "not_connected", antigravity: "not_connected", opencode: "connected", kimi: "not_installed", ...extra },
 });
 let claude = "not_connected";
 const calls = () => invoke.mock.calls.map(([name]) => name);
@@ -98,12 +98,34 @@ describe("Settings > MCPs", () => {
   it("shows the command's error on the page", async () => {
     const user = userEvent.setup();
     const answer = invoke.getMockImplementation()!;
-    invoke.mockImplementation(async (name: string, args: unknown) => { if (name === "mcps_apply") throw "Error: nope"; return answer(name, args); });
+    invoke.mockImplementation(async (name: string, args: unknown) => { if (name === "mcps_apply") throw "Claude Code could not do this (exit code 3). Run the command in a terminal to see why."; return answer(name, args); });
     render(<Page start />);
     await user.click(await screen.findByRole("button", { name: "yerminal-agents" }));
     await user.click(screen.getByRole("button", { name: "Connect yerminal-agents, Claude Code" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Connect" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Claude Code: Error: nope");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^Claude Code could not do this \(exit code 3\)\. Run the command in a terminal to see why\.$/);
+  });
+
+  it("names the backup after an edit of its own", async () => {
+    const user = userEvent.setup();
+    const answer = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (name: string, args: unknown) => name === "mcps_apply" ? "~/.config/opencode/opencode.json.yerminal-backup-2" : answer(name, args));
+    render(<Page start />);
+    await user.click(await screen.findByRole("button", { name: "Remove yerminal-mcps, OpenCode" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText(/is saved as ~\/\.config\/opencode\/opencode\.json\.yerminal-backup-2$/)).toHaveAttribute("role", "status");
+  });
+
+  it("has three legend entries, and a fourth only beside a Could not check", async () => {
+    const legend = () => [...document.querySelectorAll(".mcps-legend > *")].map((item) => item.textContent);
+    const { unmount } = render(<Page start />);
+    await screen.findByRole("table");
+    expect(legend()).toEqual(["Connected", "Not connected", "Not installed"]);
+    unmount();
+    claude = "unknown";
+    render(<Page start />);
+    await screen.findByRole("table");
+    expect(legend()).toEqual(["Connected", "Not connected", "Not installed", "Could not check"]);
   });
 
   it("sits between Release and About and keeps the permission with the app settings", async () => {
@@ -134,5 +156,12 @@ describe("usage popover line", () => {
     await act(async () => { screen.getByRole("button", { name: "Manage" }).click(); });
     await act(async () => { screen.getByRole("button", { name: "All MCPs" }).click(); });
     expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("finds Antigravity under the usage panel's name for it", async () => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ mcpCheck: true }));
+    render(<UsageMcpsLine agentId="agy" />);
+    expect(screen.getByRole("group", { name: "Yerminal MCPs for Antigravity" })).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "yerminal-mcps: Not connected" })).toBeInTheDocument();
   });
 });
