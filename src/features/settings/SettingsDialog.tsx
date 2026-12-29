@@ -102,7 +102,7 @@ export function SettingsDialog({ settings, shortcuts, onSettingsChange, onClose,
   ];
 
   const needle = query.trim().toLowerCase();
-  const visibleRows = (id: SectionId) => rows.filter((row) => row.section === id && (!needle || row.label.toLowerCase().includes(needle)));
+  const visibleRows = (id: SectionId) => rows.filter((row) => row.section === id && (!needle || (row.label + (row.group ? " " + row.group : "")).toLowerCase().includes(needle)));
   const anyVisible = !needle || sections.some((item) => visibleRows(item.id).length > 0);
 
   /** One page at a time: picking a section shows only that section. A search shows matches from every section. */

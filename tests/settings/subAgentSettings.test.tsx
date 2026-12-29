@@ -45,7 +45,7 @@ describe("Settings > Terminal > Sub-agents", () => {
     render(<Harness onChange={onChange} />);
     const last = () => onChange.mock.lastCall![0].subAgents;
     expect(screen.getByRole("heading", { name: "Sub-agents" })).toBeInTheDocument();
-    expect(screen.getByText("Yerminal tells every sub-agent to stop and ask for these. At Full the tool itself does not enforce it.")).toBeInTheDocument();
+    expect(screen.getByText("Yerminal tells every sub-agent to stop and ask for these. At Full the tool itself does not enforce it. Questions are matched by words, so a rare wording can be missed.")).toBeInTheDocument();
     expect(screen.getByText("Asks before it changes files or runs commands.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Full" }));
     expect(last().permission).toBe("full");
@@ -69,5 +69,9 @@ describe("Settings > Terminal > Sub-agents", () => {
     await user.type(screen.getByRole("searchbox", { name: "Search settings" }), "default tool");
     expect(screen.getByRole("heading", { name: "Sub-agents" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Full" })).not.toBeInTheDocument();
+    await user.clear(screen.getByRole("searchbox", { name: "Search settings" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search settings" }), "sub-agent");
+    expect(screen.getByRole("heading", { name: "Sub-agents" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Full" })).toBeInTheDocument();
   });
 });
