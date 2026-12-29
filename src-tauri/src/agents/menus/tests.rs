@@ -47,27 +47,7 @@ fn the_kinds_of_the_menus_of_the_tools() {
 }
 
 fn question(text: &str) -> String {
-    format!("RULE\n  {text}\n\n  ❯ 1. Tea\n    2. Coffee\n    3. Type something.\n\n  ↑/↓ to navigate · enter to select · esc to cancel")
-}
-
-const DASHES: &str = "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌";
-
-fn edit(title: &str, path: &str, lines: &str, asked: &str) -> String {
-    format!("RULE\n {title}\n {path}\n{DASHES}\n{lines}\n{DASHES}\n {asked}\n ❯ 1. Yes\n   2. No\n\n Esc to cancel")
-}
-
-fn change(path: &str, lines: &str) -> String {
-    let name = path.rsplit('/').next().unwrap();
-    edit(
-        "Edit file",
-        path,
-        lines,
-        &format!("Do you want to make this edit to {name}?"),
-    )
-}
-
-fn codex(files: &str) -> String {
-    format!("  Would you like to make the following edits?\n\n  Reason: tidy up\n\n{files}\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for these files (a)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel")
+    format!("RULE\n ☐ Drink\n\n {text}\n\n❯ 1. Tea\n  2. Coffee\n  3. Type something.\n\nEnter to select · ↑/↓ to navigate · Esc to cancel")
 }
 
 fn why_of(screen: &str, tool: &str, asks: &[Point]) -> Option<&'static str> {
@@ -75,31 +55,15 @@ fn why_of(screen: &str, tool: &str, asks: &[Point]) -> Option<&'static str> {
 }
 
 #[test]
-fn only_a_readable_edit_and_the_tools_own_question_can_be_answered() {
-    let edited = change(
-        "src/a.rs",
-        "  1  fn a() {\n  2 -    old();\n  2 +    new();\n  3  }",
+fn only_the_question_menu_of_claude_code_can_be_answered() {
+    assert_eq!(
+        why_of(&question("Tea or coffee?"), "claude", &Point::ALL),
+        None
     );
-    let created = edit(
-        "Create file",
-        "docs/new.md",
-        "  1 # Title\n  2 ",
-        "Do you want to create new.md?",
-    );
-    let absolute = change("/work/repo/src/a.rs", "  9 +x\n     wrapped on");
-    let patch = codex("  src/a.rs (+1 -1)\n    1 -old\n    1 +new");
-    for (screen, tool) in [
-        (&edited, "claude"),
-        (&created, "claude"),
-        (&absolute, "claude"),
-        (&question("Tea or coffee?"), "claude"),
-        (&patch, "codex"),
-    ] {
-        assert_eq!(why_of(screen, tool, &Point::ALL), None, "{screen}");
-    }
-    // Another tool's prompt is not known for this one.
+    let chat =
+        question("Tea or coffee?").replace("something.\n", "something.\n  4. Chat about this\n");
+    assert_eq!(why_of(&chat, "claude", &Point::ALL), None);
     for tool in ["codex", "antigravity", "opencode", "mine"] {
-        assert!(why_of(&edited, tool, &[]).is_some(), "{tool}");
         assert!(
             why_of(&question("Tea or coffee?"), tool, &[]).is_some(),
             "{tool}"
@@ -108,65 +72,17 @@ fn only_a_readable_edit_and_the_tools_own_question_can_be_answered() {
     for screen in [
         claude("npm test"),
         " Do you want to proceed?\n   1. Yes\n ❯ 2. No\n\n esc to cancel".to_owned(),
-        "RULE\n Select model\n\n ❯ 1. Default\n   2. Opus\n\n enter to confirm · esc to cancel"
-            .to_owned(),
+        "RULE\n Select model\n\n ❯ 1. Default\n   2. Opus\n\n enter to confirm · esc to cancel".to_owned(),
         "RULE\n Trust this folder?\n ❯ 1. Yes\n   2. No\n\n enter to confirm".to_owned(),
-        question("Tea or coffee?").replace("    3. Type something.\n", ""),
-        question("Tea or coffee?\n  RULE\n  Green?"),
+        "RULE\n Edit file\n a.rs\n\n Do you want to make this edit to a.rs?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel".to_owned(),
+        question("Tea or coffee?").replace("  3. Type something.\n", ""),
+        question("Tea or coffee?\n RULE\n Green?"),
         question("Do you want to proceed?"),
         question("Tea or coffee?").replace("Coffee", "[ ] Coffee"),
+        question("Tea or coffee?").replace("RULE\n", ""),
     ] {
         assert!(why_of(&screen, "claude", &[]).is_some(), "{screen}");
     }
-}
-
-#[test]
-fn an_edit_that_is_not_read_completely_or_leaves_the_folder_stays_with_the_user() {
-    let fine = change("src/a.rs", "  1 +x");
-    for screen in [
-        change("../other/a.rs", "  1 +x"),
-        change("/etc/hosts", "  1 +x"),
-        change("~/a.rs", "  1 +x"),
-        change("/work/repository/a.rs", "  1 +x"),
-        change(".claude/settings.json", "  1 +x"),
-        change(".git/hooks/pre-commit", "  1 +x"),
-        change("src/a.rs", "  1 +x\n … +12 lines (ctrl+o to expand)"),
-        change("src/a.rs", "  1 +x\n something else"),
-        fine.replace("edit to a.rs?", "edit to b.rs?"),
-        fine.replace("RULE\n Edit file\n", ""),
-        fine.replace(&format!("{DASHES}\n  1"), "  1"),
-        fine.replace("Edit file", "Delete file"),
-    ] {
-        assert!(why_of(&screen, "claude", &[]).is_some(), "{screen}");
-    }
-    for files in [
-        "  2 files (+1 -1)\n  └ a (+1 -0)",
-        "  /etc/hosts (+1 -0)\n    1 +x",
-        "  a.rs\n    1 +x",
-    ] {
-        assert!(why_of(&codex(files), "codex", &[]).is_some(), "{files}");
-    }
-}
-
-#[test]
-fn an_edit_that_may_remove_or_empty_a_file_stays_with_the_user_while_deleting_is_checked() {
-    let emptied = change("src/a.rs", "  1 -fn a() {}\n  2 -");
-    let overwritten = edit(
-        "Overwrite file",
-        "a.rs",
-        "  1 ",
-        "Do you want to overwrite a.rs?",
-    );
-    let deleted = codex("  • Deleted src/a.rs (+0 -3)\n    1 -old");
-    for (screen, tool) in [
-        (&emptied, "claude"),
-        (&overwritten, "claude"),
-        (&deleted, "codex"),
-    ] {
-        assert!(why_of(screen, tool, &[Point::Delete]).is_some(), "{screen}");
-        assert_eq!(why_of(screen, tool, &[]), None, "{screen}");
-    }
-    assert!(why_of(&change(".env", "  1 +A=1"), "claude", &[Point::Secrets]).is_some());
 }
 
 #[test]

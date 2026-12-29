@@ -13,7 +13,7 @@ const LEVELS: Record<SubAgentLevel, [string, string]> = {
 };
 const ANSWERS: Record<SubAgentAnswers, [string, string]> = {
   you: ["You", "Its questions wait for you in its own terminal."],
-  main: ["Main agent", "It answers questions and one-time file edits. Commands, folder trust, sign-in and permission changes always come to you."],
+  main: ["Main agent", "It answers questions only. Commands, file edits, folder trust, sign-in and permission changes always come to you."],
   nobody: ["Nobody", "It decides or reports blocked."],
 };
 const ASKS: Record<SubAgentAsk, string> = { delete: "Delete", push: "Push", outside: "Outside the project folder", secrets: "Secrets", paid: "Paid use" };

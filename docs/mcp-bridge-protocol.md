@@ -188,18 +188,16 @@ It may also have `previous_report` (the report from before the newest `agent_sen
   task carries one sentence naming the checked points and who answers questions.
 - When the user set "Main agent", `agent_read` of a direct sub-agent that shows a menu, and the
   `needs_confirmation` entry of it, hold `menu`: `{"token", "question", "choices"}`, or
-  `{"left_to_user"}`. `agent_answer` needs the token of the menu shown now; a token read before
-  the user last typed into that terminal is no longer good. Only two kinds of menu can be
-  answered; everything else, commands above all, stays with the user:
-  - A file edit of Claude Code or Codex, with the one-time choice as that tool labels it (`Yes` or
-    `No`; `Yes, proceed (y)` or `No, and tell Codex what to do differently (esc)`). The path, the
-    changed lines and the question must all be on the screen. The file must be inside the
-    sub-agent's folder and outside the settings folders of agents and git. With deleting checked,
-    an edit that may remove or empty a file is refused. A parent that is itself a sub-agent below
-    the level `edits` cannot answer edits.
-  - The question menu of Claude Code's own question to the user. One that mentions a checked point
-    (by English and some Turkish words) is refused. This is a help, not a guarantee: a rare wording
-    can be missed. Text is entered only while the marker is on the text choice.
+  `{"left_to_user"}`. `agent_answer` needs the token of the menu shown now. A token ends as soon
+  as that terminal is typed into or prints anything, so a menu that left the screen and came back
+  needs a new one. Only questions can be answered: commands, file edits, folder trust, sign-in and
+  permission changes always stay with the user.
+  - The only menu answered is Claude Code's own question to the user: one line across the screen,
+    the title under it, the question, the choices with `Type something.` at their end (`Chat about
+    this` may follow) and the key hint as the last line. Anything else there is refused.
+  - All its text is checked for the checked points (by English and some Turkish words). This is a
+    help, not a guarantee: a rare wording can be missed. Text is entered only while the marker is
+    on the text choice.
 - `agent_spawn` starts the agent profile in a new terminal with the task as its first prompt, as
   one line, followed by the user's rules for sub-agents and a note to call `agent_report` when
   done. The rules are shortened, or left out, for a task that would not fit with them. A task that

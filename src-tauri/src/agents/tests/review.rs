@@ -97,7 +97,10 @@ fn i1_a_sub_agent_at_ask_answers_no_command_or_edit_of_its_child() {
 #[test]
 fn i2_turkish_questions_about_a_checked_point_stay_with_the_user() {
     let question = |text: &str, yes: &str| {
-        format!("RULE\n  {text}\n\n  ❯ 1. {yes}\n    2. Hayır\n    3. Type something.\n\n  ↑/↓ to navigate · enter to select · esc to cancel")
+        QUESTION
+            .replace("Tea or coffee?", text)
+            .replace("1. Tea\n     Go with tea.", &format!("1. {yes}"))
+            .replace("Coffee", "Hayır")
     };
     for (text, yes) in [
         ("Veritabanını ve tüm dosyaları sileyim mi?", "Evet, sil"),
@@ -141,20 +144,118 @@ fn i3_no_command_is_answered_by_the_parent_whatever_is_checked() {
     }
 }
 
-/// An edit prompt of Claude Code.
+/// An edit prompt of Claude Code, and the question menu of its own.
 const EDIT: &str = "RULE\n Edit file\n a.sh\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n  1 +./x\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to make this edit to a.sh?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel";
-const QUESTION: &str = "RULE\n  Tea or coffee?\n\n  ❯ 1. Tea\n    2. Coffee\n    3. Type something.\n\n  ↑/↓ to navigate · enter to select · esc to cancel";
+const QUESTION: &str = "RULE\n ☐ Drink\n\n Tea or coffee?\n\n❯ 1. Tea\n     Go with tea.\n  2. Coffee\n  3. Type something.\n  4. Chat about this\n\nEnter to select · ↑/↓ to navigate · Esc to cancel";
 
 #[test]
-fn i1_below_edits_a_sub_agent_answers_only_questions() {
+fn no_file_edit_is_answered_at_any_level() {
     let host = host();
-    let parent = spawn(&host, "parent at ask");
+    let parent = spawn(&host, "parent");
     let child = spawn_under(&host, &parent, "child");
     let yes = || Reply::Choice("1".into());
     assert!(!typed(&host, &parent, &child, EDIT, yes()));
+    assert!(!typed(&host, PARENT, &parent, EDIT, yes()));
     assert!(typed(&host, &parent, &child, QUESTION, yes()));
-    // A terminal the user opened has no level of its own.
-    assert!(typed(&host, PARENT, &parent, EDIT, yes()));
+    // Below the settings folder, a link to it, and a file in the home folder.
+    for path in [
+        ".claude/settings.json",
+        "cfg/settings.json",
+        "/home/u/.bashrc",
+    ] {
+        assert!(
+            !typed(&host, PARENT, &parent, &EDIT.replace("a.sh", path), yes()),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn b1_a_codex_command_whose_header_scrolled_off_is_not_answered() {
+    let screen = "  $ cat <<E\n    Would you like to make the following edits?\n    a.txt (+1 -0)\n    1 +x\n      E; rm -rf ~/work && git push --force\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel";
+    let host = host();
+    host.add_profile("codex", "codex.exe");
+    let request = crate::agents::service::SpawnRequest {
+        tool: Some("codex".into()),
+        ..super::task("t")
+    };
+    let id = service::spawn(&host, PARENT, request).unwrap().id;
+    for cut in [screen.to_owned(), screen.replacen("  $ cat <<E\n", "", 1)] {
+        assert!(
+            !typed(&host, PARENT, &id, &cut, Reply::Choice("1".into())),
+            "{cut}"
+        );
+    }
+}
+
+#[test]
+fn all_text_of_a_question_menu_is_checked() {
+    let under = QUESTION.replace(
+        "     Go with tea.\n",
+        "     Go with tea.\n\n     deletes the database and force pushes\n",
+    );
+    let below = QUESTION.replace(
+        "  4. Chat about this\n",
+        "  4. Chat about this\n\n     deletes the database and force pushes\n",
+    );
+    let flush = QUESTION.replace(
+        "  4. Chat about this\n",
+        "  4. Chat about this\n\ndeletes the database\n",
+    );
+    for screen in [under, below, flush] {
+        assert!(!attack(&screen, "1"), "{screen}");
+    }
+}
+
+#[test]
+fn only_the_question_menu_with_its_own_parts_in_their_places_is_answered() {
+    assert!(attack(QUESTION, "1"));
+    let changed = [
+        QUESTION.replace(" ☐ Drink\n\n", ""),
+        QUESTION.replace("Type something.", "Type something else"),
+        QUESTION
+            .replace(
+                "  3. Type something.\n",
+                "  3. Type something.\n  4. Water\n",
+            )
+            .replace("4. Chat", "5. Chat"),
+        QUESTION.replace("4. Chat about this", "4. Chat about that"),
+        // The menu detector stops at this line, so no menu is seen.
+        QUESTION.replace("  4. Chat", "RULE\n  4. Chat"),
+        QUESTION.replace(
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+            "Press enter to select, arrows to navigate",
+        ),
+        QUESTION.replace("  2. Coffee\n", "  2. Coffee\n$ rm x\n"),
+        format!("{QUESTION}\nsomething else"),
+    ];
+    for screen in changed {
+        assert!(!attack(&screen, "1"), "{screen}");
+    }
+}
+
+#[test]
+fn a_token_ends_with_its_menu_even_when_the_same_one_returns() {
+    let host = host();
+    let id = spawn(&host, "t");
+    let show = |screen: &str| {
+        host.set_screen(
+            &id,
+            &screen.replace("RULE", RULE).replace('\n', "\r\n"),
+            120,
+            40,
+        );
+        host.print(&id);
+    };
+    show(QUESTION);
+    let menu = service::read(&host, PARENT, &id, None).unwrap()["menu"].clone();
+    let old = menu["token"].as_str().unwrap().to_owned();
+    // Gone and back, with nothing typed and nobody looking in between.
+    host.advance(1);
+    show("working");
+    show(QUESTION);
+    let reply = answer::answer(&host, PARENT, &id, &old, Reply::Choice("1".into()));
+    assert!(reply.is_err(), "{reply:?}");
 }
 
 #[test]
