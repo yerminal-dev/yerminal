@@ -9,7 +9,7 @@ const LEVELS: Record<SubAgentLevel, [string, string]> = {
   ask: ["Ask", "Asks before it changes files or runs commands."],
   edits: ["Edits", "Changes files without asking; asks before other commands."],
   auto: ["Auto", "The tool decides what is safe and asks about the rest."],
-  full: ["Full", "Skips the tool's permission prompts. The items checked below still ask you."],
+  full: ["Full", "Skips the tool's permission prompts."],
 };
 const ANSWERS: Record<SubAgentAnswers, [string, string]> = {
   you: ["You", "Its questions wait for you in its own terminal."],
