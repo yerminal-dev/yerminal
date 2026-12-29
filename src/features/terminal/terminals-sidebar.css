@@ -10,13 +10,33 @@
 }
 .app-shell[data-theme] .ts-selector:hover { background: var(--theme-hover); color: var(--theme-text); }
 .app-shell[data-theme] .ts-group[data-active] .ts-selector { color: var(--theme-text); }
+.app-shell[data-theme] .ts-selector-wrap {
+  position: relative; flex: 1 1 auto; min-width: 0;
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; column-gap: 8px;
+  padding: 6px 8px; border-radius: var(--shell-radius); color: var(--text-muted);
+  font: 600 var(--fs-md)/20px var(--font-display);
+}
+.app-shell[data-theme] .ts-selector-wrap .ts-selector { position: absolute; inset: 0; z-index: 0; color: inherit; }
+.app-shell[data-theme] .ts-selector-wrap:hover { color: var(--theme-text); }
+.app-shell[data-theme] .ts-selector-wrap:hover .ts-selector { background: var(--theme-hover); }
+.app-shell[data-theme] .ts-group[data-active] .ts-selector-wrap { color: var(--theme-text); }
 .app-shell[data-theme] .ts-selector-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
 .app-shell[data-theme] .ts-group[data-active] .ts-selector-icon { stroke: var(--theme-accent); opacity: 1; }
+.app-shell[data-theme] .ts-selector-icon-gap { grid-column: 1; grid-row: 1; width: 16px; height: 16px; pointer-events: none; }
 .app-shell[data-theme] .ts-selector-editing input {
   width: 100%; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--theme-text); font: inherit;
 }
-.app-shell[data-theme] .ts-selector-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell[data-theme] .ts-selector-name-placeholder { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; visibility: hidden; }
+.app-shell[data-theme] .ts-selector-name {
+  grid-column: 2; grid-row: 1; justify-self: start; max-width: 100%; z-index: 1; position: relative;
+  min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 2px; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.app-shell[data-theme] .ts-selector-name:hover { cursor: text; text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--theme-accent); text-underline-offset: 2px; }
+.app-shell[data-theme] .ts-selector-name:focus-visible { cursor: text; outline: 1px solid var(--theme-accent); outline-offset: 2px; }
 .app-shell[data-theme] .ts-selector-count { flex: none; padding: 0 6px; border: 1px solid var(--theme-border); border-radius: 4px; background: var(--theme-surface); color: var(--text-muted); font: var(--mono-sm); }
+.app-shell[data-theme] .ts-selector-count-mirror { grid-column: 3; grid-row: 1; padding: 0 6px; border: 1px solid var(--theme-border); border-radius: 4px; font: var(--mono-sm); visibility: hidden; pointer-events: none; }
 .app-shell[data-theme] .ts-groups { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .app-shell[data-theme] .ts-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .app-shell[data-theme] .ts-group-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
