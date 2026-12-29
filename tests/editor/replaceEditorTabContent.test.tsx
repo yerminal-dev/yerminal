@@ -47,6 +47,21 @@ describe("replacing a tab's text with the disk version", () => {
     expect(isEditorTabModelDirty(TAB)).toBe(true);
   }, 30_000);
 
+  it.each([
+    { name: "LF content into a model set to CRLF", modelEol: "CRLF" as const, next: "theirs\nnext", expectedEol: "\n" },
+    { name: "CRLF content into a model set to LF", modelEol: "LF" as const, next: "theirs\r\nnext", expectedEol: "\r\n" },
+  ])("gives a one-line file the line ending of its new content: $name", async ({ modelEol, next, expectedEol }) => {
+    const monaco = await import("monaco-editor/editor");
+    const model = await mountRealEditor(TAB, "mine");
+    model.setEOL(modelEol === "CRLF" ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
+    act(() => replaceEditorTabContent(TAB, next));
+    expect(model.getValue()).toBe(next);
+    expect(model.getEOL()).toBe(expectedEol);
+    expect(isEditorTabModelDirty(TAB)).toBe(false);
+    act(() => { void model.undo(); });
+    expect(model.getValue()).toBe("mine");
+  }, 30_000);
+
   it("handles CRLF files, a byte order mark and characters outside the basic plane", async () => {
     const model = await mountRealEditor(TAB, "a\r\n\u{1F600}\r\nz");
     act(() => replaceEditorTabContent(TAB, "\uFEFFa\r\n\u{1F601}\r\nb\r\nz"));

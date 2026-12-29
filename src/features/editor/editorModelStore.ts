@@ -5,6 +5,9 @@ import type { editor } from "monaco-editor/editor";
 type TabModelEntry = { model: editor.ITextModel; viewState: editor.ICodeEditorViewState | null; savedVersion: number; dirty: boolean; replacing: boolean; keepPosition: KeepPosition | null };
 /** Runs a content replacement and puts the mounted editor's cursor and scroll position back afterwards. */
 type KeepPosition = (replace: () => void) => void;
+// Monaco's EndOfLineSequence values (LF = 0, CRLF = 1). The module imports Monaco types only, so the values are spelled out.
+const LF_SEQUENCE = 0 as editor.EndOfLineSequence;
+const CRLF_SEQUENCE = 1 as editor.EndOfLineSequence;
 const tabModels = new Map<string, TabModelEntry>();
 type EditListener = (tabId: string) => void;
 type DirtyListener = (tabId: string, dirty: boolean) => void;
@@ -80,7 +83,11 @@ export function replaceEditorTabContent(tabId: string, content: string): void {
   if (!entry) return;
   const { model } = entry;
   const before = model.getValue();
-  const after = content.replace(/^\uFEFF/, "").replace(/\r\n|\r|\n/g, model.getEOL());
+  // A one-line model has no line break to tell its ending, so it would take the system's default. Take the ending the
+  // content itself uses instead; a model with line breaks keeps its own.
+  const firstBreak = /\r\n|\r|\n/.exec(content)?.[0];
+  const eol = model.getLineCount() === 1 && firstBreak ? (firstBreak === "\r\n" ? "\r\n" : "\n") : model.getEOL();
+  const after = content.replace(/^\uFEFF/, "").replace(/\r\n|\r|\n/g, eol);
   const shortest = Math.min(before.length, after.length);
   let start = 0;
   while (start < shortest && before[start] === after[start]) start += 1;
@@ -91,6 +98,8 @@ export function replaceEditorTabContent(tabId: string, content: string): void {
   const from = model.getPositionAt(start);
   const to = model.getPositionAt(before.length - tail);
   const replace = () => {
+    // Setting the ending of a one-line model is not an edit of the text, so it is not undone and not reported as one.
+    if (model.getEOL() !== eol) model.setEOL(eol === "\r\n" ? CRLF_SEQUENCE : LF_SEQUENCE);
     model.pushStackElement();
     model.pushEditOperations([], [{ range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column }, text: after.slice(start, after.length - tail) }], () => null);
     model.pushStackElement();
