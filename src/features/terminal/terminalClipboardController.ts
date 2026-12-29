@@ -1,10 +1,12 @@
 import type { Terminal } from "@xterm/xterm";
 import { readClipboard, writeClipboard } from "./terminalClipboard";
 import {
+  activeOtherTerminalHosts,
   clipboardShortcutAction,
   clipboardShortcutTargetAllowed,
   eligibleClipboardTerminalCount,
   isTargetInsideAnyTerminal,
+  isTargetInsideOtherTerminal,
   registerClipboardTerminal,
   terminalBlockedByModal,
 } from "./terminalClipboardShortcut";
@@ -23,12 +25,36 @@ export type TerminalClipboardController = {
   dispose: () => void;
   setInputReady: () => void;
   markExited: () => void;
+  markFailedToStart: () => void;
 };
+
+const CANCEL_SWITCH = "Paste cancelled: you switched to another terminal";
+const CLOSE_DIALOG = "Close the open dialog first";
+const DID_NOT_START = "The terminal did not start";
+
+type PasteOrigin = {
+  focusAtPress: Element | null;
+  activeOtherHosts: Element[];
+};
+
+type PendingPaste = {
+  text: string;
+  origin: PasteOrigin;
+};
+
+function isTextField(element: Element): boolean {
+  return element instanceof HTMLInputElement
+    || element instanceof HTMLTextAreaElement
+    || element instanceof HTMLSelectElement
+    || (element instanceof HTMLElement && element.isContentEditable)
+    || Boolean(element.closest('input, textarea, select, [contenteditable="true"]'));
+}
 
 export function createTerminalClipboardController({ terminal, host, isVisible, isActive, acceptsInput, notify, isDisposed }: TerminalClipboardOptions): TerminalClipboardController {
   let inputReady = false;
   let terminalExited = false;
-  const pendingPastes: string[] = [];
+  let terminalFailed = false;
+  const pendingPastes: PendingPaste[] = [];
   let pasteChain: Promise<void> = Promise.resolve();
   const handledEvents = new WeakSet<KeyboardEvent>();
 
@@ -58,44 +84,64 @@ export function createTerminalClipboardController({ terminal, host, isVisible, i
     terminal.focus();
   };
 
+  const capturePasteOrigin = (): PasteOrigin => ({
+    focusAtPress: document.activeElement instanceof Element ? document.activeElement : null,
+    activeOtherHosts: activeOtherTerminalHosts(host),
+  });
+
+  const pasteDropMessage = (origin: PasteOrigin): string | null => {
+    if (terminalFailed) return DID_NOT_START;
+    if (!visibleAndAccepts()) return CANCEL_SWITCH;
+    if (terminalBlockedByModal(host)) return CLOSE_DIALOG;
+    const active = document.activeElement;
+    if (active instanceof Element && active !== origin.focusAtPress && !host.contains(active)
+      && (isTargetInsideOtherTerminal(active, host) || isTextField(active))) {
+      return CANCEL_SWITCH;
+    }
+    if (activeOtherTerminalHosts(host).some((other) => !origin.activeOtherHosts.includes(other))) return CANCEL_SWITCH;
+    if (terminalExited) return "The terminal has exited";
+    return null;
+  };
+
   const flushPendingPastes = () => {
     if (!inputReady || isDisposed()) return;
     while (pendingPastes.length > 0) {
-      const text = pendingPastes.shift()!;
-      if (!visibleAndAccepts()) {
-        notify("Click a terminal first");
+      const pending = pendingPastes.shift()!;
+      if (isDisposed()) return;
+      const drop = pasteDropMessage(pending.origin);
+      if (drop) {
+        notify(drop);
         continue;
       }
-      if (terminalExited) {
-        notify("The terminal has exited");
-        continue;
-      }
-      if (terminalBlockedByModal(host)) continue;
-      pasteIntoTerminal(text);
+      pasteIntoTerminal(pending.text);
     }
   };
 
-  const enqueuePaste = (text: string) => {
+  const enqueuePaste = (text: string, origin: PasteOrigin) => {
     if (!text || isDisposed()) return;
+    if (terminalFailed) {
+      notify(DID_NOT_START);
+      return;
+    }
     if (!inputReady) {
-      pendingPastes.push(text);
+      pendingPastes.push({ text, origin });
       return;
     }
-    if (!visibleAndAccepts()) {
-      notify("Click a terminal first");
+    const drop = pasteDropMessage(origin);
+    if (drop) {
+      notify(drop);
       return;
     }
-    if (terminalExited) {
-      notify("The terminal has exited");
-      return;
-    }
-    if (terminalBlockedByModal(host)) return;
     pasteIntoTerminal(text);
   };
 
-  const pasteFromClipboard = () => {
+  const pasteFromClipboard = (origin: PasteOrigin) => {
     pasteChain = pasteChain.then(async () => {
       if (isDisposed()) return;
+      if (terminalFailed) {
+        notify(DID_NOT_START);
+        return;
+      }
       if (terminalExited) {
         notify("The terminal has exited");
         return;
@@ -106,7 +152,7 @@ export function createTerminalClipboardController({ terminal, host, isVisible, i
         notify(result.reason === "error" ? "Could not read the clipboard" : "The clipboard has no text");
         return;
       }
-      enqueuePaste(result.text);
+      enqueuePaste(result.text, origin);
     }).catch(() => {});
   };
 
@@ -114,7 +160,7 @@ export function createTerminalClipboardController({ terminal, host, isVisible, i
 
   const invoke = (action: "copy" | "paste") => {
     if (action === "copy") void copySelection();
-    else pasteFromClipboard();
+    else pasteFromClipboard(capturePasteOrigin());
   };
 
   const handleShortcut = (event: KeyboardEvent, fromXterm: boolean) => {
@@ -128,7 +174,11 @@ export function createTerminalClipboardController({ terminal, host, isVisible, i
       if (handledEvents.has(event)) return true;
       handledEvents.add(event);
       if (event.repeat || isDisposed()) return true;
-      if (terminalBlockedByModal(host) || !visibleAndAccepts()) return true;
+      if (terminalBlockedByModal(host)) {
+        notify(CLOSE_DIALOG);
+        return true;
+      }
+      if (!visibleAndAccepts()) return true;
       invoke(action);
       return true;
     }
@@ -149,7 +199,7 @@ export function createTerminalClipboardController({ terminal, host, isVisible, i
 
   terminal.attachCustomKeyEventHandler((event) => (handleShortcut(event, true) ? false : true));
   window.addEventListener("keydown", handleWindowKeyDown, true);
-  const unregister = registerClipboardTerminal({ host: () => host, isEligible: outsideEligible });
+  const unregister = registerClipboardTerminal({ host: () => host, isEligible: outsideEligible, isActive });
 
   return {
     dispose() {
@@ -162,6 +212,12 @@ export function createTerminalClipboardController({ terminal, host, isVisible, i
     },
     markExited() {
       terminalExited = true;
+    },
+    markFailedToStart() {
+      const hadPending = pendingPastes.length > 0;
+      terminalFailed = true;
+      pendingPastes.length = 0;
+      if (hadPending) notify(DID_NOT_START);
     },
   };
 }

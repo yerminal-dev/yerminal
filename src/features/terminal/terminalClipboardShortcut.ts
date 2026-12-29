@@ -52,6 +52,7 @@ export function clipboardShortcutTargetAllowed(target: EventTarget | null, termi
 type ClipboardTerminal = {
   host: () => Element | null;
   isEligible: () => boolean;
+  isActive: () => boolean;
 };
 
 const clipboardTerminals = new Set<ClipboardTerminal>();
@@ -75,4 +76,22 @@ export function isTargetInsideAnyTerminal(target: EventTarget | null): boolean {
     if (terminal.host()?.contains(target)) return true;
   }
   return false;
+}
+
+export function isTargetInsideOtherTerminal(target: EventTarget | null, ownHost: Element): boolean {
+  if (!(target instanceof Node)) return false;
+  for (const terminal of clipboardTerminals) {
+    const terminalHost = terminal.host();
+    if (terminalHost && terminalHost !== ownHost && terminalHost.contains(target)) return true;
+  }
+  return false;
+}
+
+export function activeOtherTerminalHosts(ownHost: Element): Element[] {
+  const hosts: Element[] = [];
+  for (const terminal of clipboardTerminals) {
+    const terminalHost = terminal.host();
+    if (terminalHost && terminalHost !== ownHost && terminal.isActive()) hosts.push(terminalHost);
+  }
+  return hosts;
 }

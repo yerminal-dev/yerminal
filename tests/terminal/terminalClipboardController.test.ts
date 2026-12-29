@@ -85,6 +85,23 @@ function dataText(harness: Harness) {
   return harness.data.join("");
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => { resolve = res; });
+  return { promise, resolve };
+}
+
+function addModalAbove() {
+  const modal = document.createElement("section");
+  modal.setAttribute("role", "alertdialog");
+  modal.setAttribute("aria-modal", "true");
+  const button = document.createElement("button");
+  button.textContent = "confirm";
+  modal.appendChild(button);
+  document.body.appendChild(modal);
+  return modal;
+}
+
 beforeEach(() => {
   stubCanvas();
   pluginClipboard.readText.mockReset().mockResolvedValue("PASTED");
@@ -217,5 +234,184 @@ describe("terminal clipboard controller with real xterm 5.5", () => {
     expect(event.defaultPrevented).toBe(false);
     expect(pluginClipboard.writeText).not.toHaveBeenCalled();
     expect(pluginClipboard.readText).not.toHaveBeenCalled();
+  });
+
+  it("cancels a slow paste and does not steal focus when the user switches to another terminal", async () => {
+    const a = makeTerminal({ active: true });
+    const b = makeTerminal({ active: false });
+    const pending = deferred<string>();
+    pluginClipboard.readText.mockReturnValueOnce(pending.promise);
+    a.textarea.focus();
+    const event = shortcut(a.textarea, "V");
+    expect(event.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalledTimes(1));
+    b.textarea.focus();
+    a.setActive(false);
+    b.setActive(true);
+    pending.resolve("PASTED");
+    await vi.waitFor(() => expect(a.notify).toHaveBeenCalledWith("Paste cancelled: you switched to another terminal"));
+    expect(a.notify).toHaveBeenCalledTimes(1);
+    expect(dataText(a)).not.toContain("PASTED");
+    expect(dataText(b)).not.toContain("PASTED");
+    expect(document.activeElement).toBe(b.textarea);
+  });
+
+  it("cancels a slow paste started with focus outside when another terminal becomes focused and active", async () => {
+    const a = makeTerminal({ active: true });
+    const b = makeTerminal({ active: false });
+    const pending = deferred<string>();
+    pluginClipboard.readText.mockReturnValueOnce(pending.promise);
+    shortcut(document.body, "V");
+    await vi.waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalledTimes(1));
+    b.textarea.focus();
+    a.setActive(false);
+    b.setActive(true);
+    pending.resolve("PASTED");
+    await vi.waitFor(() => expect(a.notify).toHaveBeenCalledWith("Paste cancelled: you switched to another terminal"));
+    expect(dataText(a)).not.toContain("PASTED");
+    expect(document.activeElement).toBe(b.textarea);
+  });
+
+  it("cancels a slow paste when focus moves into a text field", async () => {
+    const a = makeTerminal({ active: true });
+    const pending = deferred<string>();
+    pluginClipboard.readText.mockReturnValueOnce(pending.promise);
+    shortcut(document.body, "V");
+    await vi.waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalledTimes(1));
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    pending.resolve("PASTED");
+    await vi.waitFor(() => expect(a.notify).toHaveBeenCalledWith("Paste cancelled: you switched to another terminal"));
+    expect(dataText(a)).not.toContain("PASTED");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("cancels a slow paste when another terminal becomes active even without focus moving", async () => {
+    const a = makeTerminal({ active: true });
+    const b = makeTerminal({ active: false });
+    const pending = deferred<string>();
+    pluginClipboard.readText.mockReturnValueOnce(pending.promise);
+    shortcut(document.body, "V");
+    await vi.waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalledTimes(1));
+    a.setActive(false);
+    b.setActive(true);
+    pending.resolve("PASTED");
+    await vi.waitFor(() => expect(a.notify).toHaveBeenCalledWith("Paste cancelled: you switched to another terminal"));
+    expect(dataText(a)).not.toContain("PASTED");
+  });
+
+  it("does not cancel a slow paste for focus movement to a non-field control", async () => {
+    const a = makeTerminal({ active: true });
+    const pending = deferred<string>();
+    pluginClipboard.readText.mockReturnValueOnce(pending.promise);
+    a.textarea.focus();
+    shortcut(a.textarea, "V");
+    await vi.waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalledTimes(1));
+    const header = document.createElement("button");
+    document.body.appendChild(header);
+    header.focus();
+    pending.resolve("PASTED");
+    await vi.waitFor(() => expect(dataText(a)).toContain("PASTED"));
+    expect(a.notify).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(a.textarea);
+  });
+
+  it("applies the same cancellation rule to a paste queued before the shell is ready", async () => {
+    const a = makeTerminal({ active: true, disabledInput: true });
+    const b = makeTerminal({ active: false });
+    pluginClipboard.readText.mockResolvedValueOnce("PASTED");
+    a.textarea.focus();
+    shortcut(a.textarea, "V");
+    await vi.waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    b.textarea.focus();
+    a.setActive(false);
+    b.setActive(true);
+    a.controller.setInputReady();
+    await vi.waitFor(() => expect(a.notify).toHaveBeenCalledWith("Paste cancelled: you switched to another terminal"));
+    expect(dataText(a)).not.toContain("PASTED");
+    expect(document.activeElement).toBe(b.textarea);
+  });
+
+  it("uses the cancellation toast when the target pane is hidden during the read", async () => {
+    const a = makeTerminal({ active: true });
+    const pending = deferred<string>();
+    pluginClipboard.readText.mockReturnValueOnce(pending.promise);
+    shortcut(document.body, "V");
+    await vi.waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalledTimes(1));
+    a.setVisible(false);
+    pending.resolve("PASTED");
+    await vi.waitFor(() => expect(a.notify).toHaveBeenCalledWith("Paste cancelled: you switched to another terminal"));
+    expect(a.notify).not.toHaveBeenCalledWith("Click a terminal first");
+    expect(dataText(a)).not.toContain("PASTED");
+  });
+
+  it("toasts Close the open dialog first once when a key press is consumed under a modal above the focused terminal", () => {
+    const a = makeTerminal();
+    a.textarea.focus();
+    addModalAbove();
+    const event = shortcut(a.textarea, "V");
+    expect(event.defaultPrevented).toBe(true);
+    expect(a.notify).toHaveBeenCalledTimes(1);
+    expect(a.notify).toHaveBeenCalledWith("Close the open dialog first");
+    const repeat = shortcut(a.textarea, "V", { repeat: true });
+    expect(repeat.defaultPrevented).toBe(true);
+    expect(a.notify).toHaveBeenCalledTimes(1);
+    expect(pluginClipboard.readText).not.toHaveBeenCalled();
+    expect(dataText(a)).not.toContain("");
+    expect(dataText(a)).not.toContain("");
+  });
+
+  it("toasts Close the open dialog first when a modal opens during the clipboard read", async () => {
+    const a = makeTerminal();
+    const pending = deferred<string>();
+    pluginClipboard.readText.mockReturnValueOnce(pending.promise);
+    a.textarea.focus();
+    shortcut(a.textarea, "V");
+    await vi.waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalledTimes(1));
+    addModalAbove();
+    pending.resolve("PASTED");
+    await vi.waitFor(() => expect(a.notify).toHaveBeenCalledWith("Close the open dialog first"));
+    expect(a.notify).toHaveBeenCalledTimes(1);
+    expect(dataText(a)).not.toContain("PASTED");
+  });
+
+  it("toasts Close the open dialog first when a queued paste is dropped by a modal", async () => {
+    const a = makeTerminal({ disabledInput: true });
+    pluginClipboard.readText.mockResolvedValueOnce("PASTED");
+    a.textarea.focus();
+    shortcut(a.textarea, "V");
+    await vi.waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    addModalAbove();
+    a.controller.setInputReady();
+    expect(a.notify).toHaveBeenCalledWith("Close the open dialog first");
+    expect(dataText(a)).not.toContain("PASTED");
+  });
+
+  it("discards queued pastes with The terminal did not start when the shell fails to start", async () => {
+    const queued = makeTerminal({ disabledInput: true });
+    pluginClipboard.readText.mockResolvedValueOnce("PASTED");
+    queued.textarea.focus();
+    shortcut(queued.textarea, "V");
+    await vi.waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    queued.controller.markFailedToStart();
+    expect(queued.notify).toHaveBeenCalledWith("The terminal did not start");
+    expect(queued.notify).toHaveBeenCalledTimes(1);
+    queued.controller.setInputReady();
+    expect(dataText(queued)).not.toContain("PASTED");
+
+    const inFlight = makeTerminal({ disabledInput: true });
+    const pending = deferred<string>();
+    pluginClipboard.readText.mockReturnValueOnce(pending.promise);
+    inFlight.textarea.focus();
+    shortcut(inFlight.textarea, "V");
+    await vi.waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalledTimes(2));
+    inFlight.controller.markFailedToStart();
+    pending.resolve("PASTED");
+    await vi.waitFor(() => expect(inFlight.notify).toHaveBeenCalledWith("The terminal did not start"));
+    expect(dataText(inFlight)).not.toContain("PASTED");
   });
 });

@@ -160,7 +160,27 @@ describe("terminal clipboard shortcuts", () => {
         onFocus={() => {}} onExit={() => {}} onNotice={onNotice} />,
     );
     await act(async () => { pending.resolve("should not paste"); });
-    await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Click a terminal first"));
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Paste cancelled: you switched to another terminal"));
+    expect(onNotice).not.toHaveBeenCalledWith("Click a terminal first");
+    expect(xterm.instance!.paste).not.toHaveBeenCalled();
+  });
+
+  it("discards a queued paste with a toast when the shell fails to start", async () => {
+    tauri.isTauri.mockReturnValue(true);
+    const created = deferred<void>();
+    tauri.invoke.mockImplementation((command: string) => {
+      if (command === "create_terminal") return created.promise;
+      return Promise.resolve();
+    });
+    const { onNotice } = mount();
+    shortcut("V");
+    await waitFor(() => expect(pluginClipboard.readText).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 15)); });
+    await act(async () => {
+      created.reject(new Error("shell failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith("The terminal did not start"));
     expect(xterm.instance!.paste).not.toHaveBeenCalled();
   });
 
