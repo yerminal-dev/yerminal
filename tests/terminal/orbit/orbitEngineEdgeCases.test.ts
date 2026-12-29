@@ -338,7 +338,18 @@ describe("orbit engine edge cases and review regressions", () => {
 
     const withNewGroup = [...added, { id: "addG", satellite: false, size: NORMAL, groupId: "g4" }];
     engine.setNodes(withNewGroup);
-    settle(engine, withNewGroup, false);
+    steps = 0;
+    while (engine.settling() && steps < MAX_SETTLE) {
+      const frame = engine.step(DT, { moving: false, speed: 1 });
+      for (const n of added) {
+        const a = prev.points[n.id]!, b = frame.points[n.id]!;
+        expect(Math.hypot(b.x - a.x, b.y - a.y), `${n.id} new-group step`).toBeLessThanOrEqual(3.01);
+      }
+      prev = frame;
+      steps += 1;
+    }
+    expect(engine.settling()).toBe(false);
+    assertValid(prev, withNewGroup);
   });
 
   it("handles satellite whose parent is minimised/removed and parent changing group", () => {
@@ -432,11 +443,143 @@ describe("orbit engine edge cases and review regressions", () => {
     engine.setNodes(final);
     const got = settle(engine, final, false);
 
+    expect(Math.hypot(got.core.x - ref.core.x, got.core.y - ref.core.y)).toBeLessThanOrEqual(1);
+    for (const [id, rh] of Object.entries(ref.hubs)) {
+      const gh = got.hubs[id]!;
+      expect(Math.hypot(gh.x - rh.x, gh.y - rh.y), `hub ${id}`).toBeLessThanOrEqual(1);
+    }
     for (const node of final) {
       const rp = ref.points[node.id]!, rh = ref.hubs[node.groupId!]!;
       const gp = got.points[node.id]!, gh = got.hubs[node.groupId!]!;
+      expect(Math.hypot(gp.x - rp.x, gp.y - rp.y), `card ${node.id}`).toBeLessThanOrEqual(1);
       expect(Math.hypot((gp.x - gh.x) - (rp.x - rh.x), (gp.y - gh.y) - (rp.y - rh.y))).toBeLessThanOrEqual(1);
     }
+  });
+
+  it("glides far drop returns smoothly within 60 frames without teleports", () => {
+    for (const [groups, per] of [[2, 2], [4, 3]] as const) {
+      const nodes = grouped(groups, per);
+      const engine = createOrbitEngine();
+      engine.setStage(STAGE);
+      engine.setNodes(nodes);
+      const s0 = settle(engine, nodes, false);
+      const id = "g0-0";
+      const home = s0.points[id]!;
+      const corners = [{ x: 20, y: 20 }, { x: STAGE.width - 20, y: 20 }, { x: 20, y: STAGE.height - 20 }, { x: STAGE.width - 20, y: STAGE.height - 20 }];
+      const far = corners.reduce((a, b) => Math.hypot(b.x - home.x, b.y - home.y) > Math.hypot(a.x - home.x, a.y - home.y) ? b : a);
+      engine.setDrag({ id, point: far });
+      let prev = engine.step(DT, { moving: false, speed: 1 });
+      engine.setDrag(null);
+      const steps: number[] = [];
+      let startFrame = -1;
+      while (engine.settling() && steps.length < 65) {
+        const frame = engine.step(DT, { moving: false, speed: 1 });
+        const d = Math.hypot(frame.points[id]!.x - prev.points[id]!.x, frame.points[id]!.y - prev.points[id]!.y);
+        steps.push(d);
+        if (startFrame < 0 && d > 0.5) startFrame = steps.length;
+        prev = frame;
+      }
+      expect(engine.settling()).toBe(false);
+      expect(steps.length).toBeLessThanOrEqual(60);
+      expect(startFrame).toBeGreaterThanOrEqual(1);
+      expect(startFrame).toBeLessThanOrEqual(2);
+      const avg = steps.reduce((a, b) => a + b, 0) / steps.length;
+      const maxStep = Math.max(...steps);
+      expect(maxStep).toBeLessThanOrEqual(Math.max(2.2 * avg, 12));
+      expect(steps[0]!).toBeLessThan(maxStep * 0.5);
+      expect(steps[steps.length - 1]!).toBeLessThan(maxStep * 0.5);
+    }
+  });
+
+  it("keeps core clear across stage resizes, continuous edge drag, and resize during drop return", () => {
+    const maxCoreOverlap = (frame: OrbitFrame, nodes: readonly OrbitNode[]) => {
+      const s = frame.scale;
+      let worst = -Infinity;
+      for (const n of nodes) {
+        const p = frame.points[n.id]!, sz = sizeOf(n, frame);
+        worst = Math.max(worst, Math.min((sz.width * s) / 2 + CORE - Math.abs(p.x - frame.core.x), (sz.height * s) / 2 + CORE - Math.abs(p.y - frame.core.y)));
+      }
+      for (const p of Object.values(frame.hubs)) {
+        worst = Math.max(worst, Math.min((ORBIT_HUB_SIZE.width * s) / 2 + CORE - Math.abs(p.x - frame.core.x), (ORBIT_HUB_SIZE.height * s) / 2 + CORE - Math.abs(p.y - frame.core.y)));
+      }
+      return worst;
+    };
+
+    const nodes = grouped(3, 3);
+    const e1 = createOrbitEngine();
+    e1.setStage(STAGE);
+    e1.setNodes(nodes);
+    settle(e1, nodes, false);
+    e1.setStage({ width: 1440, height: 800 });
+    let frames = 0;
+    while (e1.settling() && frames < 180) {
+      const f = e1.step(DT, { moving: false, speed: 1 });
+      expect(maxCoreOverlap(f, nodes)).toBeLessThanOrEqual(0.5);
+      frames += 1;
+    }
+    expect(e1.settling()).toBe(false);
+    expect(frames).toBeLessThanOrEqual(90);
+
+    // Continuous 60-frame window-edge drag
+    const e2 = createOrbitEngine();
+    e2.setStage(STAGE);
+    e2.setNodes(nodes);
+    settle(e2, nodes, true);
+    for (let i = 1; i <= 60; i += 1) {
+      e2.setStage({ width: Math.round(960 + (480 * i) / 60), height: Math.round(790 + (10 * i) / 60) });
+      const f = e2.step(DT, { moving: true, speed: 1 });
+      expect(maxCoreOverlap(f, nodes)).toBeLessThanOrEqual(0.5);
+    }
+    let tail = 0;
+    while (e2.settling() && tail < 180) {
+      const f = e2.step(DT, { moving: true, speed: 1 });
+      expect(maxCoreOverlap(f, nodes)).toBeLessThanOrEqual(0.5);
+      tail += 1;
+    }
+    expect(e2.settling()).toBe(false);
+    expect(tail).toBeLessThanOrEqual(90);
+
+    // Stage change during drop return
+    const e3 = createOrbitEngine();
+    e3.setStage(STAGE);
+    e3.setNodes(nodes);
+    settle(e3, nodes, true);
+    e3.setDrag({ id: "g0-0", point: { x: 20, y: 20 } });
+    e3.step(DT, { moving: true, speed: 1 });
+    e3.setDrag(null);
+    for (let i = 0; i < 10; i += 1) e3.step(DT, { moving: true, speed: 1 });
+    e3.setStage({ width: 1302, height: 790 });
+    let dropFrames = 0;
+    while (e3.settling() && dropFrames < 180) {
+      const f = e3.step(DT, { moving: true, speed: 1 });
+      expect(maxCoreOverlap(f, nodes)).toBeLessThanOrEqual(0.5);
+      dropFrames += 1;
+    }
+    expect(e3.settling()).toBe(false);
+    expect(dropFrames).toBeLessThanOrEqual(90);
+  });
+
+  it("keeps untouched groups within 3.01 px/frame when adding a card to moving 4x3", () => {
+    const base = grouped(4, 3);
+    const engine = createOrbitEngine();
+    engine.setStage(STAGE);
+    engine.setNodes(base);
+    let prev = settle(engine, base, false);
+    const added = [...base, { id: "add0", satellite: false, size: NORMAL, groupId: "g0" }];
+    engine.setNodes(added);
+    let steps = 0;
+    while (engine.settling() && steps < MAX_SETTLE) {
+      const frame = engine.step(DT, { moving: true, speed: 1 });
+      for (const n of base) {
+        if (n.groupId === "g0") continue;
+        const a = prev.points[n.id]!, b = frame.points[n.id]!;
+        expect(Math.hypot(b.x - a.x, b.y - a.y), `${n.id} moving add step`).toBeLessThanOrEqual(3.01);
+      }
+      prev = frame;
+      steps += 1;
+    }
+    expect(engine.settling()).toBe(false);
+    assertValid(prev, added);
   });
 
   for (const seed of [900003, 900010, 900012, 900014, 900017, 900018, 900021, 900242, 900435]) {

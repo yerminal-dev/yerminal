@@ -1,18 +1,12 @@
 import type { OrbitPoint, OrbitSize } from "./orbitTypes";
 import { ORBIT_HUB_SIZE } from "./orbitTypes";
 import { clamp, CORE, GAP } from "./orbitEngineGeom";
-import { controlsClear } from "./orbitEngineFit";
-export { controlsClear };
 
 export type HubGroup = { id: string; mainIds: string[] };
 export type GroupCard = { id: string; width: number; height: number };
 export type GroupLayout = {
   offsets: Map<string, OrbitPoint>;
   placed: Placed[];
-  maxRadius: number;
-  maxDiag: number;
-  reachX: number;
-  reachY: number;
 };
 
 type Placed = { x: number; y: number; hw: number; hh: number };
@@ -74,10 +68,10 @@ function layerRadius(cards: readonly GroupCard[], inner: readonly Placed[], phi:
 
 export function layoutGroupCards(cards: readonly GroupCard[], gap = GAP, preferred?: ReadonlyMap<string, number>, rotation?: number): GroupLayout {
   const offsets = new Map<string, OrbitPoint>();
-  if (cards.length === 0) return { offsets, placed: [], maxRadius: 0, maxDiag: 0, reachX: 0, reachY: 0 };
+  if (cards.length === 0) return { offsets, placed: [] };
   const hubHw = ORBIT_HUB_SIZE.width / 2, hubHh = ORBIT_HUB_SIZE.height / 2;
   const inner: Placed[] = [];
-  let maxRadius = 0, maxDiag = 0, reachX = 0, reachY = 0, index = 0, layer = 0;
+  let index = 0, layer = 0;
   while (index < cards.length) {
     const capacity = layer === 0 && cards.length === 5 ? 5 : 4 * (layer + 1);
     const layerCards = cards.slice(index, index + capacity);
@@ -150,14 +144,10 @@ export function layoutGroupCards(cards: readonly GroupCard[], gap = GAP, preferr
       const hw = card.width / 2, hh = card.height / 2;
       offsets.set(card.id, { x, y });
       inner.push({ x, y, hw, hh });
-      maxRadius = Math.max(maxRadius, rCard);
-      maxDiag = Math.max(maxDiag, Math.hypot(hw, hh));
-      reachX = Math.max(reachX, Math.abs(x) + hw);
-      reachY = Math.max(reachY, Math.abs(y) + hh);
     }
     layer += 1;
   }
-  return { offsets, placed: inner, maxRadius, maxDiag, reachX, reachY };
+  return { offsets, placed: inner };
 }
 
 export function hubOrbit(area: OrbitSize, groups: readonly { layoutAt: (angle: number) => GroupLayout; extraAt?: (angle: number) => readonly Placed[] }[], scale: number, safety: number, sampleCount = 64): { rx: number; ry: number; rxMax: number; ryMax: number } {

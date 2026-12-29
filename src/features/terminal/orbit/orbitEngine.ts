@@ -116,6 +116,7 @@ export function createOrbitEngine(): OrbitEngine {
     st.x = point.x; st.y = point.y;
     if (info.hubsActive) {
       st.restTarget = undefined; st.prevTx = undefined; st.prevTy = undefined;
+      st.retOffset = undefined; st.retElapsed = undefined; st.retDur = undefined;
       st.transitFrames = 0; st.transitFast = false; st.returning = true;
       return;
     }
@@ -169,7 +170,10 @@ export function createOrbitEngine(): OrbitEngine {
       const next = incoming.get(id);
       if (!next) continue;
       const regrouped = st.node.groupId !== next.groupId || st.node.parentId !== next.parentId || st.node.satellite !== next.satellite;
-      if (hasHub && regrouped) { st.returning = false; st.transitFast = true; st.regrouped = true; }
+      if (hasHub && regrouped) {
+        st.returning = false; st.retOffset = undefined; st.retElapsed = undefined; st.retDur = undefined;
+        st.transitFast = true; st.regrouped = true;
+      }
       st.node = next; st.size = next.size;
       nextStates.set(id, st);
     }
@@ -186,7 +190,10 @@ export function createOrbitEngine(): OrbitEngine {
       hubRuntime.cache.clear();
       for (const st of states.values()) {
         st.restTarget = undefined;
-        if (!hasHub) { st.transitFrames = 0; st.transitFast = false; }
+        if (!hasHub) {
+          st.transitFrames = 0; st.transitFast = false;
+          if (hadHub) { st.returning = false; st.retOffset = undefined; st.retElapsed = undefined; st.retDur = undefined; }
+        }
       }
       if (hasHub) {
         const hadPositioned = [...states.values()].some((st) => st.x !== undefined && st.y !== undefined);
@@ -198,6 +205,7 @@ export function createOrbitEngine(): OrbitEngine {
         needsNoHubStep = false;
       } else {
         hubRuntime.hubs.clear();
+        hubRuntime.lastCore = null;
         hubRuntime.pendingTransition = false;
         hubRuntime.changedGroups.clear();
         hubRuntime.allTransition = false;
@@ -211,12 +219,13 @@ export function createOrbitEngine(): OrbitEngine {
     const height = Number.isFinite(size.height) ? Math.max(0, size.height) : 760;
     if (width !== stage.width || height !== stage.height) {
       stage = { width, height };
-      content = { width, height };
+      if (hubRuntime.hubs.size === 0) content = { width, height };
       fit = null;
       hubRuntime.fit = null;
       hubRuntime.cache.clear();
-      for (const st of states.values()) if (st.returning) { st.prevTx = undefined; st.prevTy = undefined; }
-      if (hubRuntime.hubs.size > 0) {
+      if (hubRuntime.hubs.size === 0) {
+        for (const st of states.values()) if (st.returning) { st.prevTx = undefined; st.prevTy = undefined; }
+      } else {
         hubRuntime.pendingTransition = true;
         hubRuntime.allTransition = true;
       }
@@ -227,7 +236,10 @@ export function createOrbitEngine(): OrbitEngine {
     if (drag && (!next || next.id !== drag.id)) { const released = drag; drag = null; releaseDrag(released); }
     if (!next || !states.has(next.id)) { drag = null; return; }
     const st = states.get(next.id);
-    if (st) { st.returning = false; st.transitFrames = 0; st.transitFast = false; st.restTarget = undefined; }
+    if (st) {
+      st.returning = false; st.retOffset = undefined; st.retElapsed = undefined; st.retDur = undefined;
+      st.transitFrames = 0; st.transitFast = false; st.restTarget = undefined;
+    }
     drag = { id: next.id, point: { x: next.point.x, y: next.point.y } };
   }
 
@@ -244,6 +256,7 @@ export function createOrbitEngine(): OrbitEngine {
       return res.frame;
     }
     hubRuntime.hubs.clear();
+    hubRuntime.lastCore = null;
     needsNoHubStep = false;
     const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
     if (!fit) fit = computeFit(info);

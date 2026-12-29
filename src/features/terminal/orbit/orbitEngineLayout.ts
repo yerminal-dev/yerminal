@@ -13,12 +13,12 @@ export type NodeState = {
   satParentId?: string;
   satAngle: number;
   returning: boolean;
-  transit?: boolean;
+  retOffset?: { x: number; y: number };
+  retElapsed?: number;
+  retDur?: number;
   transitFrames?: number;
   transitFast?: boolean;
   regrouped?: boolean;
-  stall?: number;
-  stallDist?: number;
   x?: number;
   y?: number;
   prevTx?: number;
