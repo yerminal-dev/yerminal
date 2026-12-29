@@ -7,13 +7,24 @@ export const ORBIT_ZOOM_STEP = 1.1;
 export function clampOrbitZoom(value: number): number {
   if (!Number.isFinite(value)) return 1;
   const clamped = Math.min(ORBIT_ZOOM_MAX, Math.max(ORBIT_ZOOM_MIN, value));
-  return Math.round(clamped * 1000) / 1000;
+  return Math.round(clamped * 1e6) / 1e6;
 }
 
-/** Ctrl+wheel (and trackpad pinch): up zooms in one 1.1 step, down zooms out. */
-export function wheelOrbitZoom(current: number, deltaY: number): number {
-  if (!deltaY) return clampOrbitZoom(current);
-  return clampOrbitZoom(deltaY < 0 ? current * ORBIT_ZOOM_STEP : current / ORBIT_ZOOM_STEP);
+/** One mouse notch (100 px of wheel distance) is one step; smaller deltas (trackpads) take a fraction of it. */
+export const ORBIT_WHEEL_NOTCH_PX = 100;
+
+/** Ctrl+wheel (and trackpad pinch): up zooms in, down zooms out, never more than one step per event. */
+export function wheelOrbitZoom(current: number, deltaY: number, deltaMode = 0): number {
+  if (!Number.isFinite(deltaY) || !deltaY) return clampOrbitZoom(current);
+  const px = deltaMode === 2 ? deltaY * ORBIT_WHEEL_NOTCH_PX : deltaMode === 1 ? deltaY * (ORBIT_WHEEL_NOTCH_PX / 3) : deltaY;
+  const steps = Math.min(1, Math.abs(px) / ORBIT_WHEEL_NOTCH_PX);
+  const factor = Math.pow(ORBIT_ZOOM_STEP, steps);
+  return clampOrbitZoom(deltaY < 0 ? current * factor : current / factor);
+}
+
+/** One button step: in (+) or out (-) by exactly one 1.1 step. */
+export function stepOrbitZoom(current: number, direction: 1 | -1): number {
+  return clampOrbitZoom(direction > 0 ? current * ORBIT_ZOOM_STEP : current / ORBIT_ZOOM_STEP);
 }
 
 /** Keeps at least half of the smaller of content and stage in sight along one axis. */

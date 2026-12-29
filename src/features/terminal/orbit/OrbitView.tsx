@@ -1,8 +1,9 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import type { OrbitCardData, OrbitChoice, OrbitEngine, OrbitPrefs, OrbitSize } from "./orbitTypes";
 import { OrbitControls } from "./OrbitControls";
 import { OrbitDock } from "./OrbitDock";
 import { OrbitStage } from "./OrbitStage";
+import type { OrbitZoomCommands } from "./useOrbitCamera";
 import { OrbitTerminalDialog, type OrbitRename } from "./OrbitTerminalDialog";
 import "./orbit-view.css";
 
@@ -32,6 +33,8 @@ export function OrbitView({ cards, groupNames, ungroupedGroupId, engine, prefs, 
   const zoom = prefs.zoom ?? 1;
   const [zoomResetToken, setZoomResetToken] = useState(0);
   const onZoomChange = useCallback((next: number) => onPrefsChange({ ...prefs, zoom: next }), [prefs, onPrefsChange]);
+  const zoomCommandsRef = useRef<OrbitZoomCommands | null>(null);
+  const onZoomStep = useCallback((direction: 1 | -1) => zoomCommandsRef.current?.step(direction), []);
   const onResetZoom = useCallback(() => {
     setZoomResetToken((value) => value + 1);
     onPrefsChange({ ...prefs, zoom: 1 });
@@ -73,7 +76,8 @@ export function OrbitView({ cards, groupNames, ungroupedGroupId, engine, prefs, 
       zoom={zoom}
       onZoomChange={onZoomChange}
       zoomResetToken={zoomResetToken}
-      controls={<OrbitControls terminalCount={cards.length} orbitCount={orbiting.length} prefs={prefs} onPrefsChange={onPrefsChange} zoom={zoom} onZoomChange={onZoomChange} onResetZoom={onResetZoom} />}
+      zoomCommandsRef={zoomCommandsRef}
+      controls={<OrbitControls terminalCount={cards.length} orbitCount={orbiting.length} prefs={prefs} onPrefsChange={onPrefsChange} zoom={zoom} onZoomStep={onZoomStep} onResetZoom={onResetZoom} />}
     />
     {openCard && <OrbitTerminalDialog
       card={openCard}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
-import { clampOrbitZoom, placeOrbitCamera, wheelOrbitZoom, zoomOrbitCamera } from "./orbitCamera";
+import { clampOrbitZoom, placeOrbitCamera, stepOrbitZoom, wheelOrbitZoom, zoomOrbitCamera } from "./orbitCamera";
 import type { OrbitPoint, OrbitSize } from "./orbitTypes";
 
 type Options = {
@@ -7,9 +7,12 @@ type Options = {
   contentSize: OrbitSize;
   zoom: number;
   onZoomChange?(zoom: number): void;
-  modalOpen: boolean;
   resetToken?: number;
+  commandsRef?: MutableRefObject<OrbitZoomCommands | null>;
 };
+
+/** Zoom commands the controls use: one step about the centre of the visible stage. */
+export type OrbitZoomCommands = { step(direction: 1 | -1): void };
 
 export type OrbitCamera = {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -23,11 +26,20 @@ export type OrbitCamera = {
 const BLOCKED_TARGET = ".orbit-dock, .orbit-dialog, .orbit-dialog-backdrop, [role='dialog'], [role='alertdialog'], [aria-modal='true'], input, textarea, select, [contenteditable='true'], .orbit-hub-rename-overlay, .orbit-modal, .monaco-code-editor";
 const PAN_IGNORE = ".orbit-card, .orbit-hub-wrap, .orbit-controls, .orbit-hub-rename-overlay, button, input, textarea, select, [contenteditable='true'], [role='dialog']";
 
+/** A modal (the terminal dialog, or any aria-modal) blocks zoom only where it is drawn over the pointer. */
+function modalCoversPoint(x: number, y: number): boolean {
+  for (const el of document.querySelectorAll<HTMLElement>("[aria-modal='true'], .orbit-dialog-backdrop")) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+  }
+  return false;
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-export function useOrbitCamera({ stageRef, contentSize, zoom, onZoomChange, modalOpen, resetToken }: Options): OrbitCamera {
+export function useOrbitCamera({ stageRef, contentSize, zoom, onZoomChange, resetToken, commandsRef }: Options): OrbitCamera {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pan, setPanState] = useState<OrbitPoint>({ x: 0, y: 0 });
   const panRef = useRef(pan);
@@ -39,8 +51,6 @@ export function useOrbitCamera({ stageRef, contentSize, zoom, onZoomChange, moda
   contentRef.current = contentSize;
   const onChangeRef = useRef(onZoomChange);
   onChangeRef.current = onZoomChange;
-  const modalRef = useRef(modalOpen);
-  modalRef.current = modalOpen;
   const resetTokenRef = useRef(resetToken);
   const stopPanRef = useRef<(() => void) | null>(null);
 
@@ -98,7 +108,7 @@ export function useOrbitCamera({ stageRef, contentSize, zoom, onZoomChange, moda
   const applyZoom = useCallback((next: number, anchor?: OrbitPoint | null) => {
     const target = clampOrbitZoom(next);
     const logical = logicalRef.current;
-    if (Math.abs(target - logical.zoom) < 0.0005) return;
+    if (Math.abs(target - logical.zoom) < 1e-6) return;
     const { stage, scrollLeft, scrollTop } = measure();
     let originX = logical.originX;
     let originY = logical.originY;
@@ -120,6 +130,17 @@ export function useOrbitCamera({ stageRef, contentSize, zoom, onZoomChange, moda
   }, [measure]);
 
   const resetZoom = useCallback(() => applyZoom(1, null), [applyZoom]);
+
+  const stepZoom = useCallback((direction: 1 | -1) => {
+    const { stage } = measure();
+    applyZoom(stepOrbitZoom(logicalRef.current.zoom, direction), { x: stage.width / 2, y: stage.height / 2 });
+  }, [applyZoom, measure]);
+
+  useEffect(() => {
+    if (!commandsRef) return;
+    commandsRef.current = { step: stepZoom };
+    return () => { commandsRef.current = null; };
+  }, [commandsRef, stepZoom]);
 
   const getOrigin = useCallback(() => {
     const scroll = scrollRef.current;
@@ -185,9 +206,9 @@ export function useOrbitCamera({ stageRef, contentSize, zoom, onZoomChange, moda
       const target = event.target instanceof Element ? event.target : null;
       if (event.ctrlKey) {
         event.preventDefault();
-        if (modalRef.current || Boolean(document.querySelector("[aria-modal='true']")) || target?.closest(BLOCKED_TARGET)) return;
+        if (target?.closest(BLOCKED_TARGET) || modalCoversPoint(event.clientX, event.clientY)) return;
         const rect = stage.getBoundingClientRect();
-        applyZoom(wheelOrbitZoom(logicalRef.current.zoom, event.deltaY), {
+        applyZoom(wheelOrbitZoom(logicalRef.current.zoom, event.deltaY, event.deltaMode), {
           x: event.clientX - rect.left,
           y: event.clientY - rect.top,
         });

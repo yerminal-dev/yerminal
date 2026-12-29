@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { OrbitCardData, OrbitChoice } from "./orbitTypes";
 import { ArrowUpwardIcon, CloseFullscreenIcon, NorthEastIcon, PencilIcon, SubdirectoryArrowRightIcon } from "./orbitIcons";
@@ -30,7 +30,7 @@ const FOCUSABLE = "button:not([disabled]), a[href], input:not([disabled]), selec
 
 export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, rename, onBeginRename, onJump, onMinimize, onClose, onChoice }: Props) {
   const dialogRef = useRef<HTMLElement>(null);
-  const backdropRef = useRef<HTMLDivElement>(null);
+  const backdropGuardRef = useRef<(() => void) | null>(null);
   const terminalRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const renameRef = useRef(rename);
@@ -140,15 +140,18 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, re
     };
   }, [renameId]);
 
-  useEffect(() => {
-    const backdrop = backdropRef.current;
+  // Page zoom never triggers over the dialog: the backdrop is portalled, so the guard follows the node itself.
+  const guardBackdrop = useCallback((backdrop: HTMLDivElement | null) => {
+    backdropGuardRef.current?.();
+    backdropGuardRef.current = null;
     if (!backdrop) return;
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey) event.preventDefault();
     };
     backdrop.addEventListener("wheel", onWheel, { passive: false, capture: true });
-    return () => backdrop.removeEventListener("wheel", onWheel, { capture: true });
+    backdropGuardRef.current = () => backdrop.removeEventListener("wheel", onWheel, { capture: true });
   }, []);
+  useEffect(() => () => { backdropGuardRef.current?.(); backdropGuardRef.current = null; }, []);
 
   const parentCard = card.parentId ? cards.find((item) => item.id === card.parentId) : undefined;
   const parentName = card.parentName ?? parentCard?.name;
@@ -156,7 +159,7 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, re
   if (card.parentId && parentName) links.push({ id: card.parentId, name: parentName, kind: "parent" });
   for (const child of cards) if (child.parentId === card.id) links.push({ id: child.id, name: child.name, kind: "child" });
 
-  const dialog = <div ref={backdropRef} className="orbit-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+  const dialog = <div ref={guardBackdrop} className="orbit-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <article ref={dialogRef} className="orbit-dialog" role="dialog" aria-modal="true" aria-label={card.name} tabIndex={-1}>
       <header className="orbit-dialog-header">
         <div className="orbit-dialog-heading">

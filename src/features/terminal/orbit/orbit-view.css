@@ -181,7 +181,8 @@ button.orbit-hub-label { appearance: none; cursor: pointer; }
 .orbit-hub-count { flex: none; white-space: pre; }
 
 /* Floating controls, top-left below the dock. */
-.orbit-controls { position: absolute; top: 16px; left: 16px; z-index: 30; display: flex; align-items: center; gap: 8px; }
+.orbit-controls { position: absolute; top: 16px; left: 16px; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; max-width: calc(100% - 32px); pointer-events: none; }
+.orbit-controls > * { pointer-events: auto; }
 .orbit-summary { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 9999px; background: var(--orbit-pill-bg); border: 1px solid var(--orbit-outline-variant); font-family: var(--orbit-font-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.1px; font-weight: 500; color: var(--orbit-on-surface); white-space: nowrap; }
 .orbit-summary-dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--orbit-primary); flex: none; }
 .orbit-control-pill { display: inline-flex; align-items: center; padding: 2px; border-radius: 9999px; background: var(--orbit-pill-bg); border: 1px solid var(--orbit-outline-variant); }

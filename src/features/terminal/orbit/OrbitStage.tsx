@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactNode } from "react";
 import type { OrbitCardData, OrbitChoice, OrbitEngine, OrbitFrame, OrbitNode, OrbitPrefs, OrbitSize } from "./orbitTypes";
 import { OrbitCard } from "./OrbitCard";
 import { ORBIT_UNGROUPED_ID } from "./orbitCards";
@@ -6,7 +6,7 @@ import { computeHubRenameRect, OrbitHubLabel, OrbitHubRenameOverlay } from "./Or
 import { clampOrbitZoom } from "./orbitCamera";
 import { writeOrbitFrame, type OrbitFrameView } from "./orbitFrameWriter";
 import { useOrbitDrag } from "./useOrbitDrag";
-import { useOrbitCamera } from "./useOrbitCamera";
+import { useOrbitCamera, type OrbitZoomCommands } from "./useOrbitCamera";
 const MAIN_SIZE: OrbitSize = { width: 224, height: 140 };
 const SAT_SIZE: OrbitSize = { width: 164, height: 70 };
 type Props = {
@@ -25,13 +25,14 @@ type Props = {
   zoom?: number;
   onZoomChange?(zoom: number): void;
   zoomResetToken?: number;
+  zoomCommandsRef?: MutableRefObject<OrbitZoomCommands | null>;
   controls?: ReactNode;
 };
 function hubToneFor(index: number, total: number): number {
   const tone = index % 4;
   return total > 4 && index === total - 1 && tone === 0 ? 2 : tone;
 }
-export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs, openId, onOpen, onChoice, onCardMenu, onMinimize, onRenameGroup, onStageSize, zoom: zoomProp, onZoomChange, zoomResetToken, controls }: Props) {
+export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs, openId, onOpen, onChoice, onCardMenu, onMinimize, onRenameGroup, onStageSize, zoom: zoomProp, onZoomChange, zoomResetToken, zoomCommandsRef, controls }: Props) {
   const [hoveredId, setHoveredId] = useState<string | null>(null), [focusedId, setFocusedId] = useState<string | null>(null);
   const [editingGroup, setEditingGroup] = useState<{ id: string; initialName: string; left: number; top: number; width: number } | null>(null);
   const editingGroupRef = useRef<string | null>(null);
@@ -80,7 +81,7 @@ export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs,
   const cardsById = new Map(cards.map((card) => [card.id, card]));
   const camera = useOrbitCamera({
     stageRef, contentSize: frameView.content, zoom,
-    onZoomChange: changeZoom, modalOpen: openId !== null, resetToken: zoomResetToken,
+    onZoomChange: changeZoom, resetToken: zoomResetToken, commandsRef: zoomCommandsRef,
   });
   const writeFrame = useCallback((frame: OrbitFrame) => writeOrbitFrame({
     frame, view: viewRef.current, frameRef, viewRef, setFrameView, cardElsRef, coreRef, hubElsRef,

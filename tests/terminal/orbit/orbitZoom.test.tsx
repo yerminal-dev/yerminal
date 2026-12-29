@@ -127,7 +127,7 @@ describe("orbit Ctrl+wheel zoom camera", () => {
     expect(screen.getByRole("button", { name: /Reset zoom to 100%/ })).toHaveTextContent("150%");
   });
 
-  it("never zooms over the dock or while the terminal dialog is open, and still blocks page zoom", () => {
+  it("never zooms over the dock, the dialog or its backdrop, and still blocks page zoom there", () => {
     const cards = [makeCard({ id: "c0" }), makeCard({ id: "c1" })];
     const engine = makeEngine({ content: { width: 900, height: 700 }, points: { c0: { x: 300, y: 300 }, c1: { x: 600, y: 400 } } }).engine;
     let zoom = 1;
@@ -154,9 +154,40 @@ describe("orbit Ctrl+wheel zoom camera", () => {
     const dialog = document.querySelector<HTMLElement>(".orbit-dialog-backdrop")!;
     expect(dialog).not.toBeNull();
     expect(ctrlWheel(dock, { clientX: 100, clientY: 20, deltaY: -100 })).toBe(true);
-    expect(ctrlWheel(stage, { clientX: 300, clientY: 300, deltaY: -100 })).toBe(true);
     expect(ctrlWheel(dialog, { clientX: 300, clientY: 300, deltaY: -100 })).toBe(true);
     expect(zoom).toBe(1);
+  });
+
+  it("an open dialog blocks Ctrl+wheel only where it is drawn over the pointer", () => {
+    const cards = [makeCard({ id: "c0" }), makeCard({ id: "c1" })];
+    const engine = makeEngine({ content: { width: 900, height: 700 }, points: { c0: { x: 300, y: 300 }, c1: { x: 600, y: 400 } } }).engine;
+    let zoom = 1;
+    function Host() {
+      const [prefs, setPrefs] = useState<OrbitPrefs>({ minimizedIds: [], running: false, speed: 1 });
+      return <OrbitView
+        cards={cards}
+        engine={engine}
+        prefs={prefs}
+        openId="c0"
+        onOpen={vi.fn()}
+        onCloseDialog={vi.fn()}
+        onPrefsChange={(next) => { zoom = next.zoom ?? 1; setPrefs(next); }}
+        onToggleIdle={vi.fn()}
+        onChoice={vi.fn()}
+        onCardMenu={vi.fn()}
+        terminalSlot={<textarea aria-label="terminal input" />}
+      />;
+    }
+    const view = render(<Host />);
+    const stage = view.container.querySelector<HTMLElement>(".orbit-stage")!;
+    setStageSize(stage, { width: 900, height: 700 });
+    const backdrop = document.querySelector<HTMLElement>(".orbit-dialog-backdrop")!;
+    // The backdrop covers the top-left 200x200 only: a wheel at (700,600) is outside it and zooms.
+    backdrop.getBoundingClientRect = () => ({ left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    expect(ctrlWheel(stage, { clientX: 100, clientY: 100, deltaY: -100 })).toBe(true);
+    expect(zoom).toBe(1);
+    expect(ctrlWheel(stage, { clientX: 700, clientY: 600, deltaY: -100 })).toBe(true);
+    expect(zoom).toBeCloseTo(1.1, 3);
   });
 
   it("pans with empty-stage drag, wheel and Shift+wheel, scrolled to the bounds and clamped on resize", () => {
