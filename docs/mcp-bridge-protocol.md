@@ -145,6 +145,31 @@ text) fails with `bad_request`; a missing file fails with `not_found`.
 {"id": 4, "result": {"name": "Brand", "content": "Use 8px spacing."}}
 ```
 
+### `mcps_list`
+
+Read only. Which of Yerminal's MCP servers each agent tool on this computer has, in user scope.
+Params are ignored. There is no method that connects or removes a server: only the user can, on
+Settings > MCPs.
+
+```json
+{"id": 2, "method": "mcps_list"}
+```
+
+```json
+{"id": 2, "result": {"checking": true, "servers": [
+  {"name": "yerminal-agents", "package": "@yerminal/agents-mcp", "summary": "...", "example": "...", "published": true,
+   "connected": {"claude": "connected", "codex": "not_connected", "agy": "not_installed", "opencode": "unknown", "kimi": "not_installed"}}
+]}}
+```
+
+- `checking` is `false` until the user allows checking on Settings > MCPs. Then nothing is read and
+  every state is `unknown`.
+- A state is `connected` (an entry with that name exists, whatever command it runs),
+  `not_connected`, `not_installed` (the tool's program is not on the user's PATH) or `unknown`
+  (checking is off, or the tool's config file is broken, unreadable or over 20 MB).
+- `published` is `false` while the package is not on npm.
+- Nothing else of a tool's config files is in the answer.
+
 ### Sub-agent methods
 
 An agent running in a yerminal terminal can start other agents ("sub-agents") in new terminals,

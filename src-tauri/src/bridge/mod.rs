@@ -39,6 +39,7 @@ pub mod agents;
 pub mod approval;
 pub mod approval_app;
 pub mod design;
+pub mod mcps;
 pub mod protocol;
 mod server;
 
@@ -138,6 +139,7 @@ pub fn app_methods() -> MethodRegistry<tauri::AppHandle> {
     approval::register_add_app(&mut registry);
     design::register(&mut registry);
     agents::register(&mut registry);
+    mcps::register(&mut registry);
     registry
 }
 

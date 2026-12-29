@@ -4,6 +4,7 @@ import { AgentUsagePopover } from "./AgentUsagePopover";
 import { useAgentUsagePoll } from "./useAgentUsagePoll";
 import { busiestFiveHourLimit } from "./busiestLimit";
 import { prepareOverlayHide } from "../app-panel/hostCommands";
+import { useOpenMcps } from "../mcps/openMcps";
 import "./agent-usage-titlebar.css";
 
 /** Popover width (px); keep in step with `.agent-usage-popover` in agent-usage-titlebar.css. */
@@ -60,6 +61,8 @@ export function AgentUsageIndicator({ enabled }: { enabled: boolean }) {
       if (openSeqRef.current === seq) openingRef.current = false;
     });
   };
+
+  useOpenMcps(() => closePopover());
 
   useEffect(() => {
     mountedRef.current = true;

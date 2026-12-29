@@ -1,0 +1,67 @@
+/* Settings > MCPs, its confirmation and the usage popover line. Theme tokens only. */
+.mcps h3 { margin: 0; font-family: var(--font-display); font-size: var(--fs-lg); line-height: 1.5; font-weight: 600; letter-spacing: -0.025em; color: var(--theme-text); }
+.mcps-sub { margin: 4px 0 0; color: var(--text-muted); font-size: var(--fs-sm); line-height: 16px; }
+.mcps-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.mcps-button {
+  flex: none; padding: 6px 12px; border: 1px solid var(--theme-border); border-radius: 8px; background: var(--theme-raised);
+  color: var(--theme-text); font: 500 var(--fs-sm)/16px var(--font-ui); cursor: pointer;
+}
+.mcps-button:hover { background: var(--theme-hover, color-mix(in srgb, var(--theme-text) 8%, transparent)); }
+.mcps-button.is-primary { border-color: var(--theme-accent); background: var(--theme-accent); color: var(--theme-on-accent, var(--theme-background)); }
+.mcps-button.is-primary:hover { filter: brightness(1.08); }
+.mcps-button:disabled { opacity: .6; cursor: default; }
+.mcps-link { flex: none; padding: 0; border: 0; background: transparent; color: var(--theme-accent); font: 500 var(--fs-sm)/16px var(--font-ui); cursor: pointer; }
+.mcps-link:hover { text-decoration: underline; }
+.mcps-all { align-self: flex-start; }
+.mcps button:focus-visible, .mcps-confirm button:focus-visible, .mcps-link:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 1px; }
+.mcps-problem { margin: 8px 0; color: var(--theme-accent); font-size: var(--fs-sm); line-height: 16px; overflow-wrap: anywhere; }
+
+/* Marks: shape and words, not colour alone. */
+.mcps-mark, .settings-dialog .mcps-mark { width: 14px; height: 14px; flex: none; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mcps-mark.is-connected { stroke: var(--theme-success); }
+.mcps-mark.is-not_connected, .mcps-mark.is-unknown { stroke: var(--theme-accent); }
+.mcps-mark.is-not_installed { stroke: var(--text-muted); }
+.mcps-state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: var(--fs-sm); line-height: 16px; }
+.mcps-state.is-not_installed { color: var(--text-muted); }
+
+.mcps-card { margin-top: 12px; padding: 14px; display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--theme-border); border-radius: 12px; background: var(--theme-raised); }
+.mcps-card p { margin: 0; font-size: var(--fs-md); line-height: 20px; }
+.mcps-card-actions { display: flex; gap: 8px; }
+
+.mcps-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0 8px; color: var(--text-muted); }
+.mcps-table { width: 100%; table-layout: fixed; border-collapse: collapse; border: 1px solid var(--theme-border); }
+.mcps-table th, .mcps-table td { padding: 8px 4px; border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent); text-align: center; font-weight: 500; font-size: var(--fs-sm); }
+.mcps-table thead th { color: var(--text-muted); background: var(--theme-raised); font-size: var(--fs-xs); line-height: 14px; }
+.mcps-table th:first-child { width: 126px; text-align: left; padding-left: 8px; }
+.mcps-table tbody tr { cursor: pointer; }
+.mcps-table tbody tr:hover { background: var(--theme-hover, color-mix(in srgb, var(--theme-text) 8%, transparent)); }
+.mcps-table tbody tr[data-selected="true"] { background: var(--theme-selected, color-mix(in srgb, var(--theme-text) 14%, transparent)); }
+.mcps-table tbody th button { width: 100%; padding: 4px 0; border: 0; background: transparent; color: var(--theme-text); font: 500 var(--fs-sm)/16px var(--font-code); text-align: left; cursor: pointer; }
+.mcps-table td .mcps-state { flex-direction: column; gap: 3px; font-size: var(--fs-xs); line-height: 14px; }
+
+.mcps-details { margin-top: 12px; padding: 12px; border: 1px solid var(--theme-border); border-radius: 12px; background: var(--theme-raised); }
+.mcps-details h4 { margin: 0; font: 500 var(--fs-md)/18px var(--font-code); }
+.mcps-details > p:not(.mcps-say, .mcps-problem) { margin: 2px 0 8px; font-size: var(--fs-sm); color: var(--text-muted); }
+.mcps-say { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--theme-border); border-radius: 8px; background: var(--theme-background); }
+.mcps-say i { flex: none; font-style: normal; font-size: var(--fs-sm); color: var(--text-muted); }
+.mcps-say code { flex: 1; min-width: 0; font: var(--fs-sm)/16px var(--font-code); color: var(--theme-accent); }
+.mcps-tool { display: grid; grid-template-columns: minmax(0, 1fr) 130px 110px; align-items: center; gap: 12px; min-height: 34px; border-top: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent); font-size: var(--fs-sm); }
+.mcps-tool > .mcps-button { width: 76px; padding: 3px 8px; justify-self: end; }
+.mcps-note { justify-self: end; white-space: nowrap; color: var(--text-muted); }
+
+/* Confirmation, as the external change dialog. */
+.mcps-backdrop { position: fixed; inset: 0; z-index: 1010; display: flex; align-items: center; justify-content: center; padding: 20px; background: color-mix(in srgb, var(--theme-background) 88%, transparent); }
+.mcps-confirm { box-sizing: border-box; width: min(520px, 100%); max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 24px; border: 1px solid var(--theme-border); border-radius: 16px; background: var(--theme-surface); color: var(--theme-text); outline: none; }
+.mcps-confirm h2 { margin: 0; font: 600 var(--fs-xl)/24px var(--font-display); }
+.mcps-confirm p { margin: 0; font-size: var(--fs-sm); line-height: 16px; color: var(--text-muted); }
+.mcps-label { margin-bottom: -8px; font: 500 var(--fs-sm)/16px var(--font-ui); color: var(--text-muted); }
+.mcps-code { padding: 10px 12px; border: 1px solid var(--theme-border); border-radius: 8px; background: var(--theme-background); font: var(--fs-sm)/18px var(--font-code); overflow-wrap: anywhere; }
+.mcps-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--theme-border); }
+
+/* Usage popover line. */
+.mcps-line { display: flex; align-items: center; gap: 8px; font-size: var(--fs-md); line-height: 16px; white-space: nowrap; }
+.mcps-line b { font-weight: 500; }
+.mcps-line small { font-size: var(--fs-xs); color: var(--text-muted); }
+.mcps-line .mcps-link { margin-left: auto; }
+.mcps-marks { display: flex; gap: 4px; }
+.mcps-marks > span { display: flex; justify-content: center; width: 16px; }

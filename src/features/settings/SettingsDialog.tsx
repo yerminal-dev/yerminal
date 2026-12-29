@@ -10,9 +10,10 @@ import { DEFAULT_TERMINAL_SCROLLBACK, normalizeTerminalScrollback, TERMINAL_SCRO
 import { normalizeTerminalGpuRendering } from "../terminal/terminalGpuRendering";
 import { gnomeSetupText, useGnomeSetup } from "../app-panel/gnomeSetup";
 import { GnomeSetupControl } from "./GnomeSetupControl";
+import { McpsSettings } from "../mcps/McpsSettings";
 
 export type ThemeId = "ember" | "obsidian" | "nordic" | "foundry";
-export type AppSettings = { theme: ThemeId; editorFontFamily: string; editorFontSize: number; terminalFontFamily: string; terminalFontSize: number; quickOpenScope: "active" | "all"; rootFolderExpansion?: "single" | "independent"; autoSave: boolean; agentUsageEnabled: boolean; claudeStatusLine?: "allowed" | "denied"; agyStatusLine?: "allowed" | "denied"; editorMinimap?: boolean; enabledLanguages?: readonly EditorLanguageId[]; languageSetupComplete?: boolean; interfaceSize?: InterfaceSize; terminalUseDefaults?: boolean; terminalDefaultPath?: string; terminalDefaultGroup?: string; terminalRestoreOnStartup?: boolean; terminalAgentNotifications?: boolean; terminalDetectIdleAgents?: boolean; terminalScrollback?: number; terminalGpuRendering?: boolean; appsPerWorkspace?: boolean };
+export type AppSettings = { theme: ThemeId; editorFontFamily: string; editorFontSize: number; terminalFontFamily: string; terminalFontSize: number; quickOpenScope: "active" | "all"; rootFolderExpansion?: "single" | "independent"; autoSave: boolean; agentUsageEnabled: boolean; claudeStatusLine?: "allowed" | "denied"; agyStatusLine?: "allowed" | "denied"; editorMinimap?: boolean; enabledLanguages?: readonly EditorLanguageId[]; languageSetupComplete?: boolean; interfaceSize?: InterfaceSize; terminalUseDefaults?: boolean; terminalDefaultPath?: string; terminalDefaultGroup?: string; terminalRestoreOnStartup?: boolean; terminalAgentNotifications?: boolean; terminalDetectIdleAgents?: boolean; terminalScrollback?: number; terminalGpuRendering?: boolean; appsPerWorkspace?: boolean; mcpCheck?: boolean };
 /** Supported font sizes (px) for the editor and terminal; also used when loading stored settings. */
 export const MIN_FONT_SIZE = 8;
 export const MAX_FONT_SIZE = 32;
@@ -20,11 +21,11 @@ export function clampFontSize(value: number): number {
   return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, value));
 }
 type Shortcut = { keys: string; label: string };
-export type SectionId = "editor" | "languages" | "explorer" | "terminal" | "apps" | "appearance" | "shortcuts" | "release" | "about";
+export type SectionId = "editor" | "languages" | "explorer" | "terminal" | "apps" | "appearance" | "shortcuts" | "release" | "mcps" | "about";
 type Props = { initialSection?: SectionId; settings: AppSettings; shortcuts: readonly Shortcut[]; onSettingsChange: (value: AppSettings) => void; onClose: () => void };
 type SettingRow = { id: string; section: SectionId; label: string; description?: string; control: ReactNode };
 
-/** Settings sections in nav order. Release and About follow a divider and have no setting rows. */
+/** Settings sections in nav order. Release, MCPs and About follow a divider and have no setting rows. */
 const sections: { id: SectionId; label: string }[] = [
   { id: "appearance", label: "Appearance" },
   { id: "editor", label: "Editor" },
@@ -34,6 +35,7 @@ const sections: { id: SectionId; label: string }[] = [
   { id: "apps", label: "Apps" },
   { id: "shortcuts", label: "Keyboard shortcuts" },
   { id: "release", label: "Release" },
+  { id: "mcps", label: "MCPs" },
   { id: "about", label: "About" },
 ];
 const themes: { id: ThemeId; label: string; short: string }[] = [
@@ -135,6 +137,9 @@ export function SettingsDialog({ settings, shortcuts, onSettingsChange, onClose,
               return <div key={item.id}>
                 {item.id === "release" ? <ReleaseSection onOpenAllNotes={() => setAllNotesOpen(true)} allNotesRef={allNotesRef} /> : <AboutSection />}
               </div>;
+            }
+            if (item.id === "mcps") {
+              return needle ? null : <McpsSettings key={item.id} checking={settings.mcpCheck === true} onCheckingChange={(mcpCheck) => onSettingsChange({ ...settings, mcpCheck })} />;
             }
             const list = visibleRows(item.id);
             if (list.length === 0) return null;

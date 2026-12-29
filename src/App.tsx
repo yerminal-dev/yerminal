@@ -29,7 +29,7 @@ import { DEFAULT_TERMINAL_SCROLLBACK } from "./features/terminal/terminalScrollb
 import { normalizeTerminalGpuRendering } from "./features/terminal/terminalGpuRendering";
 import { ReleaseNotesDialog } from "./features/releaseNotes/ReleaseNotesDialog";
 import { CURRENT_VERSION } from "./features/releaseNotes/releaseNotes";
-import { useAppSettings } from "./features/settings/useAppSettings";
+import { useAppSettings } from "./features/settings/useAppSettings"; import { useOpenMcps } from "./features/mcps/openMcps";
 import { WorkspaceViewLayout } from "./features/workspace/WorkspaceViewLayout";
 import { WorkspacePanel } from "./features/workspace/WorkspacePanel";
 import { WorkspaceFolderMenu } from "./features/workspace/WorkspaceFolderMenu";
@@ -168,7 +168,7 @@ function App() {
   const [folderReveal, setFolderReveal] = useState<{ workspaceId: string; root: string; path: string } | null>(null);
   const [openWorkspaceOpen, setOpenWorkspaceOpen] = useState(false);
 
-  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []); useOpenMcps(() => { setSettingsInitialSection("mcps"); setSettingsOpen(true); });
   const [settings, setSettings] = useAppSettings();
   const floatingModeSetterRef = useRef<((mode: TerminalLayoutMode) => void) | null>(null);
   const {
