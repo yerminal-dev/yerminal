@@ -446,7 +446,7 @@ function expectedHubIds(nodes: readonly OrbitNode[]): string[] {
   return [...new Set(nodes.map((node) => node.groupId ?? ""))].sort();
 }
 
-type HubOptions = { skipOwnership?: boolean };
+type HubOptions = { skipOwnership?: boolean; skipOverlapFor?: string };
 
 function assertHubFrame(frame: OrbitFrame, nodes: readonly OrbitNode[], options: HubOptions = {}): void {
   const tolerance = 0.5, eps = 1e-6, scale = frame.scale;
@@ -473,15 +473,18 @@ function assertHubFrame(frame: OrbitFrame, nodes: readonly OrbitNode[], options:
 
   let maxOverlap = -Infinity, maxBound = -Infinity, maxControls = -Infinity, maxOwnership = -Infinity;
   for (const a of cardRects) {
+    const skipA = options.skipOverlapFor === a.node.id;
     maxBound = Math.max(maxBound, -a.x - a.hw, a.x + a.hw - frame.content.width, -a.y - a.hh, a.y + a.hh - frame.content.height);
-    maxOverlap = Math.max(maxOverlap, Math.min(a.hw + CORE_HALF - Math.abs(a.x - frame.core.x), a.hh + CORE_HALF - Math.abs(a.y - frame.core.y)));
-    maxControls = Math.max(maxControls, Math.min(336 - (a.x - a.hw), 60 - (a.y - a.hh)));
-    for (const b of cardRects) {
-      if (a === b) continue;
-      maxOverlap = Math.max(maxOverlap, Math.min(a.hw + b.hw - Math.abs(a.x - b.x), a.hh + b.hh - Math.abs(a.y - b.y)));
-    }
-    for (const hub of hubs) {
-      maxOverlap = Math.max(maxOverlap, Math.min(a.hw + hub.hw - Math.abs(a.x - hub.x), a.hh + hub.hh - Math.abs(a.y - hub.y)));
+    if (!skipA) {
+      maxOverlap = Math.max(maxOverlap, Math.min(a.hw + CORE_HALF - Math.abs(a.x - frame.core.x), a.hh + CORE_HALF - Math.abs(a.y - frame.core.y)));
+      maxControls = Math.max(maxControls, Math.min(336 - (a.x - a.hw), 60 - (a.y - a.hh)));
+      for (const b of cardRects) {
+        if (a === b || options.skipOverlapFor === b.node.id) continue;
+        maxOverlap = Math.max(maxOverlap, Math.min(a.hw + b.hw - Math.abs(a.x - b.x), a.hh + b.hh - Math.abs(a.y - b.y)));
+      }
+      for (const hub of hubs) {
+        maxOverlap = Math.max(maxOverlap, Math.min(a.hw + hub.hw - Math.abs(a.x - hub.x), a.hh + hub.hh - Math.abs(a.y - hub.y)));
+      }
     }
     if (!options.skipOwnership && !a.node.satellite && hubs.length > 1) {
       const own = hubs.find((hub) => hub.id === (a.node.groupId ?? ""));
@@ -641,12 +644,15 @@ describe("orbit engine hubs", () => {
       frame = engine.step(1 / 60, { moving: true, speed: 1 });
       expect(frame.points.n0?.x).toBeCloseTo(foreign.x, 3);
       expect(frame.points.n0?.y).toBeCloseTo(foreign.y, 3);
+      const initialDropDist = Math.hypot(initialPin.x - foreign.x, initialPin.y - foreign.y);
       engine.setDrag(null);
-      let maxOtherStep = 0, steps = 0;
+      let maxOtherStep = 0, maxReturnJump = 0, steps = 0;
       let previous = frame;
-      while (engine.settling() && steps < 1200) {
+      while (engine.settling() && steps < 180) {
         frame = engine.step(1 / 60, { moving: false, speed: 1 });
-        assertHubFrame(frame, nodes);
+        assertHubFrame(frame, nodes, { skipOverlapFor: "n0", skipOwnership: true });
+        const pa = previous.points.n0 as OrbitPoint, pb = frame.points.n0 as OrbitPoint;
+        maxReturnJump = Math.max(maxReturnJump, Math.hypot(pb.x - pa.x, pb.y - pa.y));
         for (const node of nodes) {
           if (node.id === "n0") continue;
           const a = previous.points[node.id] as OrbitPoint, b = frame.points[node.id] as OrbitPoint;
@@ -656,6 +662,8 @@ describe("orbit engine hubs", () => {
         steps += 1;
       }
       expect(engine.settling()).toBe(false);
+      assertHubFrame(frame, nodes);
+      expect(maxReturnJump).toBeLessThan(initialDropDist * 0.5);
       expect(maxOtherStep).toBeLessThanOrEqual(3.01);
       const point = frame.points.n0 as OrbitPoint, own = frame.hubs.g0 as OrbitPoint, other = frame.hubs.g1 as OrbitPoint;
       expect(Math.hypot(point.x - own.x, point.y - own.y)).toBeCloseTo(initialOwnDistance, 1);
