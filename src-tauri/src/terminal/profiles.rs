@@ -7,9 +7,11 @@ use crate::agents::permission::{Level, PermissionArgs, PermissionEnv, AUTO_AS_ED
 
 mod inherit;
 mod limits;
+mod takeover;
 
 use inherit::{inherit_from_builtin, Written, PROFILE_ALIASES};
 pub use limits::load_agent_limits;
+pub use takeover::take_over_bundled;
 #[cfg(test)]
 pub(crate) use limits::parse_limits;
 
@@ -174,7 +176,12 @@ pub(crate) fn load_agent_profiles_from(
     config_directory: &std::path::Path,
 ) -> Result<Vec<AgentProfile>, String> {
     let content = read_agents_content(config_directory)?;
-    let (mut profiles, warnings) = parse_user_profiles(&content);
+    merged_profiles(&content)
+}
+
+/// The profiles of an `agents.toml` text, the built-in ones merged in (see [`load_agent_profiles_from`]).
+pub(crate) fn merged_profiles(content: &str) -> Result<Vec<AgentProfile>, String> {
+    let (mut profiles, warnings) = parse_user_profiles(content);
     for warning in &warnings {
         eprintln!("[agent-profiles] {warning}");
     }
@@ -359,5 +366,7 @@ pub fn agent_profile_list(app: &AppHandle) -> Result<Vec<AgentProfileInfo>, Stri
 mod env_tests;
 #[cfg(test)]
 mod inherit_tests;
+#[cfg(test)]
+mod takeover_tests;
 #[cfg(test)]
 mod tests;

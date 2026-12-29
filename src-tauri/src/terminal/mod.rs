@@ -38,7 +38,7 @@ pub use input::LineError;
 pub use history::{TerminalOutput, TerminalOutputSnapshot};
 pub use output::TerminalOutputBatch;
 pub use launch::{default_shell, validate_terminal_directory};
-pub use profiles::{agent_profile_details, agent_profile_list, AgentProfileDetail, find_agent_profile, load_agent_limits, load_agent_profiles, AgentProfile, AgentProfileInfo};
+pub use profiles::{agent_profile_details, agent_profile_list, AgentProfileDetail, find_agent_profile, load_agent_limits, load_agent_profiles, take_over_bundled, AgentProfile, AgentProfileInfo};
 #[cfg(test)]
 pub(crate) use profiles::find_agent_profile_in;
 pub use resources::{TerminalResourceMonitor, TerminalResourceReport};

@@ -149,6 +149,13 @@ pub fn run() {
             settings_guard::watch::settings_guard_resolve
         ])
         .setup(|_app| {
+            // An agents.toml that is an earlier bundled text becomes the current one (its copy kept beside it).
+            // Before the settings guard looks at the folder, so the change is not taken for an outside edit.
+            if let Ok(config_directory) = _app.path().app_config_dir() {
+                if let Err(error) = terminal::take_over_bundled(&config_directory) {
+                    eprintln!("[agent-profiles] could not take over the bundled agents.toml: {error}");
+                }
+            }
             // Windows a dead yerminal left hidden or clipped are given back (own thread: a hung browser must not delay start).
             let handle = _app.handle().clone();
             std::thread::spawn(move || app_panel::rescue_orphans(&handle));
