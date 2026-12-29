@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { applyInterfaceSize } from "./interfaceSize";
 import { readAppSettings, SETTINGS_KEY } from "./appSettings";
 import type { AppSettings } from "./SettingsDialog";
@@ -15,5 +16,9 @@ export function useAppSettings() {
     applyInterfaceSize(root, settings.interfaceSize ?? "default");
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* Retain settings in memory. */ }
   }, [settings]);
+  // The backend starts with MCP checking off; the stored permission is repeated to it.
+  useEffect(() => {
+    if (isTauri()) void Promise.resolve(invoke("mcps_set_checking", { enabled: settings.mcpCheck === true })).catch(() => undefined);
+  }, [settings.mcpCheck]);
   return [settings, setSettings] as const;
 }
