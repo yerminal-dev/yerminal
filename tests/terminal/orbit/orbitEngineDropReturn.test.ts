@@ -224,7 +224,7 @@ describe("orbit engine immediate drop return", () => {
     engine.setStage({ width: 1440, height: 800 });
     let frame = f0;
     let steps = 0;
-    while (engine.settling() && steps < 400) {
+    while (engine.settling() && steps < MAX_RETURN_STEPS) {
       frame = engine.step(DT, { moving: true, speed: 1 });
       steps += 1;
     }
@@ -249,7 +249,7 @@ describe("orbit engine immediate drop return", () => {
     engine.setNodes(remaining);
     let frame = f0;
     let steps = 0;
-    while (engine.settling() && steps < 400) {
+    while (engine.settling() && steps < MAX_RETURN_STEPS) {
       frame = engine.step(DT, { moving: true, speed: 1 });
       steps += 1;
     }
@@ -272,7 +272,7 @@ describe("orbit engine immediate drop return", () => {
     engine.setNodes(remaining);
     let frame = f0;
     let steps = 0;
-    while (engine.settling() && steps < 400) {
+    while (engine.settling() && steps < MAX_RETURN_STEPS) {
       frame = engine.step(DT, { moving: true, speed: 1 });
       steps += 1;
     }
