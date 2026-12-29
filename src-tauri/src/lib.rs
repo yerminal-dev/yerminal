@@ -9,6 +9,7 @@ pub mod display_path;
 pub mod git;
 pub mod git_gate;
 pub mod git_remote;
+pub mod mcps;
 pub mod terminal;
 pub mod workspace_fs;
 pub mod workspace_watch;
@@ -52,6 +53,10 @@ pub fn run() {
             configure_terminal_attention,
             show_terminal_attention_toast,
             agent_usage_snapshot,
+            mcps::commands::mcps_set_checking,
+            mcps::commands::mcps_status,
+            mcps::commands::mcps_plan,
+            mcps::commands::mcps_apply,
             refresh_agent_usage_limits,
             configure_claude_status_line,
             configure_agy_status_line,
