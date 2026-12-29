@@ -52,6 +52,11 @@ vi.mock("@xterm/addon-fit", () => ({
   },
 }));
 vi.mock("../../../src/features/terminal/terminalLinks", () => ({ registerUrlLinks: () => ({ dispose: () => {} }) }));
+const preview = vi.hoisted(() => ({ onLinesRead: null as null | (() => void) }));
+vi.mock("../../../src/features/terminal/space/spacePreviewStore", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/features/terminal/space/spacePreviewStore")>();
+  return { ...actual, getTerminalPreviewLines: (sessionId: string) => { preview.onLinesRead?.(); return actual.getTerminalPreviewLines(sessionId); } };
+});
 import { TerminalWorkspaceLayout } from "../../../src/features/terminal/TerminalWorkspaceLayout";
 import { defaultSpaceDoc, writeSpaceDoc } from "../../../src/features/terminal/space/spaceStorage";
 import { publishTerminalLines, resetTerminalPreviews } from "../../../src/features/terminal/space/spacePreviewStore";
@@ -205,6 +210,29 @@ describe("orbit answer choices", () => {
     publishTerminalLines("a", ["still working"], now - 500);
     await waitFor(() => expect(view.container.querySelector<HTMLElement>(".orbit-card")?.getAttribute("data-status")).toBe("running"), { timeout: 1500 });
     await waitFor(() => expect(view.container.querySelector<HTMLElement>(".orbit-card")?.getAttribute("data-status")).toBe("idle"), { timeout: 2500 });
+  });
+
+  it("returns a plain shell to idle when its activity timer fires early and the clock moves on during the rebuild", async () => {
+    writeSpaceDoc("w-orbit", { ...defaultSpaceDoc(), mode: "floating", motion: "off", cameraSet: true });
+    const view = renderLayout([terminal("a")]).view;
+    await waitFor(() => expect(view.container.querySelectorAll(".orbit-card")).toHaveLength(1));
+    const base = Date.now();
+    const expires = base + 1_500;
+    let clock = base;
+    const clockSpy = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      publishTerminalLines("a", ["working"], base - 8_500);
+      publishTerminalLines("a", ["still working"], base - 500);
+      await waitFor(() => expect(view.container.querySelector<HTMLElement>(".orbit-card")?.getAttribute("data-status")).toBe("running"), { timeout: 1500 });
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+      clock = expires - 1;
+      preview.onLinesRead = () => { clock = expires; preview.onLinesRead = null; };
+      publishTerminalLines("a", ["still working again"], expires - 1);
+      await waitFor(() => expect(view.container.querySelector<HTMLElement>(".orbit-card")?.getAttribute("data-status")).toBe("idle"), { timeout: 2500 });
+    } finally {
+      preview.onLinesRead = null;
+      clockSpy.mockRestore();
+    }
   });
 
   it("keeps the terminal open in the dialog inactive and re-evaluates activity after the page becomes visible", async () => {

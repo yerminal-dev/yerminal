@@ -154,9 +154,8 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     }
     activityExpiryRef.current = null;
   }, []);
-  const syncActivityTimer = useCallback(() => {
+  const syncActivityTimer = useCallback((now: number) => {
     if (pageHidden()) { clearActivityTimer(); return; }
-    const now = Date.now();
     let earliest: number | null = null;
     for (const terminal of terminalsRef.current) {
       if (terminal.id === openIdRef.current || !isTerminalActive(terminal.id, now)) continue;
@@ -169,7 +168,7 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     activityExpiryRef.current = earliest;
     activityTimerRef.current = window.setTimeout(() => {
       activityTimerRef.current = null; activityExpiryRef.current = null; rebuildRef.current();
-    }, Math.max(0, earliest - now));
+    }, Math.max(1, earliest - now));
   }, [clearActivityTimer]);
   const rebuildCards = useCallback(() => {
     if (pageHidden()) { liveDirtyRef.current = true; return; }
@@ -187,7 +186,7 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
     }
     const merged = mergeCards(cardsRef.current, next);
     if (merged.changed) { cardsRef.current = merged.cards; setCards(merged.cards); }
-    syncActivityTimer();
+    syncActivityTimer(now);
   }, [syncActivityTimer]);
   rebuildRef.current = rebuildCards;
   const flushLive = useCallback(() => {
@@ -354,11 +353,11 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
   }, [active, workspaceId, terminalKey, groupKey, prefs.minimizedIds, openId, rebuildNow]);
   useEffect(() => {
     if (!active) { clearActivityTimer(); return; }
-    syncActivityTimer();
+    syncActivityTimer(Date.now());
     return () => clearActivityTimer();
   }, [active, clearActivityTimer, syncActivityTimer]);
   useEffect(() => {
-    if (active) syncActivityTimer();
+    if (active) syncActivityTimer(Date.now());
   }, [active, openId, syncActivityTimer]);
   useEffect(() => {
     if (active) scheduleLive();
@@ -385,7 +384,7 @@ export function useOrbitWorkspace(args: WorkspaceArgs): { openId: string | null;
         return;
       }
       if (liveDirtyRef.current) scheduleLive();
-      syncActivityTimer();
+      syncActivityTimer(Date.now());
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
