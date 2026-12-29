@@ -17,8 +17,9 @@
 //!   (the profile has no flags for the level), `permission_not_allowed` with `reason`
 //!   `above_parent` (above the level of the sub-agent that asks) or `ceiling` (above the profile's
 //!   `max_permission`).
-//! - `agent_list {recursive?: true}` -> `{agents: [agent]}`: every descendant of the caller, or only
-//!   the direct sub-agents when `recursive` is false.
+//! - `agent_list {recursive?: true}` -> `{agents: [agent], defaults}`: every descendant of the caller,
+//!   or only the direct sub-agents when `recursive` is false. `defaults` are the user's sub-agent
+//!   defaults (`permission`, `answers`, `always_ask`, `tool`, `model`), read only.
 //! - `agent_status {id}` -> agent.
 //!   An agent is `{id, name, tool, status, started_at, depth, parent, report?}`; `status` is
 //!   `running`, `waiting`, `reported` or `exited`; `depth` is 1 for a sub-agent of a terminal;
@@ -239,10 +240,12 @@ async fn agent_list<C: AgentHost>(ctx: C, params: Value) -> MethodResult {
     let params = if params.is_null() { Value::Object(Default::default()) } else { params };
     let ListParams { recursive } = parse(AGENT_LIST, params)?;
     reply_to_caller(ctx, move |host, parent| {
-        Ok(match recursive {
+        let mut reply = match recursive {
             Some(recursive) => service::list_with(host, parent, recursive),
             None => service::list(host, parent),
-        })
+        };
+        reply["defaults"] = host.defaults().view();
+        Ok(reply)
     })
     .await
 }

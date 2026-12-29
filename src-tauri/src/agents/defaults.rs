@@ -5,7 +5,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::permission::Level;
 
@@ -128,6 +128,23 @@ impl SubAgentDefaults {
             tool: name(&value["tool"]).unwrap_or(shipped.tool),
             model: name(&value["model"]),
         }
+    }
+
+    /// The defaults as `agent_list` shows them: the values `agent_spawn` uses when it is given none.
+    /// `answers` is `user`, `main` or `nobody`; `model` is `null` for the tool's own model.
+    pub fn view(&self) -> Value {
+        let answers = match self.answers {
+            Answers::You => "user",
+            Answers::Main => "main",
+            Answers::Nobody => "nobody",
+        };
+        json!({
+            "permission": self.permission.as_str(),
+            "answers": answers,
+            "always_ask": self.asks.iter().map(|p| p.id()).collect::<Vec<_>>(),
+            "tool": self.tool,
+            "model": self.model,
+        })
     }
 
     /// [`Self::note`] in as few words as say it, for a task near the command-line limit.
