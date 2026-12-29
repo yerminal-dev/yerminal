@@ -207,6 +207,7 @@ scripts/                    Tauri CLI wrapper (tauri.mjs, tauri.ps1) and the Eng
 - **Settings**: `src/features/settings/SettingsDialog.tsx`.
 - **Themes**: `src/styles/themes.css`.
 - **Release notes**: `src/features/releaseNotes/releases.json`. The app version lives in `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. `tests/config/release-check.test.ts` checks that they match.
+- **Bundled agent profiles at release**: when a release changes `src-tauri/agents.toml`, add a line to `src-tauri/agents-released.sha256` with `sha256sum` of the file (LF line endings) and the release label, and move `LAST_RELEASE` in `src-tauri/src/terminal/profiles/takeover.rs` to that release. `cargo test takeover` fails if `LAST_RELEASE` has no line in that list.
 
 ## Development
 

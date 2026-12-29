@@ -207,6 +207,7 @@ scripts/                    Tauri CLI sarmalayıcısı (tauri.mjs, tauri.ps1) ve
 - **Ayarlar**: `src/features/settings/SettingsDialog.tsx`.
 - **Temalar**: `src/styles/themes.css`.
 - **Sürüm notları**: `src/features/releaseNotes/releases.json`. Uygulama sürümü `package.json`, `src-tauri/tauri.conf.json` ve `src-tauri/Cargo.toml` dosyalarında durur. `tests/config/release-check.test.ts` bunların birbiriyle uyumlu olduğunu denetler.
+- **Sürümle paketlenen agent profilleri**: bir sürüm `src-tauri/agents.toml` dosyasını değiştirirse, `src-tauri/agents-released.sha256` dosyasına o dosyanın `sha256sum` değerini (LF satır sonlarıyla) ve sürüm etiketini ekleyin; `src-tauri/src/terminal/profiles/takeover.rs` içindeki `LAST_RELEASE` değerini bu sürüme taşıyın. `LAST_RELEASE` bu listede satırı yoksa `cargo test takeover` başarısız olur.
 
 ## Geliştirme
 
