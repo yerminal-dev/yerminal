@@ -169,16 +169,29 @@ It may also have `previous_report` (the report from before the newest `agent_sen
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `agent_spawn` | `task` (string), `tool` (profile id, default `"claude"`), `cwd` (absolute, or relative to the caller's folder; default the caller's folder), `name` (display name; default the first words of the task), `model` (default the program's own), `permission` (`ask`, `edits`, `auto` or `full`; default `ask`) | `{"id", "name", "cwd", "permission", "permission_note"?, "model"?}` |
+| `agent_spawn` | `task` (string), `tool` (profile id, default the user's), `cwd` (absolute, or relative to the caller's folder; default the caller's folder), `name` (display name; default the first words of the task), `model` (default the user's), `permission` (`ask`, `edits`, `auto` or `full`; default the user's) | `{"id", "name", "cwd", "tool", "permission", "permission_note"?, "model"}` |
 | `agent_list` | `recursive` (boolean, default `true`: every descendant; `false`: only the direct sub-agents) | `{"agents": [agent]}`, oldest first |
 | `agent_status` | `id` | agent |
 | `agent_read` | `id`, `lines` (default 40, at most 200) | `{"text"}`: the last lines of the terminal as plain text |
 | `agent_send` | `id`, `text` | `{"sent": true, "unread_report"?}`; types `text`, then Enter as a separate write about 300 ms later. The text arrives as one line: line breaks and other control characters become spaces |
+| `agent_answer` | `id`, `token`, and `choice` (as shown, or its number) or `text` | `{"answered"}`; answers the menu of a direct sub-agent, see below |
 | `agent_close` | `id` | `{"closed": true}`; closes the sub-agent's terminal and forgets it; with a subtree, `agents` lists the closed descendants |
 | `agent_wait` | `ids` (default all direct sub-agents), `timeout_ms` (default and at most 55000) | `{"done": [agent], "running": [agent]}` |
 | `agent_report` | `status` (`done`, `blocked` or `failed`), `summary` (at most 8000 characters), `to` (an ancestor agent id; default the parent) | `{"accepted": true}` |
 | `agent_ready` | none | `{"accepted": true}`; sent once by the MCP server when it starts. An app without it answers `unknown_method` |
 
+- The user sets the defaults of sub-agents in Settings > Terminal > Sub-agents; no method reads or
+  changes them. Shipped: `ask`, the user answers, every "always asks you" point checked, `claude`,
+  the tool's own model. A value given in `agent_spawn` wins. A default level above the parent's or
+  the profile's `max_permission`, or one the profile has no flags for, is lowered (a given one is
+  refused) and `permission_note` says so. The default model applies to the default tool only. The
+  task carries one sentence naming the checked points and who answers questions.
+- When the user set "Main agent", `agent_read` of a direct sub-agent that shows a menu, and the
+  `needs_confirmation` entry of it, hold `menu`: `{"token", "question", "choices"}`, or
+  `{"left_to_user"}`. `agent_answer` needs the token of the menu shown now. Menus about folder or
+  repository trust, signing in or permissions, choices that grant more than once, menus that touch a
+  checked point and menus that are not recognised stay with the user. The points are recognised by
+  the words of the menu, so what a script does is not seen.
 - `agent_spawn` starts the agent profile in a new terminal with the task as its first prompt, as
   one line, followed by a note to call `agent_report` when done. A task that would make the command
   line too long (8000 characters for a `.cmd`/`.bat` shim, 30000 otherwise) fails with
@@ -192,7 +205,7 @@ It may also have `previous_report` (the report from before the newest `agent_sen
   gives none in time, the app's own PATH stays. No other variable is taken over.
 - `model` is 1 to 64 characters of `A-Z a-z 0-9 . _ : / @ -` and does not start with `-`. It goes
   to the program unchanged through the profile's `model_flag` and need not be a listed model; the
-  result names it when it was given. `bad_request` when it is malformed, when the profile has no
+  result names it (`tool default` without one). `bad_request` when it is malformed, when the profile has no
   `model_flag`, or when the profile's `args` already fix a model.
 - The arguments of the program are, in order: the profile's `model_args` (only with a `model`), its
   `args`, `model_flag` and the model, `approve_args` (at every level), the permission flags,
@@ -332,6 +345,8 @@ approval, and a late click after the timeout cannot approve the request.
 | `duplicate` | The same executable or the same address is already in the list. | |
 | `not_in_terminal` | An `agent_*` method from a process that does not run in a yerminal terminal. | |
 | `needs_confirmation` | `agent_send` to a sub-agent whose program shows a menu that waits for the user. Nothing was typed. | |
+| `menu_changed` | `agent_answer` when the sub-agent no longer shows the menu read under `token`. Nothing was typed. | |
+| `left_to_user` | `agent_answer` on a menu only the user may answer. Nothing was typed. | |
 | `limit_reached` | `agent_spawn` from a terminal that already runs `max_live_per_parent` sub-agents, or with `max_live_total` running in all (`[limits]`). | |
 | `task_too_long` | The `agent_spawn` task does not fit on the command line. | |
 | `not_a_sub_agent` | `agent_report` from a terminal that is not a sub-agent. | |
