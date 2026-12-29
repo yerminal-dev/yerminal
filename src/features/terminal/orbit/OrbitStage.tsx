@@ -470,7 +470,7 @@ export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs,
         style={{ visibility: "hidden" }}
       >
         <div className="orbit-hub-orb" aria-hidden="true"><span className="orbit-hub-pupil" /></div>
-        <OrbitHubLabel id={hub.id} name={hub.name} label={hub.label} renamable={renamable} editing={editingGroup?.id === hub.id} onStartRename={handleStartGroupRename} />
+        <OrbitHubLabel id={hub.id} name={hub.name} count={hub.count} label={hub.label} renamable={renamable} editing={editingGroup?.id === hub.id} onStartRename={handleStartGroupRename} />
       </div>;
     })}
     {editingGroup && <OrbitHubRenameOverlay

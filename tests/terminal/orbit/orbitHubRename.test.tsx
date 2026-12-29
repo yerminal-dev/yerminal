@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OrbitStage } from "../../../src/features/terminal/orbit/OrbitStage";
 import { ORBIT_UNGROUPED_ID } from "../../../src/features/terminal/orbit/orbitCards";
@@ -519,6 +519,39 @@ describe("orbit hub label inline rename", () => {
     fireEvent.doubleClick(button);
     expect(view.container.querySelectorAll(".orbit-hub-rename-overlay")).toHaveLength(1);
     expect(document.activeElement).toBe(screen.getByRole("textbox"));
+  });
+
+  it("shortens only the group name and keeps the count visible", () => {
+    const longName = "Alpha Paused ".repeat(5).trim();
+    const { view } = renderStage({ groupNames: { g1: longName, g2: "Terminal 2" } });
+    const hub = view.container.querySelector('[data-orbit-hub="g1"]') as HTMLElement;
+    expect(hub.querySelector(".orbit-hub-name-text")?.textContent).toBe(longName);
+    expect(hub.querySelector(".orbit-hub-count")?.textContent).toBe(" (2)");
+    expect(hub.querySelector(".orbit-hub-name")?.textContent).toBe(`${longName} (2)`);
+  });
+
+  it("saves once and closes on a pointerdown outside the field while the click still works", () => {
+    const onRenameGroup = vi.fn();
+    const { view } = renderStage({ onRenameGroup });
+    fireEvent.click(screen.getByRole("button", { name: "Rename terminal group Terminal 1" }));
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "OutsideName" } });
+    const outside = document.createElement("button");
+    const outsideClick = vi.fn();
+    outside.addEventListener("click", outsideClick);
+    view.container.appendChild(outside);
+    let callsAfterPointerDown = 0;
+    act(() => {
+      outside.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      callsAfterPointerDown = onRenameGroup.mock.calls.length;
+      fireEvent.blur(input);
+    });
+    expect(callsAfterPointerDown).toBe(1);
+    expect(onRenameGroup).toHaveBeenCalledTimes(1);
+    expect(onRenameGroup).toHaveBeenCalledWith("g1", "OutsideName");
+    expect(view.container.querySelector(".orbit-hub-rename-overlay")).toBeNull();
+    fireEvent.click(outside);
+    expect(outsideClick).toHaveBeenCalledTimes(1);
   });
 
   it("stays paused under reduced motion and keeps overlay above a card covering the hub", () => {

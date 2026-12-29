@@ -27,17 +27,24 @@ export function computeHubRenameRect(
 type LabelProps = {
   id: string;
   name: string;
+  count: number;
   label: string;
   renamable: boolean;
   editing: boolean;
   onStartRename: (id: string, name: string) => void;
 };
 
-export const OrbitHubLabel = memo(function OrbitHubLabel({ id, name, label, renamable, editing, onStartRename }: LabelProps) {
+export const OrbitHubLabel = memo(function OrbitHubLabel({ id, name, count, label, renamable, editing, onStartRename }: LabelProps) {
+  const content = <>
+    <span className="orbit-hub-dot" aria-hidden="true" />
+    <span className="orbit-hub-name">
+      <span className="orbit-hub-name-text">{name}</span>
+      <span className="orbit-hub-count">{` (${count})`}</span>
+    </span>
+  </>;
   if (!renamable) {
     return <div className="orbit-hub-label" title={label}>
-      <span className="orbit-hub-dot" aria-hidden="true" />
-      <span className="orbit-hub-name">{label}</span>
+      {content}
     </div>;
   }
   const stopPointer = (event: ReactPointerEvent<HTMLButtonElement>) => event.stopPropagation();
@@ -54,8 +61,7 @@ export const OrbitHubLabel = memo(function OrbitHubLabel({ id, name, label, rena
     onClick={handleClick}
     onDoubleClick={(event) => event.stopPropagation()}
   >
-    <span className="orbit-hub-dot" aria-hidden="true" />
-    <span className="orbit-hub-name">{label}</span>
+    {content}
   </button>;
 });
 
@@ -74,6 +80,7 @@ export function OrbitHubRenameOverlay({ groupId, initialName, left, top, width, 
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const inputRef = useRef<HTMLInputElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const closedRef = useRef(false);
   const onSaveRef = useRef(onSave);
   const onCancelRef = useRef(onCancel);
@@ -112,18 +119,26 @@ export function OrbitHubRenameOverlay({ groupId, initialName, left, top, width, 
       }
     };
     const stop = (event: Event) => event.stopPropagation();
+    const onDocumentPointerDown = (event: PointerEvent) => {
+      const overlay = overlayRef.current;
+      if (overlay && event.target instanceof Node && overlay.contains(event.target)) return;
+      commit(false);
+    };
     input.addEventListener("keydown", onKeyDown);
     input.addEventListener("keyup", stop);
     input.addEventListener("keypress", stop);
+    document.addEventListener("pointerdown", onDocumentPointerDown, true);
     return () => {
       closedRef.current = true;
       input.removeEventListener("keydown", onKeyDown);
       input.removeEventListener("keyup", stop);
       input.removeEventListener("keypress", stop);
+      document.removeEventListener("pointerdown", onDocumentPointerDown, true);
     };
   }, []);
 
   return <div
+    ref={overlayRef}
     className="orbit-hub-rename-overlay"
     style={{ left: `${left}px`, top: `${top}px`, width: `${width}px` }}
     onPointerDown={(event) => event.stopPropagation()}

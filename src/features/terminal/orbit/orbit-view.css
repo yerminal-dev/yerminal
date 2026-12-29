@@ -172,9 +172,11 @@ button.orbit-hub-label { appearance: none; cursor: pointer; }
 .orbit-hub-label.is-renamable:hover, .orbit-hub-label.is-renamable:focus-visible { cursor: text; outline: 1px solid var(--orbit-primary); outline-offset: 1px; }
 .orbit-hub-label.is-editing { visibility: hidden; pointer-events: none; }
 .orbit-hub-rename-overlay { position: absolute; z-index: 48; min-width: 160px; pointer-events: auto; }
-.orbit-hub-rename-input { width: 100%; min-width: 160px; height: 26px; padding: 2px 10px; border-radius: 9999px; border: 1px solid var(--orbit-primary); outline: 1px solid var(--orbit-primary); outline-offset: 1px; background: var(--orbit-pill-bg); font-family: var(--orbit-font-mono); font-size: 12px; line-height: 18px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24); }
+.orbit-hub-rename-input { width: 100%; min-width: 160px; height: 26px; padding: 2px 10px; border-radius: 9999px; border: 1px solid var(--orbit-primary); outline: 1px solid var(--orbit-primary); outline-offset: 1px; background: var(--orbit-pill-bg); font-family: var(--orbit-font-mono); font-size: 12px; line-height: 18px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface); box-shadow: 0 2px 10px var(--orbit-core-shadow); }
 .orbit-hub-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--orbit-hub-tone); flex: none; }
-.orbit-hub-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orbit-hub-name { min-width: 0; display: inline-flex; align-items: center; }
+.orbit-hub-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orbit-hub-count { flex: none; white-space: pre; }
 
 /* Floating controls, top-left below the dock. */
 .orbit-controls { position: absolute; top: 16px; left: 16px; z-index: 30; display: flex; align-items: center; gap: 8px; }
