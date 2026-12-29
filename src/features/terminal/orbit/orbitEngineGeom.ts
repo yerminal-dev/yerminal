@@ -76,7 +76,13 @@ export function freeSpot(prefX: number, prefY: number, hw: number, hh: number, p
 }
 
 export function solveEntries(entries: Entry[], gap: number, area: OrbitSize, bounds: OrbitSize, maxIter: number): Entry[] {
-  const cx = area.width / 2, cy = area.height / 2;
+  const cx = area.width / 2, cy = area.height / 2, hasHubs = entries.some((e) => e.hub), edge = hasHubs ? 0.5 : MARGIN;
+  const validMove = (e: Entry, x: number, y: number): boolean => {
+    if (x - e.hw < edge - 1e-6 || x + e.hw > bounds.width - edge + 1e-6 || y - e.hh < edge - 1e-6 || y + e.hh > bounds.height - edge + 1e-6) return false;
+    if (Math.abs(x - cx) < e.hw + CORE - 1e-6 && Math.abs(y - cy) < e.hh + CORE - 1e-6) return false;
+    if (x - e.hw < CTRL_W + MARGIN - 1e-6 && y - e.hh < CTRL_H + MARGIN - 1e-6) return false;
+    return true;
+  };
   for (let iter = 0; iter < maxIter; iter++) {
     let changed = false;
     for (let i = 0; i < entries.length; i++) {
@@ -97,7 +103,20 @@ export function solveEntries(entries: Entry[], gap: number, area: OrbitSize, bou
           else { aFixed = true; bFixed = Boolean(b.fixed); }
         }
         if (aFixed && bFixed) continue;
-        if (ox < oy) {
+        let useX = ox < oy;
+        if (hasHubs && (a.hub || b.hub)) {
+          const alt = useX ? oy : ox;
+          if (alt <= 7) {
+            const trial = (axisX: boolean): boolean => {
+              let ax = a.x, ay = a.y, bx = b.x, by = b.y;
+              if (axisX) { const push = (dx >= 0 ? 1 : -1) * ox; if (aFixed) bx += push; else if (bFixed) ax -= push; else { ax -= push / 2; bx += push / 2; } }
+              else { const push = (dy >= 0 ? 1 : -1) * oy; if (aFixed) by += push; else if (bFixed) ay -= push; else { ay -= push / 2; by += push / 2; } }
+              return (aFixed || validMove(a, ax, ay)) && (bFixed || validMove(b, bx, by));
+            };
+            if (!trial(useX) && trial(!useX)) useX = !useX;
+          }
+        }
+        if (useX) {
           const push = (dx >= 0 ? 1 : -1) * ox;
           if (aFixed) b.x += push; else if (bFixed) a.x -= push; else { a.x -= push / 2; b.x += push / 2; }
         } else {
@@ -122,7 +141,7 @@ export function solveEntries(entries: Entry[], gap: number, area: OrbitSize, bou
           else if (rightOk) e.x += needR; else if (needR <= needD) e.x += needR; else e.y += needD;
         }
       }
-      const nx = clamp(e.x, e.hw + MARGIN, bounds.width - e.hw - MARGIN), ny = clamp(e.y, e.hh + MARGIN, bounds.height - e.hh - MARGIN);
+      const nx = clamp(e.x, e.hw + edge, bounds.width - e.hw - edge), ny = clamp(e.y, e.hh + edge, bounds.height - e.hh - edge);
       if (Math.abs(nx - e.x) > 1e-6 || Math.abs(ny - e.y) > 1e-6) { changed = true; e.x = nx; e.y = ny; }
     }
     if (!changed) break;
