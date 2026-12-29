@@ -43,4 +43,49 @@ describe("orbit selection guard", () => {
     expect(startSelectionIn(view.querySelector("input") as HTMLElement, "mousedown")).toBe(false);
     expect(startSelectionIn(view.querySelector("textarea") as HTMLElement)).toBe(false);
   });
+
+  it("moves focus to the pressed button, as the browser would, while the press stays cancelled", () => {
+    const view = mount(`<div class="orbit-dock"><button id="dock">Free</button></div>`);
+    const button = view.querySelector("#dock") as HTMLElement;
+    const event = new Event("mousedown", { bubbles: true, cancelable: true });
+    button.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("moves focus to the nearest focusable ancestor of a press on plain stage content", () => {
+    const view = mount(`<div class="orbit-stage" tabindex="-1"><article class="orbit-card"><span>z1</span></article></div>`);
+    (view.querySelector("span") as HTMLElement).dispatchEvent(new Event("mousedown", { bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(view.querySelector(".orbit-stage"));
+  });
+
+  it("skips a disabled button and uses the next focusable ancestor", () => {
+    const view = mount(`<div class="orbit-stage" tabindex="-1"><button disabled>Orbit</button></div>`);
+    (view.querySelector("button") as HTMLElement).dispatchEvent(new Event("mousedown", { bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(view.querySelector(".orbit-stage"));
+  });
+
+  it("blurs a focused control outside the view when the press has no focusable target", () => {
+    const outside = document.createElement("button");
+    outside.id = "outside-control";
+    document.body.appendChild(outside);
+    outside.focus();
+    const view = mount(`<article class="orbit-card"><span>z1</span></article>`);
+    (view.querySelector("span") as HTMLElement).dispatchEvent(new Event("mousedown", { bubbles: true, cancelable: true }));
+    expect(document.activeElement).not.toBe(outside);
+    outside.remove();
+  });
+
+  it("keeps focus where it is inside a dialog when the press has no focusable target", () => {
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.innerHTML = `<button id="dialog-button">Back</button>`;
+    document.body.appendChild(dialog);
+    const inside = dialog.querySelector("button") as HTMLElement;
+    inside.focus();
+    const view = mount(`<article class="orbit-card"><span>z1</span></article>`);
+    (view.querySelector("span") as HTMLElement).dispatchEvent(new Event("mousedown", { bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(inside);
+    dialog.remove();
+  });
 });
