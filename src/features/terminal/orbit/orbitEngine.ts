@@ -120,7 +120,7 @@ export function createOrbitEngine(): OrbitEngine {
   function probe(compact: boolean, scaleValue: number, target: OrbitSize, info: LayoutInfo, ref: OrbitSize | null): boolean {
     const large = info.hubsActive && states.size > 16;
     const orbit = info.hubsActive ? orbitFor(info, compact, scaleValue, target, ref) : undefined;
-    const phases = info.hubsActive ? (large ? 20 : 64) : 32, maxIter = large ? 15 : 220;
+    const phases = info.hubsActive ? (large ? 24 : 64) : 32, maxIter = large ? 15 : 220;
     for (let i = 0; i < phases; i++) {
       const result = targetsFor(info, compact, scaleValue, target, ref, (i * Math.PI * 2) / phases, undefined, orbit);
       const hubEntries = info.hubsActive ? hubEntriesFor(result.hubs, scaleValue) : [];
@@ -153,10 +153,11 @@ export function createOrbitEngine(): OrbitEngine {
       if (probe(false, clamped, stage, info, ref)) return { compact: false, scale: clamped, content: { ...stage } };
       const next = Math.max(0.72, s * 0.96); if (Math.abs(next - s) < 1e-6) break; s = next;
     }
+    if (!probe(true, MIN_SCALE, stage, info, ref)) return growFit(info, ref);
     let c = 1;
     while (c >= MIN_SCALE - 1e-6) {
       const clamped = Math.max(MIN_SCALE, c);
-      if (probe(true, clamped, stage, info, ref)) return { compact: true, scale: clamped, content: { ...stage } };
+      if (clamped <= MIN_SCALE + 1e-6 || probe(true, clamped, stage, info, ref)) return { compact: true, scale: clamped, content: { ...stage } };
       const next = Math.max(MIN_SCALE, c * 0.96); if (Math.abs(next - c) < 1e-6) break; c = next;
     }
     return growFit(info, ref);
