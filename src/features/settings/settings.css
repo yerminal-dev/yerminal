@@ -55,6 +55,14 @@
 }
 .settings-section:first-child h3 { padding-top: 0; }
 .settings-section > p { margin: 4px 0 0; color: var(--text-muted); font-size: var(--fs-sm); line-height: 16px; }
+.settings-group { padding-top: 20px; }
+.settings-section .settings-group h3 { padding-top: 0; }
+.settings-group p { margin: 4px 0 0; color: var(--text-muted); font-size: var(--fs-sm); line-height: 16px; }
+.settings-row.is-stacked { flex-direction: column; align-items: stretch; gap: 8px; }
+.settings-checks { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--theme-text); font-size: var(--fs-sm); line-height: 16px; }
+.settings-checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.settings-checks input { width: 14px; height: 14px; margin: 0; accent-color: var(--theme-accent); }
+.settings-checks input:focus-visible { outline: 1px solid var(--theme-accent); outline-offset: 2px; }
 .settings-empty { margin: 24px 0 0; color: var(--text-muted); }
 
 .settings-row {
