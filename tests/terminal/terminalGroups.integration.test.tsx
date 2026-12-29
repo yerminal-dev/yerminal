@@ -147,12 +147,13 @@ describe("terminal groups", () => {
     });
     const oldSessionId = before[0];
     expect(localStorage.getItem("yerminal.terminal-workspaces")).not.toContain(oldSessionId);
+    // The terminal list is saved with a short delay; the restored terminal keeps its id once that is written.
+    await waitFor(() => expect(localStorage.getItem("yerminal.terminal-sessions.v1")).toContain(oldSessionId));
     app.unmount();
     render(<App />);
     await waitFor(() => expect(selectorName()).toBe("Build tools"));
     await waitFor(() => expect(invoke.mock.calls.filter(([command]) => command === "create_terminal")).toHaveLength(2));
-    const restoredSessionId = document.querySelector<HTMLElement>("[data-testid='mock-terminal']")?.dataset.sessionId;
-    expect(restoredSessionId).not.toBe(oldSessionId);
+    expect(document.querySelector<HTMLElement>("[data-testid='mock-terminal']")?.dataset.sessionId).toBe(oldSessionId);
   });
 
   it("cancels a group rename with Escape and does not accept an empty name", async () => {
