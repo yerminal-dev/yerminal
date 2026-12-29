@@ -3,10 +3,11 @@ import { DEFAULT_TERMINAL_GPU_RENDERING, normalizeTerminalGpuRendering } from ".
 import { DEFAULT_TERMINAL_SCROLLBACK, normalizeTerminalScrollback } from "../terminal/terminalScrollback";
 import { clampFontSize, type AppSettings, type ThemeId } from "./SettingsDialog";
 import { normalizeInterfaceSize } from "./interfaceSize";
+import { normalizeSubAgentDefaults, SHIPPED_SUB_AGENT_DEFAULTS } from "./subAgentDefaults";
 
 export const SETTINGS_KEY = "yerminal.app-settings.v1";
 const THEME_IDS: readonly ThemeId[] = ["ember", "obsidian", "nordic", "foundry"];
-const DEFAULT_SETTINGS: AppSettings = { theme: "ember", editorFontFamily: '"Cascadia Code", Consolas, monospace', editorFontSize: 13, terminalFontFamily: '"Cascadia Code", Consolas, monospace', terminalFontSize: 13, quickOpenScope: "active", rootFolderExpansion: "single", autoSave: false, agentUsageEnabled: false, editorMinimap: true, enabledLanguages: DEFAULT_LANGUAGES, languageSetupComplete: false, interfaceSize: "default", terminalUseDefaults: false, terminalDefaultPath: "", terminalDefaultGroup: "", terminalRestoreOnStartup: true, terminalAgentNotifications: true, terminalDetectIdleAgents: true, terminalScrollback: DEFAULT_TERMINAL_SCROLLBACK, terminalGpuRendering: DEFAULT_TERMINAL_GPU_RENDERING, appsPerWorkspace: false };
+const DEFAULT_SETTINGS: AppSettings = { theme: "ember", editorFontFamily: '"Cascadia Code", Consolas, monospace', editorFontSize: 13, terminalFontFamily: '"Cascadia Code", Consolas, monospace', terminalFontSize: 13, quickOpenScope: "active", rootFolderExpansion: "single", autoSave: false, agentUsageEnabled: false, editorMinimap: true, enabledLanguages: DEFAULT_LANGUAGES, languageSetupComplete: false, interfaceSize: "default", terminalUseDefaults: false, terminalDefaultPath: "", terminalDefaultGroup: "", terminalRestoreOnStartup: true, terminalAgentNotifications: true, terminalDetectIdleAgents: true, terminalScrollback: DEFAULT_TERMINAL_SCROLLBACK, terminalGpuRendering: DEFAULT_TERMINAL_GPU_RENDERING, appsPerWorkspace: false, mcpCheck: false, subAgents: SHIPPED_SUB_AGENT_DEFAULTS };
 export function readAppSettings(): AppSettings {
   try {
     const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}");
@@ -21,6 +22,7 @@ export function readAppSettings(): AppSettings {
       autoSave: raw.autoSave === true,
       agentUsageEnabled: raw.agentUsageEnabled === true,
       claudeStatusLine: raw.claudeStatusLine === "allowed" || raw.claudeStatusLine === "denied" ? raw.claudeStatusLine : undefined,
+      agyStatusLine: raw.agyStatusLine === "allowed" || raw.agyStatusLine === "denied" ? raw.agyStatusLine : undefined,
       editorMinimap: raw.editorMinimap !== false,
       enabledLanguages: normalizeEnabledLanguages(raw.enabledLanguages),
       languageSetupComplete: raw.languageSetupComplete === true,
@@ -34,6 +36,8 @@ export function readAppSettings(): AppSettings {
       terminalScrollback: normalizeTerminalScrollback(raw.terminalScrollback),
       terminalGpuRendering: normalizeTerminalGpuRendering(raw.terminalGpuRendering),
       appsPerWorkspace: raw.appsPerWorkspace === true,
+      mcpCheck: raw.mcpCheck === true,
+      subAgents: normalizeSubAgentDefaults(raw.subAgents),
     };
   } catch { return DEFAULT_SETTINGS; }
 }

@@ -40,15 +40,18 @@ jobs:
         run: npm run test:run
 
       - name: Set up Rust toolchain
+        if: ${{ !cancelled() }}
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
 
       - name: Run Rust tests
+        if: ${{ !cancelled() }}
         working-directory: src-tauri
         run: cargo test --locked
 
       - name: Run Clippy and report warnings
+        if: ${{ !cancelled() }}
         working-directory: src-tauri
         shell: pwsh
         run: |
@@ -84,15 +87,18 @@ jobs:
         run: npm run test:run
 
       - name: Set up Rust toolchain
+        if: ${{ !cancelled() }}
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
 
       - name: Run Rust tests
+        if: ${{ !cancelled() }}
         working-directory: src-tauri
         run: cargo test --locked
 
       - name: Run Clippy and report warnings
+        if: ${{ !cancelled() }}
         working-directory: src-tauri
         shell: bash
         run: cargo clippy --all-targets --locked --message-format=short

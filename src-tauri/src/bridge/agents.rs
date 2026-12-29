@@ -3,8 +3,10 @@
 //! `not_in_terminal`. A terminal sees and controls only the sub-agents it started (others:
 //! `not_found`). The work is in [`crate::agents`].
 //!
-//! - `agent_spawn {task, tool?: "claude", cwd?, name?, model?, permission?: "ask"}` ->
-//!   `{id, name, cwd, permission, permission_note?, model?}`; starts the agent profile `tool` in a new terminal with `task` as
+//! - `agent_spawn {task, tool?, cwd?, name?, model?, permission?}` ->
+//!   `{id, name, cwd, tool, permission, permission_note?, model}`; what is left out is the user's
+//!   default (Settings > Terminal > Sub-agents), and the reply names what is really used (`model`
+//!   is `tool default` without one). Starts the agent profile `tool` in a new terminal with `task` as
 //!   its first prompt (`agent-spawned`). `cwd` is absolute or relative to the caller's folder
 //!   (default: the caller's folder). `permission` is `ask`, `edits`, `auto` or `full`; the
 //!   reply names the level the sub-agent got, with a `permission_note` when `auto` runs as `edits`.
@@ -15,16 +17,23 @@
 //!   (the profile has no flags for the level), `permission_not_allowed` with `reason`
 //!   `above_parent` (above the level of the sub-agent that asks) or `ceiling` (above the profile's
 //!   `max_permission`).
-//! - `agent_list {recursive?: true}` -> `{agents: [agent]}`: every descendant of the caller, or only
-//!   the direct sub-agents when `recursive` is false.
+//! - `agent_list {recursive?: true}` -> `{agents: [agent], defaults}`: every descendant of the caller,
+//!   or only the direct sub-agents when `recursive` is false. `defaults` are the user's sub-agent
+//!   defaults (`permission`, `answers`, `always_ask`, `tool`, `model`), read only; `tool` and `model`
+//!   are what `agent_spawn` uses when it is given neither.
 //! - `agent_status {id}` -> agent.
 //!   An agent is `{id, name, tool, status, started_at, depth, parent, report?}`; `status` is
 //!   `running`, `waiting`, `reported` or `exited`; `depth` is 1 for a sub-agent of a terminal;
 //!   `parent` is the id of the terminal that started it.
 //! - `agent_read {id, lines?: 40}` -> `{text}`: the last `lines` (at most 200) lines of the screen,
 //!   as plain text.
-//! - `agent_send {id, text}` -> `{sent: true}`: types `text`, then Enter, while its program runs
+//! - `agent_send {id, text}` -> `{sent: true, unread_report?}` (the report the text replaces, when
+//!   the caller never got it in a reply): types `text`, then Enter, while its program runs
 //!   (`not_found` when it has ended, `needs_confirmation` when it shows a menu).
+//! - `agent_answer {id, token, choice? | text?}` -> `{answered}`: when the user set "Main agent",
+//!   the terminal that started the sub-agent answers the menu it read (`agent_read` and
+//!   `needs_confirmation` give `menu: {token, question, choices}` or `{left_to_user}`). Errors:
+//!   `menu_changed`, `left_to_user`.
 //! - `agent_close {id}` -> `{closed: true}`: closes the sub-agent's terminal (running or finished)
 //!   and removes its row (`agent-closed`); afterwards the id is `not_found`. Its subtree closes
 //!   too by default; the reply then lists the closed descendants under `agents` (each with its
@@ -37,6 +46,14 @@
 //!   sub-agent itself (others: `not_a_sub_agent`). `summary` holds at most 8000 characters. The
 //!   report goes to the parent unless `to` names an ancestor agent; a `to` that is not an ancestor
 //!   fails with `bad_request`.
+//!
+//! - `agent_ready` -> `{accepted: true}`: the MCP server of an agent program started. A sub-agent
+//!   whose program calls no `agent_*` method within 60 s of its start has `can_report: false`.
+//!
+//! An agent also has `previous_report?` (from before the newest `agent_send`), `stopped?` and
+//! `last_text?` (its program waited 20 s for input without a report; `agent_wait` counts it as
+//! done) and `can_report?` (only `false`). A parent is told once of such a sub-agent with
+//! `no_report_tool: [{id, name, note}]`.
 //!
 //! Every reply to the terminal at the top of a tree also has `new_descendants: [{id, name, tool,
 //! parent, depth}]` when its sub-agents opened agents it was not told of yet. Every reply to a
@@ -52,6 +69,7 @@ use serde_json::Value;
 use super::protocol::{codes, BridgeError};
 use super::{MethodRegistry, MethodResult};
 use crate::agents::host::AgentHost;
+use crate::agents::answer::{self, Reply};
 use crate::agents::notices;
 use crate::agents::permission::{Level, AUTO_AS_EDITS_NOTE};
 use crate::agents::registry::{Report, ReportStatus};
@@ -63,23 +81,30 @@ pub const AGENT_LIST: &str = "agent_list";
 pub const AGENT_STATUS: &str = "agent_status";
 pub const AGENT_READ: &str = "agent_read";
 pub const AGENT_SEND: &str = "agent_send";
+pub const AGENT_ANSWER: &str = "agent_answer";
 pub const AGENT_WAIT: &str = "agent_wait";
 pub const AGENT_CLOSE: &str = "agent_close";
 pub const AGENT_REPORT: &str = "agent_report";
+pub const AGENT_READY: &str = "agent_ready";
 
 /// Longest `agent_wait`, below the clients' request timeout.
 pub const MAX_WAIT_MS: u64 = 55_000;
 
-/// Registers the eight sub-agent methods.
+/// Said where an agent might try to get around the user's sub-agent settings.
+const USER_ONLY: &str = "Only the user can change the sub-agent defaults, in Settings > Terminal > Sub-agents.";
+
+/// Registers the sub-agent methods.
 pub fn register<C: AgentHost>(registry: &mut MethodRegistry<C>) {
     registry.register(AGENT_SPAWN, agent_spawn::<C>);
     registry.register(AGENT_LIST, agent_list::<C>);
     registry.register(AGENT_STATUS, agent_status::<C>);
     registry.register(AGENT_READ, agent_read::<C>);
     registry.register(AGENT_SEND, agent_send::<C>);
+    registry.register(AGENT_ANSWER, agent_answer::<C>);
     registry.register(AGENT_WAIT, agent_wait::<C>);
     registry.register(AGENT_CLOSE, agent_close::<C>);
     registry.register(AGENT_REPORT, agent_report::<C>);
+    registry.register(AGENT_READY, agent_ready::<C>);
 }
 
 impl From<AgentError> for BridgeError {
@@ -99,6 +124,8 @@ impl From<AgentError> for BridgeError {
                 "The sub-agent is waiting for a confirmation in its terminal, so nothing was typed; the user must \
                  answer it there (agent_read shows it)",
             ),
+            AgentError::MenuChanged(m) => BridgeError::new(codes::MENU_CHANGED, m),
+            AgentError::LeftToUser(m) => BridgeError::new(codes::LEFT_TO_USER, m),
             AgentError::LimitReached(m) => BridgeError::new(codes::LIMIT_REACHED, m),
             AgentError::TaskTooLong(m) => BridgeError::new(codes::TASK_TOO_LONG, m),
             AgentError::NotASubAgent => {
@@ -110,7 +137,7 @@ impl From<AgentError> for BridgeError {
             }
             AgentError::PermissionUnsupported(m) => BridgeError::new(codes::PERMISSION_UNSUPPORTED, m),
             AgentError::PermissionNotAllowed(reason, m) => {
-                BridgeError::new(codes::PERMISSION_NOT_ALLOWED, m).with("reason", reason.as_str())
+                BridgeError::new(codes::PERMISSION_NOT_ALLOWED, format!("{m}. {USER_ONLY}")).with("reason", reason.as_str())
             }
             AgentError::BadRequest(m) => BridgeError::bad_request(m),
             AgentError::Internal(m) => BridgeError::internal(m),
@@ -133,6 +160,7 @@ where
     let pid = super::current_peer_pid();
     tokio::task::spawn_blocking(move || {
         let terminal = pid.and_then(|pid| ctx.terminal_of(pid)).ok_or(AgentError::NotInTerminal)?;
+        ctx.registry().connect(&terminal);
         work(&ctx, &terminal)
     })
     .await
@@ -162,27 +190,39 @@ struct SpawnParams {
     #[serde(default)]
     model: Option<String>,
     #[serde(default)]
-    permission: Level,
+    permission: Option<Level>,
 }
 
 async fn agent_spawn<C: AgentHost>(ctx: C, params: Value) -> MethodResult {
-    let p: SpawnParams = parse(AGENT_SPAWN, params)?;
-    let (permission, model) = (p.permission, p.model);
+    let p: SpawnParams = parse(AGENT_SPAWN, params).map_err(|mut error| {
+        error.message = format!("{}. {USER_ONLY}", error.message);
+        error
+    })?;
+    let wanted = p.permission;
     let request =
-        SpawnRequest { task: p.task, tool: p.tool, cwd: p.cwd, name: p.name, model: model.clone(), permission };
+        SpawnRequest { task: p.task, tool: p.tool, cwd: p.cwd, name: p.name, model: p.model, permission: wanted };
     reply_to_caller(ctx, move |host, parent| {
+        let asked = wanted.unwrap_or_else(|| host.defaults().permission);
         let record = service::spawn(host, parent, request)?;
         let mut reply = serde_json::json!({
             "id": record.id,
             "name": record.name,
             "cwd": record.cwd,
+            "tool": record.tool,
             "permission": record.permission.as_str(),
+            "model": record.model.as_deref().unwrap_or("tool default"),
         });
-        if record.permission != permission {
-            reply["permission_note"] = AUTO_AS_EDITS_NOTE.into();
-        }
-        if let Some(model) = model {
-            reply["model"] = model.into();
+        if record.permission != asked {
+            reply["permission_note"] = if asked == Level::Auto && record.permission == Level::Edits {
+                AUTO_AS_EDITS_NOTE.into()
+            } else {
+                format!(
+                    "the user's default level {} is not possible for this tool or parent, so it runs as {}",
+                    asked.as_str(),
+                    record.permission.as_str()
+                )
+                .into()
+            };
         }
         Ok(reply)
     })
@@ -201,10 +241,12 @@ async fn agent_list<C: AgentHost>(ctx: C, params: Value) -> MethodResult {
     let params = if params.is_null() { Value::Object(Default::default()) } else { params };
     let ListParams { recursive } = parse(AGENT_LIST, params)?;
     reply_to_caller(ctx, move |host, parent| {
-        Ok(match recursive {
+        let mut reply = match recursive {
             Some(recursive) => service::list_with(host, parent, recursive),
             None => service::list(host, parent),
-        })
+        };
+        reply["defaults"] = service::defaults_view(host);
+        Ok(reply)
     })
     .await
 }
@@ -245,6 +287,27 @@ async fn agent_send<C: AgentHost>(ctx: C, params: Value) -> MethodResult {
     reply_to_caller(ctx, move |host, parent| service::send(host, parent, &id, &text)).await
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnswerParams {
+    id: String,
+    token: String,
+    #[serde(default)]
+    choice: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+async fn agent_answer<C: AgentHost>(ctx: C, params: Value) -> MethodResult {
+    let AnswerParams { id, token, choice, text } = parse(AGENT_ANSWER, params)?;
+    let reply = match (choice, text) {
+        (Some(choice), None) => Reply::Choice(choice),
+        (None, Some(text)) => Reply::Text(text),
+        _ => return Err(BridgeError::bad_request("Bad agent_answer params: give `choice` or `text`")),
+    };
+    reply_to_caller(ctx, move |host, parent| answer::answer(host, parent, &id, &token, reply)).await
+}
+
 async fn agent_close<C: AgentHost>(ctx: C, params: Value) -> MethodResult {
     let IdParams { id } = parse(AGENT_CLOSE, params)?;
     reply_to_caller(ctx, move |host, parent| service::close(host, parent, &id)).await
@@ -283,4 +346,19 @@ async fn agent_report<C: AgentHost>(ctx: C, params: Value) -> MethodResult {
         service::report_to(host, child, Report { status, summary }, to.as_deref())
     })
     .await
+}
+
+/// Takes no news and leaves the terminal as it is: the program may still show its first screen.
+async fn agent_ready<C: AgentHost>(ctx: C, _params: Value) -> MethodResult {
+    let pid = super::current_peer_pid();
+    tokio::task::spawn_blocking(move || {
+        let terminal = pid
+            .and_then(|pid| ctx.peer_terminal(pid))
+            .ok_or(AgentError::NotInTerminal)?;
+        ctx.registry().connect(&terminal);
+        Ok::<_, AgentError>(serde_json::json!({ "accepted": true }))
+    })
+    .await
+    .map_err(|_| BridgeError::internal("The sub-agent request failed"))?
+    .map_err(BridgeError::from)
 }

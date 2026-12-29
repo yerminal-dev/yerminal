@@ -1,3 +1,5 @@
+#[cfg(not(windows))]
+use std::path::Path;
 use std::path::PathBuf;
 
 use super::ShellKind;
@@ -24,7 +26,7 @@ pub(super) fn resolve_working_directory(value: Option<String>) -> Result<PathBuf
         .map_err(|error| format!("Could not open working directory: {error}"))
 }
 
-pub(super) fn resolve_shell(shell: ShellKind) -> Result<String, String> {
+pub(in crate::terminal) fn resolve_shell(shell: ShellKind) -> Result<String, String> {
     #[cfg(target_os = "windows")]
     let candidates: Vec<String> = match shell {
         ShellKind::Powershell => vec!["powershell.exe".into(), "pwsh.exe".into()],
@@ -48,6 +50,35 @@ pub(super) fn resolve_shell(shell: ShellKind) -> Result<String, String> {
         })
 }
 
+/// The shell a new terminal gets when the user chose none, as a `ShellKind` name.
+pub fn default_shell() -> &'static str {
+    #[cfg(windows)]
+    return "powershell";
+    #[cfg(not(windows))]
+    {
+        let zsh = resolve_shell(ShellKind::Zsh).ok();
+        default_shell_for(std::env::var_os("SHELL").as_deref(), zsh.as_deref().map(Path::new))
+    }
+}
+
+/// Zsh when it is the login shell and the zsh a terminal would start can really run, else Bash.
+#[cfg(not(windows))]
+fn default_shell_for(login_shell: Option<&std::ffi::OsStr>, zsh: Option<&Path>) -> &'static str {
+    let is_login_shell = login_shell.and_then(|shell| Path::new(shell).file_name()) == Some("zsh".as_ref());
+    if is_login_shell && zsh.is_some_and(is_executable) {
+        "zsh"
+    } else {
+        "bash"
+    }
+}
+
+#[cfg(not(windows))]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+}
+
 pub(super) fn resolve_program(program: &str) -> Result<String, String> {
     let pathext = std::env::var("PATHEXT").ok();
     resolve_program_in(
@@ -55,6 +86,21 @@ pub(super) fn resolve_program(program: &str) -> Result<String, String> {
         std::env::var_os("PATH").as_deref(),
         pathext.as_deref(),
     )
+}
+
+/// [`resolve_program`] on the search path `path` when one is given.
+pub(super) fn resolve_program_on(
+    program: &str,
+    path: Option<&std::ffi::OsStr>,
+) -> Result<String, String> {
+    match path {
+        Some(path) => resolve_program_in(
+            program,
+            Some(path),
+            std::env::var("PATHEXT").ok().as_deref(),
+        ),
+        None => resolve_program(program),
+    }
 }
 
 /// Resolves `program` against an explicit search path (and, on Windows, an

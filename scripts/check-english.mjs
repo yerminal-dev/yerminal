@@ -9,6 +9,9 @@ const ALLOWED = new Set([
   "scripts/check-english.mjs", // holds the Turkish letter pattern itself
   "README.md:1",
   "LICENSE:3",
+  // Turkish menu fixtures: they test that Turkish questions of a sub-agent are recognized.
+  "src-tauri/src/agents/menus/tests.rs",
+  "src-tauri/src/agents/tests/review.rs",
   "src-tauri/src/terminal/output/tests.rs",
   "src-tauri/src/terminal/reader/tests.rs",
   "src-tauri/src/terminal/session/tests.rs",

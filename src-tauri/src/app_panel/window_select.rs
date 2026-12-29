@@ -4,7 +4,15 @@ pub(crate) const WS_POPUP: u32 = 0x8000_0000;
 pub(crate) const WS_CAPTION: u32 = 0x00C0_0000;
 pub(crate) const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 
+/// Same file. An unknown (empty) path matches nothing. On Linux names that differ in case are
+/// different files, and a backslash is an ordinary character.
+#[cfg(target_os = "linux")]
+pub fn same_path(a: &str, b: &str) -> bool {
+    !a.is_empty() && a == b
+}
+
 /// Same file, whatever the case or slash style. An unknown (empty) path matches nothing.
+#[cfg(not(target_os = "linux"))]
 pub fn same_path(a: &str, b: &str) -> bool {
     let norm = |p: &str| p.replace('/', "\\").to_lowercase();
     !a.is_empty() && norm(a) == norm(b)

@@ -50,3 +50,12 @@ export function findTerminalOwner(workspaces: readonly TerminalWorkspace[], sess
   }
   return null;
 }
+
+/**
+ * In Free space a terminal counts as seen only when it is the selected window,
+ * at full detail, and on screen; mounted, filtered, off-screen or summary windows do not clear it.
+ */
+export function spaceAttentionTarget(selectedId: string | null, selectedNearOnScreen: boolean): Pick<AttentionView, "visibleTerminalIds" | "focusedTerminalId"> {
+  if (!selectedId || !selectedNearOnScreen) return { visibleTerminalIds: [], focusedTerminalId: null };
+  return { visibleTerminalIds: [selectedId], focusedTerminalId: selectedId };
+}

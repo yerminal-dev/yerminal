@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import "../app-panel/add-with-ai.css";
+import { AllMcpsLink } from "../mcps/AllMcpsLink";
 
 /** Terminal agents whose MCP install command Yerminal shows. */
 export type Agent = "claude" | "codex" | "antigravity" | "kimi" | "opencode";
@@ -80,6 +81,7 @@ export function DesignMcpSetupPanel() {
     <div className="design-mcp-setup">
       <AgentTabs agent={agent} onChange={setAgent} />
       <DesignMcpSetup agent={agent} />
+      <AllMcpsLink />
     </div>
   );
 }

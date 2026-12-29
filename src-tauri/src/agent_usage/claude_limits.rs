@@ -122,7 +122,7 @@ pub(super) fn stored_limits(path: &Path, now_ms: i64) -> Option<LimitSnapshot> {
     let limits = read_limits(path)?;
     let report = |window: Option<ClaudeWindow>, window_minutes| -> Option<LimitWindow> {
         let ClaudeWindow { used_percentage: used_percent, resets_at } = window?;
-        Some(remaining_window(CodexRateWindow { used_percent, window_minutes, resets_at }, now_ms))
+        Some(remaining_window(CodexRateWindow { used_percent, window_minutes, resets_at: Some(resets_at) }, now_ms))
     };
     let primary = report(limits.five_hour, FIVE_HOUR_MINUTES);
     let secondary = report(limits.seven_day, WEEK_MINUTES);

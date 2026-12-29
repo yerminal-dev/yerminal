@@ -64,13 +64,19 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().expect("test runtime").block_on(future)
 }
 
+mod ready;
+mod user_settings;
+
 #[test]
 fn hello_lists_the_agent_methods() {
     block_on(async {
         let rig = Rig::new().await;
         let names = rig.shared.registry.names();
         for name in
-            ["agent_spawn", "agent_list", "agent_status", "agent_read", "agent_send", "agent_wait", "agent_close", "agent_report"]
+            [
+                "agent_spawn", "agent_list", "agent_status", "agent_read", "agent_send",
+                "agent_wait", "agent_close", "agent_report", "agent_ready", "agent_answer",
+            ]
         {
             assert!(names.contains(&name), "{name} missing in {names:?}");
         }
@@ -287,7 +293,8 @@ fn spawn_takes_a_model_and_names_it_in_the_reply() {
     block_on(async {
         let mut rig = Rig::new().await;
         let reply = rig.call("agent_spawn", json!({ "task": "t" })).await;
-        assert!(reply["result"].get("model").is_none(), "{reply}");
+        assert_eq!(reply["result"]["model"], "tool default", "{reply}");
+        assert_eq!(reply["result"]["tool"], "claude", "{reply}");
         let reply = rig.call("agent_spawn", json!({ "task": "t", "model": "opus" })).await;
         assert_eq!(code(&reply), "bad_request", "the profile has no model flag");
         rig.host.state().profiles[0].model_flag = Some("--model".into());

@@ -70,10 +70,10 @@ pub fn permission_flags(profile: &ResolvedProfile, level: Level) -> Result<Vec<S
     })
 }
 
-/// The variables `profile` sets for `level`, after the same fallback; `ask` has none.
+/// The variables `profile` sets for `level`, after the same fallback.
 pub fn permission_env(profile: &ResolvedProfile, level: Level) -> Vec<(String, String)> {
     let variables = match profile.permission_args.effective(level) {
-        Level::Ask => return Vec::new(),
+        Level::Ask => &profile.permission_env.ask,
         Level::Edits => &profile.permission_env.edits,
         Level::Auto => &profile.permission_env.auto,
         Level::Full => &profile.permission_env.full,
@@ -87,6 +87,7 @@ pub fn arguments(
     model: Option<&str>,
     permission_flags: Vec<String>,
     task: &str,
+    notes: &[&str],
 ) -> Result<Vec<String>, AgentError> {
     let mut args = Vec::new();
     if model.is_some() {
@@ -99,7 +100,7 @@ pub fn arguments(
     args.extend(profile.approve_args.iter().cloned());
     args.extend(permission_flags);
     args.extend(profile.prompt_flag.iter().cloned());
-    let task = task_args(&profile.executable, &args, task).map_err(|error| match error {
+    let task = task_args(&profile.executable, &args, task, notes).map_err(|error| match error {
         TaskError::Empty => AgentError::BadRequest("The task is empty".to_owned()),
         TaskError::TooLong { length, limit } => {
             AgentError::TaskTooLong(format!("The command line would be {length} characters; at most {limit} fit"))

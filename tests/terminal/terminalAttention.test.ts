@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { attentionSettingsOf, attentionToast, findTerminalOwner, isTerminalInView, shouldNotifyAttention, type AttentionNotice, type AttentionView } from "../../src/features/terminal/terminalAttention";
+import { attentionSettingsOf, attentionToast, findTerminalOwner, isTerminalInView, shouldNotifyAttention, spaceAttentionTarget, type AttentionNotice, type AttentionView } from "../../src/features/terminal/terminalAttention";
 import { clearTerminalAttention, markTerminalAttention, resetTerminalAttention, retainTerminalAttention, terminalAttentionIds } from "../../src/features/terminal/terminalAttentionStore";
 import type { TerminalWorkspace } from "../../src/features/terminal/terminalTypes";
 
@@ -81,5 +81,17 @@ describe("terminal attention: badges", () => {
     expect([...terminalAttentionIds()]).toEqual(["b"]);
     retainTerminalAttention(["a"]);
     expect(terminalAttentionIds().size).toBe(0);
+  });
+});
+
+describe("terminal attention: Free space look target", () => {
+  it("clears only the selected terminal that is near and on screen", () => {
+    const target = spaceAttentionTarget("a", true);
+    expect(target).toEqual({ visibleTerminalIds: ["a"], focusedTerminalId: "a" });
+    expect(isTerminalInView("a", { ...view, ...target })).toBe(true);
+    expect(isTerminalInView("b", { ...view, ...target })).toBe(false);
+    expect(spaceAttentionTarget("a", false)).toEqual({ visibleTerminalIds: [], focusedTerminalId: null });
+    expect(isTerminalInView("a", { ...view, ...spaceAttentionTarget("a", false) })).toBe(false);
+    expect(spaceAttentionTarget(null, true)).toEqual({ visibleTerminalIds: [], focusedTerminalId: null });
   });
 });

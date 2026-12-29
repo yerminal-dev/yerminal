@@ -25,6 +25,16 @@ export function withoutEditorTabs(workspace: EditorWorkspaceState, removedIds: S
   return { ...workspace, tabs: workspace.tabs.filter((tab) => !removedIds.has(tab.id)), groups };
 }
 
+/** Applies a change to one tab. Returns the same object when the tab is gone or the change kept it as it was. */
+export function updateEditorTab(workspaces: Record<string, EditorWorkspaceState>, workspaceId: string, tabId: string, change: (tab: EditorFileTab) => EditorFileTab): Record<string, EditorWorkspaceState> {
+  const workspace = workspaces[workspaceId];
+  const tab = workspace?.tabs.find((item) => item.id === tabId);
+  if (!workspace || !tab) return workspaces;
+  const next = change(tab);
+  if (next === tab) return workspaces;
+  return { ...workspaces, [workspaceId]: { ...workspace, tabs: workspace.tabs.map((item) => item.id === tabId ? next : item) } };
+}
+
 export function editorResourceKey(path: string): string {
   const normalize = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "");
   const key = normalize(path);

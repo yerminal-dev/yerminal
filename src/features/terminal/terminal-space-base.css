@@ -1,0 +1,21 @@
+.terminal-pane-slot { position: absolute; inset: 0; }
+/* Space Free mode: one zoomable world for every group of the active workspace. */
+.terminal-layout-scrollport.is-space { overflow: hidden; background: var(--theme-background, #120d07); }
+.terminal-layout-scrollport.is-space:focus-visible { outline: 1px solid color-mix(in srgb, var(--theme-accent, #ffc665) 55%, transparent); outline-offset: -2px; }
+.space-pan-cover { position: absolute; inset: 0; z-index: 7; cursor: grabbing; }
+.space-pan-cover[hidden] { display: none; }
+
+.space-backdrop, .space-scene { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: block; }
+.space-backdrop { z-index: 0; }
+.space-scene { z-index: 1; }
+
+.terminal-layout-surface.space-world,
+.terminal-layout-surface.floating-terminal-canvas.space-world[data-mode="floating"] {
+  position: absolute; inset: auto; top: 0; left: 0; width: 0; height: 0; overflow: visible; z-index: 2; isolation: auto;
+}
+
+/* Group names are painted on the scene canvas; these boxes only make them clickable. */
+.space-scene-labels { position: absolute; top: 0; left: 0; width: 0; height: 0; z-index: 3; }
+.space-group-label { position: absolute; top: 0; left: 0; height: 19px; padding: 0; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
+.space-group-label:hover { background: color-mix(in srgb, var(--theme-text, #f2eee8) 8%, transparent); }
+.space-group-label:focus-visible { outline: 1px solid var(--theme-accent, #ffc665); outline-offset: 2px; }

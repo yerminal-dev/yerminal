@@ -15,6 +15,11 @@ export function useTerminalResourcePoll(sessionIds: string[]) {
     return () => setTerminalResourceMonitor(false);
   }, []);
 
+  // Nothing is sampled without a terminal, so the last total would stay on screen.
+  useEffect(() => {
+    if (!sessionKey) publishTerminalResourceReport({ sessions: [], total: null });
+  }, [sessionKey]);
+
   useEffect(() => {
     if (!visible || !sessionKey || !isTauri()) return;
     const ids = sessionKey.split("|");

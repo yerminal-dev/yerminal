@@ -1,6 +1,7 @@
 //! Parsing of `model_args` and `permission_env`.
 
 use super::parse_user_profiles;
+use crate::agents::permission::{args_for, Level};
 
 fn entry(id: &str, extra: &str) -> String {
     format!("[[agents]]\nid = \"{id}\"\nname = \"N\"\ncommand = \"x\"\n{extra}\n\n")
@@ -34,7 +35,6 @@ fn profiles_with_unusable_model_args_or_permission_env_are_skipped() {
         env("PATH", "v"),
         env("YERMINAL_X", "v"),
         format!("permission_env = {{ full = {{ {} }} }}", nine.join(", ")),
-        "permission_env = { ask = { A = \"v\" } }".to_owned(),
     ];
     for extra in bad {
         let (parsed, warnings) = parse_user_profiles(&entry("bad", &extra));
@@ -43,4 +43,37 @@ fn profiles_with_unusable_model_args_or_permission_env_are_skipped() {
     }
     let limit = env(&"A".repeat(64), &"v".repeat(1024));
     assert_eq!(parse_user_profiles(&entry("limit", &limit)).0.len(), 1);
+}
+
+#[test]
+fn ask_arguments_and_environment_are_accepted() {
+    let user = entry(
+        "ask",
+        "permission_args = { ask = [\"--standalone\"] }\npermission_env = { ask = { OPENCODE_CONFIG_CONTENT = \"{}\" } }",
+    );
+    let (parsed, warnings) = parse_user_profiles(&user);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(parsed.len(), 1);
+    let args = parsed[0].permission_args.clone().unwrap();
+    assert_eq!(args_for(Level::Ask, &args, Level::Full), Ok(vec!["--standalone".to_owned()]));
+    assert_eq!(parsed[0].permission_env.ask["OPENCODE_CONFIG_CONTENT"], "{}");
+}
+
+#[test]
+fn too_many_ask_arguments_are_rejected_like_other_levels() {
+    let many = vec!["\"--a\""; 33].join(", ");
+    let user = entry("bad", &format!("permission_args = {{ ask = [{many}] }}"));
+    let (parsed, warnings) = parse_user_profiles(&user);
+    assert!(parsed.is_empty());
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("32"), "{warnings:?}");
+}
+
+#[test]
+fn a_forbidden_ask_environment_name_is_rejected_like_other_levels() {
+    let user = entry("bad", "permission_env = { ask = { PATH = \"v\" } }");
+    let (parsed, warnings) = parse_user_profiles(&user);
+    assert!(parsed.is_empty());
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("not allowed"), "{warnings:?}");
 }

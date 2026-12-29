@@ -1,14 +1,13 @@
-import { displayPath } from "./displayPath";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { PointerMenu, type PointerMenuTarget } from "../workspace/PointerMenu";
 import type { TerminalExitOptions } from "./TerminalPane";
-import { FloatingTerminalDockGuides } from "./FloatingTerminalLayoutControls";
-import { useFloatingTerminalLayout, type TerminalDockEdge, type TerminalLayoutMode } from "./floatingTerminalLayout";
-import { PaneRenameInput } from "./TerminalPaneMenu";
-import { TerminalAttentionBadge } from "./TerminalAttentionBadge";
 import type { TerminalGroup } from "./terminalWorkspaceActions";
 import type { LayoutNode, TerminalSession } from "./terminalTypes";
 import { getLayoutGeometry, getMinimumTerminalLayoutWidth, terminalMenuItems, type LayoutDividerInfo, type LayoutRect } from "./terminalLayoutTree";
+import { StableTerminalPane } from "./StableTerminalPane";
+import { TiledTerminalFrame, type SpacePaneDrag } from "./TiledTerminalFrame";
+import { useOrbitWorkspace, useTerminalLayoutMode } from "./orbit/OrbitWorkspace";
+import "./terminal-space-base.css";
 
 const TerminalPane = lazy(() => import("./TerminalPane"));
 
@@ -17,11 +16,14 @@ type TerminalWorkspaceLayoutProps = {
   focusedTerminalId: string | null;
   terminals: TerminalSession[];
   visibleTerminalIds: string[];
+  /** True while saved terminals are still being added after an app start. */
+  restoringTerminals?: boolean;
   workspaceId: string;
-  onDockToTiledLayout: (sessionId: string, edge: TerminalDockEdge) => void;
-  onModeState: (mode: TerminalLayoutMode, setMode: (mode: TerminalLayoutMode) => void) => void;
+  onDockToTiledLayout: (sessionId: string, edge: "left" | "right" | "top" | "bottom") => void;
+  onModeState: (mode: "tiled" | "floating", setMode: (mode: "tiled" | "floating") => void, workspaceId: string) => void;
   activeTerminalId: string | null;
   onLinkHint?: (message: string) => void;
+  onNotice?: (message: string) => void;
   onFocus: (sessionId: string) => void;
   onExit: (sessionId: string, options?: TerminalExitOptions) => void;
   onClose: (sessionId: string) => void;
@@ -36,56 +38,58 @@ type TerminalWorkspaceLayoutProps = {
   onChangeRenameDraft: (value: string) => void;
   onSaveRename: () => void;
   onCancelRename: () => void;
+  onRenameTerminalGroup?: (workspaceId: string, groupId: string, name: string) => void;
   onMoveToGroup: (sessionId: string, groupId: string) => void;
   onSplit: (terminalId: string) => void;
   onToggleFocus: (terminalId: string) => void;
 };
 
-export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, visibleTerminalIds, workspaceId, onDockToTiledLayout, onModeState, activeTerminalId, onLinkHint, onFocus, onExit, onClose, onMove, onResize, groups, activeGroupId, editingTerminalId, terminalNameDraft, nameInputRef, onBeginRename, onChangeRenameDraft, onSaveRename, onCancelRename, onMoveToGroup, onSplit, onToggleFocus }: TerminalWorkspaceLayoutProps) {
+export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, visibleTerminalIds, restoringTerminals = false, workspaceId, onModeState, activeTerminalId, onLinkHint, onNotice, onFocus, onExit, onClose, onMove, onResize, groups, activeGroupId, editingTerminalId, terminalNameDraft, nameInputRef, onBeginRename, onChangeRenameDraft, onSaveRename, onCancelRename, onRenameTerminalGroup, onMoveToGroup, onSplit, onToggleFocus }: TerminalWorkspaceLayoutProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const scrollportRef = useRef<HTMLDivElement>(null);
   const paneRefs = useRef(new Map<string, HTMLDivElement>());
-  const paneDragRef = useRef<{ sourceId: string; pointerId: number; startX: number; startY: number; started: boolean } | null>(null);
+  const paneDragRef = useRef<SpacePaneDrag | null>(null);
   const [draggingPaneId, setDraggingPaneId] = useState<string | null>(null);
   const [dropTargetPaneId, setDropTargetPaneId] = useState<string | null>(null);
-  const floatingLayout = useFloatingTerminalLayout(workspaceId, visibleTerminalIds, onDockToTiledLayout);
-  useEffect(() => onModeState(floatingLayout.mode, floatingLayout.setMode), [floatingLayout.mode, floatingLayout.setMode, onModeState]);
-  const tiledAllTerminals = !focusedTerminalId && floatingLayout.mode === "tiled" && Boolean(layout);
+  const { mode: spaceMode } = useTerminalLayoutMode({ workspaceId, groups, activeGroupId, onModeState });
+  const spaceActive = spaceMode === "floating" && !focusedTerminalId;
+
+  const tiledAllTerminals = !focusedTerminalId && spaceMode === "tiled" && Boolean(layout);
   const minimumTiledWidth = layout ? getMinimumTerminalLayoutWidth(layout) : 0;
+  const [scrollportWidth, setScrollportWidth] = useState(0);
+  useLayoutEffect(() => {
+    const scrollport = scrollportRef.current;
+    if (!scrollport) return;
+    const measure = () => {
+      if (scrollport.clientWidth > 0) setScrollportWidth(scrollport.clientWidth);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scrollport);
+    return () => observer.disconnect();
+  }, []);
+  const tiledSurfaceWidth = scrollportWidth > 0 ? Math.max(scrollportWidth, minimumTiledWidth) : undefined;
   const geometry = useMemo(() => {
     if (focusedTerminalId && visibleTerminalIds.includes(focusedTerminalId)) return { panes: new Map([[focusedTerminalId, { x: 0, y: 0, width: 100, height: 100 }]]), dividers: [] };
-    if (floatingLayout.mode === "floating") {
-      const panes = new Map<string, LayoutRect>();
-      for (const terminalId of visibleTerminalIds) {
-        const rect = floatingLayout.positions[terminalId];
-        if (rect) panes.set(terminalId, rect);
-      }
-      return { panes, dividers: [] };
-    }
-    if (layout) return getLayoutGeometry(layout);
+    if (spaceActive) return { panes: new Map<string, LayoutRect>(), dividers: [] };
+    if (layout) return getLayoutGeometry(layout, tiledSurfaceWidth);
     const panes = new Map<string, LayoutRect>();
     if (activeTerminalId) panes.set(activeTerminalId, { x: 0, y: 0, width: 100, height: 100 });
     return { panes, dividers: [] };
-  }, [activeTerminalId, focusedTerminalId, floatingLayout.mode, floatingLayout.positions, layout, visibleTerminalIds.join("\u0000")]);
+  }, [activeTerminalId, focusedTerminalId, spaceMode, spaceActive, layout, tiledSurfaceWidth, visibleTerminalIds.join("\u0000")]);
 
   const activePaneVisible = Boolean(activeTerminalId && geometry.panes.has(activeTerminalId));
-
   useEffect(() => {
     const scrollport = scrollportRef.current;
     if (!scrollport || !tiledAllTerminals || !activeTerminalId || !activePaneVisible) return;
-
     const revealActivePane = () => {
       const pane = paneRefs.current.get(activeTerminalId);
       if (!pane) return;
       const viewport = scrollport.getBoundingClientRect();
       const bounds = pane.getBoundingClientRect();
-      if (bounds.left < viewport.left) {
-        scrollport.scrollBy({ left: bounds.left - viewport.left, behavior: "smooth" });
-      } else if (bounds.right > viewport.right) {
-        scrollport.scrollBy({ left: bounds.right - viewport.right, behavior: "smooth" });
-      }
+      if (bounds.left < viewport.left) scrollport.scrollBy({ left: bounds.left - viewport.left, behavior: "smooth" });
+      else if (bounds.right > viewport.right) scrollport.scrollBy({ left: bounds.right - viewport.right, behavior: "smooth" });
     };
-
     const frameId = window.requestAnimationFrame(revealActivePane);
     const observer = new ResizeObserver(() => window.requestAnimationFrame(revealActivePane));
     observer.observe(scrollport);
@@ -103,7 +107,6 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
     }
     return null;
   };
-
   const finishPaneDrag = (event: React.PointerEvent<HTMLElement>) => {
     const drag = paneDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
@@ -117,140 +120,113 @@ export function TerminalWorkspaceLayout({ layout, focusedTerminalId, terminals, 
 
   const [paneMenu, setPaneMenu] = useState<PointerMenuTarget | null>(null);
   const closePaneMenu = useCallback(() => setPaneMenu(null), []);
-  const openPaneMenu = (terminal: TerminalSession, event: React.MouseEvent) => {
+  const openPaneMenu = useCallback((terminal: TerminalSession, event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
+    const currentGroup = groups.find((group) => group.terminalIds.includes(terminal.id))?.id ?? activeGroupId;
     setPaneMenu({
       x: event.clientX,
       y: event.clientY,
       label: `${terminal.name} actions`,
-      items: terminalMenuItems(groups.filter((group) => group.id !== activeGroupId), {
+      items: terminalMenuItems(groups.filter((group) => group.id !== currentGroup), {
         onRename: () => onBeginRename(terminal),
         onMove: (groupId) => onMoveToGroup(terminal.id, groupId),
         onSplit: () => onSplit(terminal.id),
         onClose: () => onClose(terminal.id),
       }),
     });
-  };
+  }, [groups, activeGroupId, onBeginRename, onMoveToGroup, onSplit, onClose]);
 
-  return <div className={`terminal-layout-scrollport${tiledAllTerminals ? " is-tiled" : ""}`} ref={scrollportRef}>
-  <PointerMenu target={paneMenu} onClose={closePaneMenu} />
-  <div className={`terminal-layout-surface ${floatingLayout.mode === "floating" ? "floating-terminal-canvas" : ""}${tiledAllTerminals ? " tiled-scroll-canvas" : ""}`} style={tiledAllTerminals ? { "--terminal-layout-min-width": `${minimumTiledWidth}px` } as CSSProperties : undefined} ref={(element) => { surfaceRef.current = element; floatingLayout.surfaceRef.current = element; }} data-mode={floatingLayout.mode} data-pane-dragging={draggingPaneId || floatingLayout.draggingSessionId ? "true" : undefined}>
-    {terminals.map((terminal) => {
-      const rect = geometry.panes.get(terminal.id);
-      const isFloating = !focusedTerminalId && floatingLayout.mode === "floating" && visibleTerminalIds.includes(terminal.id);
-      const isSingleTerminal = focusedTerminalId === terminal.id || (!layout && floatingLayout.mode === "tiled" && visibleTerminalIds.length === 1 && visibleTerminalIds[0] === terminal.id);
-      const hasPaneHeader = Boolean(rect && (isFloating || floatingLayout.mode === "tiled"));
-      const style: CSSProperties = rect
-        ? { left: `${rect.x}%`, top: `${rect.y}%`, width: `${rect.width}%`, height: `${rect.height}%` }
-        : { display: "none" };
-      return <div
-        key={terminal.id}
-        className={`terminal-pane-frame ${rect && layout ? "layout-pane" : ""} ${isSingleTerminal ? "single-terminal-pane" : ""} ${isFloating ? "floating-terminal-window" : ""} ${!isFloating && floatingLayout.mode === "tiled" ? "tiled-pane" : ""}`}
-        style={style}
-        ref={(element) => {
-          if (element) paneRefs.current.set(terminal.id, element);
-          else paneRefs.current.delete(terminal.id);
-        }}
-        data-terminal-id={terminal.id}
-        data-active={terminal.id === activeTerminalId ? "true" : undefined}
-        onContextMenu={(event) => openPaneMenu(terminal, event)}
-        data-drag-over={dropTargetPaneId === terminal.id ? "true" : undefined}
-        data-drag-source={draggingPaneId === terminal.id ? "true" : undefined}
-        data-dragging={floatingLayout.draggingSessionId === terminal.id ? "true" : undefined}
-        data-resizing={floatingLayout.resizingSessionId === terminal.id ? "true" : undefined}
-      >
-      {isFloating && (["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right"] as const).map((direction) => <div
-          key={direction}
-        className={`floating-terminal-resize-handle ${direction.includes("-") ? "corner" : "edge"} ${direction}`}
-          role="separator"
-          tabIndex={0}
-        aria-orientation={direction === "left" || direction === "right" ? "vertical" : direction === "top" || direction === "bottom" ? "horizontal" : undefined}
-          aria-label={`Resize ${terminal.name} ${direction}`}
-          aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Alt+Shift+ArrowUp Alt+Shift+ArrowDown"
-          title="Drag to resize · Alt+Shift+Arrow to adjust while focused"
-          onFocus={() => onFocus(terminal.id)}
-          onKeyDown={(event) => {
-            if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
-            if (floatingLayout.nudgeResize(terminal.id, direction, event.key)) {
-              event.preventDefault();
-              event.stopPropagation();
-              onFocus(terminal.id);
-            }
-          }}
-          onPointerDown={(event) => { onFocus(terminal.id); floatingLayout.startResize(terminal.id, direction, event); }}
-          onPointerMove={(event) => floatingLayout.moveResize(terminal.id, event)}
-          onPointerUp={(event) => floatingLayout.endResize(terminal.id, event)}
-          onPointerCancel={(event) => floatingLayout.cancelResize(terminal.id, event)}
-        />)}
-        <div className="pane-box" data-focused={focusedTerminalId === terminal.id ? "true" : undefined}>
-        {hasPaneHeader && <header
-          className={`terminal-pane-header ${isSingleTerminal ? "single-terminal-pane-header" : ""}`}
-          onPointerDown={(event) => {
-            if (event.button !== 0) return;
-            if (event.target instanceof Element && event.target.closest(".pane-rename, .pane-close, input, textarea, [contenteditable=true], button, .floating-terminal-resize-handle")) return;
-            if (isFloating) {
-              onFocus(terminal.id);
-              floatingLayout.startDrag(terminal.id, event);
-              return;
-            }
-            if (!layout || focusedTerminalId) return;
-            event.preventDefault();
-            onFocus(terminal.id);
-            paneDragRef.current = { sourceId: terminal.id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, started: false };
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }}
-          onPointerMove={(event) => {
-            if (isFloating) { floatingLayout.moveDrag(terminal.id, event); return; }
-            const drag = paneDragRef.current;
-            if (!drag || drag.pointerId !== event.pointerId) return;
-            if (!drag.started && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5) return;
-            drag.started = true;
-            setDraggingPaneId(drag.sourceId);
-            setDropTargetPaneId(findPaneAtPoint(event.clientX, event.clientY, drag.sourceId));
-          }}
-          onPointerUp={(event) => { if (isFloating) floatingLayout.endDrag(terminal.id, event); else finishPaneDrag(event); }}
-          onPointerCancel={(event) => {
-            if (isFloating) { floatingLayout.cancelDrag(terminal.id, event); return; }
-            if (paneDragRef.current?.pointerId !== event.pointerId) return;
-            paneDragRef.current = null;
-            setDraggingPaneId(null);
-            setDropTargetPaneId(null);
-          }}
-          onMouseDown={(event) => {
-            if (!isFloating || visibleTerminalIds.length <= 1 || event.button !== 1) return;
-            if (event.target instanceof Element && event.target.closest(".pane-rename, .pane-close, input, textarea, [contenteditable=true], button")) return;
-            event.preventDefault();
-          }}
-          onAuxClick={(event) => {
-            if (!isFloating || visibleTerminalIds.length <= 1 || event.button !== 1) return;
-            if (event.target instanceof Element && event.target.closest(".pane-rename, .pane-close, input, textarea, [contenteditable=true], button")) return;
-            event.preventDefault();
-            event.stopPropagation();
-            onClose(terminal.id);
-          }}
-        >
-          <span className={`pane-dot${terminal.exited ? "" : " on"}`} aria-hidden="true" />
-          {editingTerminalId === terminal.id ? <PaneRenameInput terminalName={terminal.name} value={terminalNameDraft} inputRef={nameInputRef} onChange={onChangeRenameDraft} onSave={onSaveRename} onCancel={onCancelRename} />
-            : <span className="terminal-pane-title" title={terminal.name} onDoubleClick={() => onBeginRename(terminal)}>{terminal.name}</span>}
-          {terminal.workingDirectory && <span className="pane-cwd" title={displayPath(terminal.workingDirectory) ?? undefined}>{displayPath(terminal.workingDirectory)}</span>}
-          <span className="pane-spacer" />
-          <TerminalAttentionBadge sessionId={terminal.id} />
-          {focusedTerminalId === terminal.id && <span className="pane-focus-badge" title="Only this terminal is shown. Press Esc to show all.">Focused</span>}
-          {(focusedTerminalId === terminal.id || visibleTerminalIds.length > 1) && <button className="pane-icon-button pane-show-all" type="button" aria-label={focusedTerminalId === terminal.id ? "Show all terminals" : "Focus " + terminal.name} aria-pressed={focusedTerminalId === terminal.id} data-active={focusedTerminalId === terminal.id ? "true" : undefined} title={focusedTerminalId === terminal.id ? "Focus mode on: show all terminals (Esc)" : "Focus mode: show only this terminal"} onClick={() => onToggleFocus(terminal.id)}>{focusedTerminalId === terminal.id ? <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>}</button>}
-          <button className="pane-icon-button pane-close" type="button" aria-label={"Close " + terminal.name} title="Close terminal" onClick={() => onClose(terminal.id)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
-        </header>}
-        <div className="terminal-pane-body">
-          <Suspense key={terminal.id} fallback={<div className="terminal-placeholder">Loading terminal…</div>}>
-            <TerminalPane sessionId={terminal.id} shell={terminal.shell} profileId={terminal.profileId} workingDirectory={terminal.workingDirectory} startCommand={terminal.startCommand} focusOnStart={terminal.focusOnStart} active={terminal.id === activeTerminalId} visible={Boolean(rect)} onLinkHint={onLinkHint} onFocus={onFocus} onExit={onExit} />
-          </Suspense>
-        </div>
-        </div>
-      </div>;
-    })}
-    {!focusedTerminalId && floatingLayout.mode === "floating" && <FloatingTerminalDockGuides activeEdge={floatingLayout.dockTarget} />}
-    {floatingLayout.mode === "tiled" && geometry.dividers.map((divider) => <LayoutDivider key={divider.id} divider={divider} surfaceRef={surfaceRef} onResize={onResize} />)}
-  </div>
+  const orbit = useOrbitWorkspace({
+    active: spaceActive,
+    workspaceId,
+    terminals,
+    groups,
+    restoring: restoringTerminals,
+    surfaceRef,
+    editingTerminalId,
+    terminalNameDraft,
+    nameInputRef,
+    onBeginRename,
+    onChangeRenameDraft,
+    onSaveRename,
+    onCancelRename,
+    onRenameTerminalGroup,
+    onLinkHint,
+    openPaneMenu,
+  });
+
+  return <div
+    className={`terminal-layout-scrollport${tiledAllTerminals ? " is-tiled" : ""}${spaceActive ? " is-space" : ""}`}
+    ref={(element) => { scrollportRef.current = element; }}
+  >
+    <PointerMenu target={paneMenu} onClose={closePaneMenu} />
+    <div
+      className={`terminal-layout-surface${spaceMode === "floating" ? " floating-terminal-canvas" : ""}${tiledAllTerminals ? " tiled-scroll-canvas" : ""}`}
+      style={tiledAllTerminals ? { "--terminal-layout-min-width": `${minimumTiledWidth}px` } as CSSProperties : undefined}
+      ref={(element) => { surfaceRef.current = element; }}
+      data-mode={spaceMode}
+      data-pane-dragging={draggingPaneId ? "true" : undefined}
+    >
+      {spaceActive && orbit.view}
+      {terminals.map((terminal) => {
+        const paneRect = geometry.panes.get(terminal.id);
+        const orbitOpen = spaceActive && orbit.openId === terminal.id;
+        const terminalPane = <Suspense key={terminal.id} fallback={<div className="terminal-placeholder">Loading terminal…</div>}>
+          <TerminalPane
+            sessionId={terminal.id}
+            shell={terminal.shell}
+            profileId={terminal.profileId}
+            workingDirectory={terminal.workingDirectory}
+            startCommand={terminal.startCommand}
+            focusOnStart={terminal.focusOnStart}
+            active={spaceActive ? orbitOpen : terminal.id === activeTerminalId}
+            visible={spaceActive ? orbitOpen : Boolean(paneRect)}
+            detail={spaceActive ? (orbitOpen ? "near" : "far") : undefined}
+            interactive={spaceActive ? orbitOpen : undefined}
+            renaming={editingTerminalId === terminal.id}
+            onLinkHint={onLinkHint}
+            onNotice={onNotice}
+            onFocus={onFocus}
+            onExit={onExit}
+          />
+        </Suspense>;
+        return <StableTerminalPane key={terminal.id} pane={terminalPane}>
+          {(slot) => spaceActive
+            ? <div className="orbit-pane-parking" data-orbit-parking={terminal.id} hidden>{slot}</div>
+            : <TiledTerminalFrame
+              key={terminal.id}
+              terminal={terminal}
+              mode={spaceMode}
+              paneRect={paneRect}
+              hasLayout={Boolean(layout)}
+              focusedTerminalId={focusedTerminalId}
+              activeTerminalId={activeTerminalId}
+              visibleTerminalIds={visibleTerminalIds}
+              editingTerminalId={editingTerminalId}
+              terminalNameDraft={terminalNameDraft}
+              nameInputRef={nameInputRef}
+              paneRefs={paneRefs}
+              paneDragRef={paneDragRef}
+              draggingPaneId={draggingPaneId}
+              dropTargetPaneId={dropTargetPaneId}
+              setDraggingPaneId={setDraggingPaneId}
+              setDropTargetPaneId={setDropTargetPaneId}
+              findPaneAtPoint={findPaneAtPoint}
+              finishPaneDrag={finishPaneDrag}
+              onOpenPaneMenu={openPaneMenu}
+              onFocus={onFocus}
+              onClose={onClose}
+              onToggleFocus={onToggleFocus}
+              onBeginRename={onBeginRename}
+              onChangeRenameDraft={onChangeRenameDraft}
+              onSaveRename={onSaveRename}
+              onCancelRename={onCancelRename}
+            >{slot}</TiledTerminalFrame>}
+        </StableTerminalPane>;
+      })}
+      {!spaceActive && geometry.dividers.map((divider) => <LayoutDivider key={divider.id} divider={divider} surfaceRef={surfaceRef} onResize={onResize} />)}
+    </div>
   </div>;
 }
 
@@ -258,7 +234,6 @@ function LayoutDivider({ divider, surfaceRef, onResize }: { divider: LayoutDivid
   const style: CSSProperties = divider.direction === "horizontal"
     ? { left: `calc(${divider.rect.x + divider.rect.width * divider.ratio}% - 3px)`, top: `${divider.rect.y}%`, width: 6, height: `${divider.rect.height}%` }
     : { left: `${divider.rect.x}%`, top: `calc(${divider.rect.y + divider.rect.height * divider.ratio}% - 3px)`, width: `${divider.rect.width}%`, height: 6 };
-
   const updateRatio = (event: React.PointerEvent<HTMLDivElement>) => {
     const surface = surfaceRef.current;
     if (!surface || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
@@ -268,7 +243,6 @@ function LayoutDivider({ divider, surfaceRef, onResize }: { divider: LayoutDivid
       : ((event.clientY - bounds.top) / bounds.height * 100 - divider.rect.y) / divider.rect.height;
     onResize(divider.id, Math.max(0.15, Math.min(0.85, ratio)));
   };
-
   return <div
     className={`layout-divider ${divider.direction}`}
     style={style}

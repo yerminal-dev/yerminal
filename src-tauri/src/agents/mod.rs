@@ -2,14 +2,18 @@
 //! through the bridge (`agent_*` methods), follows them and reads their reports. Sub-agents may
 //! start their own, up to the `[limits]` of `agents.toml`.
 
+pub mod answer;
 pub mod command;
+pub mod defaults;
 pub mod host;
+pub mod menus;
 pub mod notices;
 pub mod permission;
 pub mod registry;
 pub mod screen;
 pub mod service;
 pub mod spawn;
+pub mod stops;
 pub mod typed;
 pub mod watcher;
 
@@ -33,6 +37,10 @@ pub enum AgentError {
     AgentEnded,
     /// The sub-agent's program shows a menu, where typing could pick a choice.
     NeedsConfirmation,
+    /// The menu to answer is not the one the caller read (message).
+    MenuChanged(String),
+    /// Only the user may answer this menu (message).
+    LeftToUser(String),
     LimitReached(String),
     TaskTooLong(String),
     NotASubAgent,

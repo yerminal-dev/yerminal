@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./add-with-ai.css";
 import { AgentTabs, AgentsMcpSetup, CopyCode, DesignMcpSetup, mcpAddCommand, type Agent } from "../ai-setup/mcpSetup";
+import { AllMcpsLink } from "../mcps/AllMcpsLink";
 
 type BridgeStatus = { listening: boolean; endpoint: string };
 
@@ -57,6 +58,7 @@ export function AddWithAiDialog({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <AgentTabs agent={agent} onChange={setAgent} />
+          <AllMcpsLink before={onClose} />
           <div className="add-ai-card">
             <h3>Install the add-apps MCP</h3>
             <CopyCode text={mcpAddCommand(agent, "yerminal-apps", MCP_PACKAGE)} />

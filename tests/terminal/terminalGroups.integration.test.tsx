@@ -27,7 +27,7 @@ vi.mock("../../src/features/terminal/TerminalPane", async () => {
 });
 
 import App from "../../src/App";
-import { activeGroup, activeGroupSelector } from "../support/terminalGroupMenu";
+import { activeGroup } from "../support/terminalGroupMenu";
 import { invoke } from "@tauri-apps/api/core";
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -37,7 +37,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const selectorName = () => activeGroupSelector().querySelector(".ts-selector-name")?.textContent;
+const selectorName = () => activeGroup().querySelector(".ts-selector-name")?.textContent;
 const cards = () => screen.queryAllByRole("button", { name: /^Select terminal / });
 const activePaneTitle = () => document.querySelector(".terminal-pane-frame[data-active=\"true\"] .terminal-pane-title");
 
@@ -147,12 +147,13 @@ describe("terminal groups", () => {
     });
     const oldSessionId = before[0];
     expect(localStorage.getItem("yerminal.terminal-workspaces")).not.toContain(oldSessionId);
+    // The terminal list is saved with a short delay; the restored terminal keeps its id once that is written.
+    await waitFor(() => expect(localStorage.getItem("yerminal.terminal-sessions.v1")).toContain(oldSessionId));
     app.unmount();
     render(<App />);
     await waitFor(() => expect(selectorName()).toBe("Build tools"));
     await waitFor(() => expect(invoke.mock.calls.filter(([command]) => command === "create_terminal")).toHaveLength(2));
-    const restoredSessionId = document.querySelector<HTMLElement>("[data-testid='mock-terminal']")?.dataset.sessionId;
-    expect(restoredSessionId).not.toBe(oldSessionId);
+    expect(document.querySelector<HTMLElement>("[data-testid='mock-terminal']")?.dataset.sessionId).toBe(oldSessionId);
   });
 
   it("cancels a group rename with Escape and does not accept an empty name", async () => {
@@ -306,6 +307,27 @@ describe("terminal right-click menus", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu", { name: /actions$/ })).not.toBeInTheDocument());
   });
+
+  it("renames a terminal in its Free mode dialog from the sidebar menu", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("create_terminal", expect.anything()));
+    await screen.findByTestId("mock-terminal");
+    fireEvent.click([...document.querySelectorAll<HTMLButtonElement>(".floating-terminal-mode-toggle button")].find((button) => button.textContent?.trim() === "Free")!);
+    await waitFor(() => expect(document.querySelectorAll(".orbit-card")).toHaveLength(1));
+    const entry = document.querySelector<HTMLElement>(".ts-card")!;
+    fireEvent.contextMenu(entry);
+    const menu = await screen.findByRole("menu", { name: /actions$/ });
+    await user.click(within(menu).getByRole("menuitem", { name: "Rename" }));
+    const input = await screen.findByRole("textbox", { name: /^New name for / }) as HTMLInputElement;
+    expect(input.closest(".orbit-dialog")).toBeTruthy();
+    expect(input).toHaveFocus();
+    await user.clear(input);
+    await user.type(input, "Release build{Enter}");
+    await waitFor(() => expect(document.querySelector(".orbit-card-name")?.textContent).toBe("Release build"));
+    expect(document.querySelector(".ts-card .workspace-terminal-name")?.textContent).toBe("Release build");
+  });
+
 });
 
 describe("remembered terminal view per group", () => {
@@ -343,6 +365,27 @@ describe("remembered terminal view per group", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(visiblePanes()).toHaveLength(2));
     expect(screen.queryByText("Focused")).not.toBeInTheDocument();
+  });
+
+  it("focuses a split pane and returns to all panes with Escape", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("create_terminal", expect.anything()));
+    await addTerminal(user, 2);
+    await waitFor(() => expect(visiblePanes()).toHaveLength(2));
+    const first = visiblePanes()[0];
+    const firstTitle = first.querySelector(".terminal-pane-title")?.textContent ?? "";
+    await user.click(within(first).getByRole("button", { name: /^Focus / }));
+    await waitFor(() => expect(visiblePanes()).toHaveLength(1));
+    expect(screen.getByText("Focused")).toBeInTheDocument();
+    expect(activePaneTitle()).toHaveTextContent(firstTitle);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(visiblePanes()).toHaveLength(2));
+    const second = visiblePanes()[1];
+    const secondTitle = second.querySelector(".terminal-pane-title")?.textContent ?? "";
+    await user.click(within(second).getByRole("button", { name: /^Focus / }));
+    await waitFor(() => expect(visiblePanes()).toHaveLength(1));
+    expect(activePaneTitle()).toHaveTextContent(secondTitle);
   });
 
   it("remembers a group's focused terminal and restores it when coming back", async () => {

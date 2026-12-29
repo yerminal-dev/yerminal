@@ -230,7 +230,12 @@ fn index_link_refuses_bad_refs_and_unknown_elements() {
 const FAKE_PID: u32 = 0xFFFF_FF01;
 
 fn started(_: &crate::design::launch::LaunchSpec) -> Result<crate::design::launch::Started, crate::design::launch::LaunchError> {
-    Ok(crate::design::launch::Started { pid: FAKE_PID, hwnd: 42 })
+    Ok(crate::design::launch::Started {
+        pid: FAKE_PID,
+        hwnd: 42,
+        #[cfg(target_os = "linux")]
+        start_time: None,
+    })
 }
 
 #[test]
@@ -334,5 +339,49 @@ fn open_allows_plain_http_only_on_this_machine() {
         let reply = rig.call("design_open", json!({ "project": project, "target": { "url": url } })).await;
         assert_eq!(code(&reply), "bad_request", "{url}: {reply}");
     }
+    })
+}
+
+/// A host on which design mode cannot be shown; everything else is the fake.
+#[derive(Clone)]
+struct NoDesign(FakeHost);
+
+impl crate::design::DesignHost for NoDesign {
+    fn design_available(&self) -> bool {
+        false
+    }
+    fn data_dir(&self) -> Result<std::path::PathBuf, String> {
+        self.0.data_dir()
+    }
+    fn emit(&self, event: &str, payload: Value) {
+        self.0.emit(event, payload)
+    }
+    fn app_exists(&self, id: &str) -> bool {
+        self.0.app_exists(id)
+    }
+}
+
+#[test]
+fn open_and_highlight_refuse_where_design_is_unavailable() {
+    block_on(async {
+        let mut registry = MethodRegistry::new();
+        design::register(&mut registry);
+        let fake = FakeHost::new();
+        let root = fake.project("unavailable").to_string_lossy().into_owned();
+        let shared = Shared { registry, ctx: NoDesign(fake.clone()), app_version: "9.9.9".into() };
+        let mut client = None;
+        let hello = json!({ "id": 1, "method": "hello", "params": { "protocol": PROTOCOL_VERSION, "client": "t", "client_version": "1" } });
+        handle_line(hello.to_string().as_bytes(), &mut client, &shared).await;
+        for (method, params) in [
+            ("design_open", json!({ "project": root, "target": { "app_id": "notepad" } })),
+            ("design_highlight", json!({ "project": root, "el": "E1" })),
+        ] {
+            let line = json!({ "id": 2, "method": method, "params": params }).to_string();
+            let (reply, _) = handle_line(line.as_bytes(), &mut client, &shared).await;
+            let reply = serde_json::to_value(reply).unwrap();
+            assert_eq!(code(&reply), "unsupported_platform", "{method}: {reply}");
+        }
+        assert!(fake.events_named("design-open").is_empty());
+        assert!(fake.events_named("design-highlight").is_empty());
     })
 }

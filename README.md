@@ -13,36 +13,44 @@ English | [Türkçe](README.tr.md)
   <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT License" />
 </p>
 
-yerminal is a Windows desktop app for developers who run several AI coding agents, such as Claude Code and Codex CLI, at the same time. Each agent or shell gets its own PTY-backed terminal. They sit in one window next to a file explorer, a Monaco code editor, Git tools, and the web apps you keep open while you work. Open a folder, arrange your terminals, and keep the code and the diffs in view while the agents work.
+yerminal is a desktop app for Windows and Linux, for developers who run several AI coding agents, such as Claude Code and Codex CLI, at the same time. Each agent or shell gets its own PTY-backed terminal. They sit in one window next to a file explorer, a Monaco code editor, Git tools, and the web apps you keep open while you work. Open a folder, arrange your terminals, and keep the code and the diffs in view while the agents work.
 
 ## Features
 
-- **Terminal workspace**: PowerShell, Bash, or Zsh sessions, each in its own pane. Tile them with the Split layout, or place them freely on a canvas with the Free layout. Closing a terminal also stops the processes it started.
+- **Terminal workspace**: PowerShell, Bash, or Zsh sessions, each in its own pane (on Linux, your `$SHELL`). Tile them with the Split layout, or watch them in the Free layout, an orbit view with one card per terminal. Closing a terminal also stops the processes it started.
 - **Terminal groups**: group terminals in the sidebar, for example agents in one group and dev servers or logs in another.
 - **Agent profiles**: Claude Code, Codex CLI, Antigravity CLI, Kimi Code and OpenCode are included (see [Supported agents](#supported-agents)). Add your own agents (command and arguments) in `agents.toml`.
 - **Sub-agents**: an agent can open other agents in linked terminals, shown as a tree in the sidebar (see [Sub-agents](#sub-agents)).
 - **Resource usage**: CPU and memory for each session, shown in a strip at the bottom of the workspace.
-- **Agent usage**: an optional sidebar panel that shows local usage for Codex CLI and Claude Code, with their 5-hour and weekly limits.
+- **Agent usage**: an optional sidebar panel that shows local usage for Codex CLI and Claude Code, and the 5-hour and weekly limits of Claude Code, Codex CLI and Antigravity CLI.
 - **Editor**: Monaco editor with file tabs, autosave, a file explorer, Ctrl+P quick open for files and folders, and image preview. Razor (`.razor`, `.cshtml`) is enabled by default, and XML (`.csproj`, `.props`, `.targets`) can be enabled in Settings.
 - **Git**: stage, unstage, discard, and commit, including stage all, unstage all, and discard all or per folder; a side-by-side diff view; branch checkout, create, rename, delete, and merge with conflict resolution; fetch, pull, and push; publish a branch, optionally creating a GitHub repository with the GitHub CLI; a commit history graph with per-commit files, diffs, and read-only file snapshots.
-- **Apps panel**: a right-side dock that hosts YouTube Music, YouTube, and X as app windows, plus any local `.exe` you add.
+- **Apps panel**: a right-side dock that hosts YouTube Music, YouTube, and X as app windows, plus your own apps (a local `.exe` on Windows, an installed application on Linux).
 - **Workspace**: custom title bar, collapsible tool sidebar with optional auto-hide, in-app version notes, interface size settings, and dark themes.
 
 ## Usage
 
 ### Terminals and groups
 
-Terminals live in groups in the sidebar. Use a group's `+` button to add a terminal to it. The **Split** layout tiles the terminals in the workspace, and a single terminal fills the whole area. The **Free** layout lets you drag and resize each terminal on a canvas. Use **Split right** in a pane's menu to create a new terminal beside it. When you open a terminal, you can pick a subfolder of a workspace folder as its working directory, or search for it by name or path. Selecting a terminal in another group focuses that terminal.
+Terminals live in groups in the sidebar. Use a group's `+` button to add a terminal to it, and click a group's name to rename it. The **Split** layout tiles the terminals in the workspace, and a single terminal fills the whole area. Use **Split right** in a pane's menu to create a new terminal beside it. When you open a terminal, you can pick a subfolder of a workspace folder as its working directory, or search for it by name or path. Selecting a terminal in another group focuses that terminal.
+
+The **Free** layout is an orbit view: each terminal is a card that circles with its group, and sub-agents circle their parent. Click a card to open its terminal, or a group's name to rename it. A card you drag returns to its orbit when you release it, and you can minimise cards to a dock, pause the orbit, or change its speed. **Ctrl+wheel** zooms around the pointer, the percentage button returns to 100%, and a zoomed view can be dragged.
+
+In a terminal, **Ctrl+Shift+C** copies the selection and **Ctrl+Shift+V** pastes. In a program that uses the mouse, hold **Shift** while you select.
 
 ### Sub-agents
 
 With the [`@yerminal/agents-mcp`](https://github.com/yerminal-dev/agents-mcp) server installed, an agent in a yerminal terminal can start sub-agents, hand them tasks, read their screens, and wait for their reports. Each sub-agent runs in its own terminal that you can type into, nested under its parent in the sidebar. Sub-agents can start their own.
 
-The parent can choose a model and a permission level: `ask` (the default), `edits`, `auto`, or `full`. Which levels work depends on the agent profile, and a sub-agent cannot give its own sub-agents a higher level than it has. `full` turns off all permission prompts. The **Agents help** button in the Terminal panel lists each agent's models and the command for each level.
+The parent can choose a model and a permission level: `ask`, `edits`, `auto`, or `full`. Which levels work depends on the agent profile, and a sub-agent cannot give its own sub-agents a higher level than it has. `full` turns off all permission prompts. The **Agents help** button in the Terminal panel lists each agent's models and the command for each level.
+
+**Settings → Terminal → Sub-agents** holds your defaults: the permission level (`ask` unless you change it), who answers a sub-agent's questions (you, the main agent, or nobody), what it must always ask you about, and the default tool and model. The main agent can answer only Claude Code's own questions. What you always want to be asked about is an instruction to the sub-agent and a word match, not a guarantee.
+
+The parent is told when a sub-agent waits for a confirmation, or stops or stays quiet without a report. For the sub-agent questions and the report tool check, use `@yerminal/agents-mcp` 0.2.0 or newer. On Linux, sub-agents get the `PATH` of your shell.
 
 ### Agent usage
 
-Turn on **Agent usage** in Settings to see token use from local Codex CLI and Claude Code logs. To show Claude's 5-hour and weekly limits, yerminal asks first, then adds a status line command to Claude Code's `settings.json`. Turning off **Claude limits** or **Agent usage** removes it, and a status line of your own is never replaced. Claude Code reports these limits for Pro and Max subscriptions, after a reply.
+Turn on **Agent usage** in Settings to see token use from local Codex CLI and Claude Code logs. To show Claude's or Antigravity's 5-hour and weekly limits, yerminal asks first, then adds a status line command to that tool's `settings.json`. Turning off its limits setting or **Agent usage** removes it, and a status line of your own is never replaced. Claude Code reports these limits for Pro and Max subscriptions, after a reply. **Refresh** reads the Codex and Antigravity limits on demand. The usage popover also shows which Yerminal MCPs the selected tool has, once you allow checking.
 
 ### Quick open
 
@@ -50,7 +58,7 @@ Press **Ctrl+P** to search for files and folders by name or path. A file opens i
 
 ### Editor
 
-The file explorer on the left lists the folders of the workspace. Use the **Add folders** button in its header to add more. Long folder paths wrap onto several lines. **New File** and **New Folder** open a name field inside the explorer. Click a file to open it in an editor tab. Image files (PNG, JPG, GIF, WebP, SVG, ICO) open as a preview with zoom, and an SVG can also be edited as text. In the Free layout, each editor pane can be moved and resized, and the **Move file…** menu moves a file to another pane. With **Auto Save** on, edits are saved one second after you stop typing. **Ctrl+S** saves immediately.
+The file explorer on the left lists the folders of the workspace. Use the **Add folders** button in its header to add more. Long folder paths wrap onto several lines. **New File** and **New Folder** open a name field inside the explorer. Click a file to open it in an editor tab. Image files (PNG, JPG, GIF, WebP, SVG, ICO) open as a preview with zoom, and an SVG can also be edited as text. In the Free layout, each editor pane can be moved and resized, and the **Move file…** menu moves a file to another pane. With **Auto Save** on, edits are saved one second after you stop typing. **Ctrl+S** saves immediately. An open file that changes on disk is reloaded, or flagged if you have unsaved edits, and a deleted one is marked. On Linux, the tab bar has its own scrollbar row, and the mouse wheel scrolls the tabs.
 
 ### Git Changes
 
@@ -62,15 +70,19 @@ The **Git Graph** tab lists the commits of the selected branch with the author, 
 
 ### Apps panel
 
-The Apps panel is a dock on the right side of the window. It has one tab for each open app. YouTube Music, YouTube, and X are built in. Each one opens as an app window in Brave, or in Microsoft Edge when Brave is not installed. Use the **Add app** (+) button in the dock to open an app or add your own `.exe` with a name and optional launch arguments, such as the Android emulator's `-avd` option. You can edit or remove your own apps from the same menu. When you close yerminal while apps are open, it asks whether to close the apps too, keep them open, or cancel.
+The Apps panel is a dock on the right side of the window. It has one tab for each open app. YouTube Music, YouTube, and X are built in. On Windows each one opens as an app window in Brave, or in Microsoft Edge when Brave is not installed. Use the **Add app** (+) button in the dock to open an app or add your own with a name: on Windows a `.exe` with optional launch arguments, such as the Android emulator's `-avd` option, and on Linux an installed application. You can edit or remove your own apps from the same menu. When you close yerminal while apps are open, it asks whether to close the apps too, keep them open, or cancel.
 
 By default, an app window is **locked to the dock** and fills it. Use the **Free window** button in the dock toolbar to switch the active app to a free window that you can move and resize inside the dock. yerminal remembers this choice for each app. An app that keeps its own aspect ratio is fitted into the dock with its ratio intact instead of being stretched.
+
+On Linux, the panel works in X11 sessions and on GNOME 48 to 50 on Wayland; other Wayland desktops are not supported. On GNOME Wayland it needs a small GNOME Shell extension, which is installed only if you allow it, needs one sign-out, and can be removed in **Settings → Apps**. The built-in apps use Brave, Google Chrome, Chromium, Microsoft Edge, or Vivaldi.
 
 ### Design mode
 
 Design mode turns the right side of the window into a design area for an app that is hosted in the Apps panel. Host an app in the design area, then mark elements on the stage, the window title bar, or a browser tab, and describe the change you want. Use **Redesign whole screen** to ask the agent for a full-interface redesign instead of a single fix. You can attach a UI design skill to each project, so redesigns follow the same guidelines every time. Marks are grouped into rounds, and the **Current** and **History** views show the rounds you sent and the changes that were applied.
 
 Agents reach the design area through the [`@yerminal/design-mcp`](https://www.npmjs.com/package/@yerminal/design-mcp) package. The design area lists the install commands for the supported agent CLIs. All install commands register the server at user scope (`claude mcp add -s user`), so it is available in every folder, not just one project.
+
+On Linux, Design mode works in the same sessions as the Apps panel. Picking elements needs desktop accessibility, which yerminal turns on only when you click the button for it; restart a running browser afterwards. Without it, mark areas by hand.
 
 ### Settings
 
@@ -80,7 +92,9 @@ Open settings from the **Help & Settings** button at the bottom of the sidebar. 
 - **Editor**: editor font and size, minimap, Auto Save, and Quick Open scope.
 - **Languages**: the editor languages you enable.
 - **Explorer**: explorer settings.
-- **Terminal**: the default folder and group for new terminals, whether terminals are restored on startup, scrollback length, GPU (WebGL) rendering, Agent usage, and Claude limits. Turn GPU rendering off if text looks wrong on your graphics card.
+- **Terminal**: the default folder and group for new terminals, whether terminals are restored on startup, scrollback length, GPU (WebGL) rendering, Agent usage, Claude and Antigravity limits, and Sub-agents. Turn GPU rendering off if text looks wrong on your graphics card.
+- **Apps**: app settings, including the GNOME extension on Linux.
+- **MCPs**: which of Yerminal's MCP servers Claude Code, Codex, Antigravity, OpenCode, and Kimi have. Checking is off until you allow it and reads only server names. Connect and Remove, where offered, show the command or change first and wait for your confirmation.
 - **Keyboard shortcuts**: the list of shortcuts.
 
 ## Supported agents
@@ -99,9 +113,11 @@ GLM and other models are not separate profiles: use them through OpenCode or Cla
 
 A profile can also list its models (`models`, up to 128 names without whitespace) and the flag that selects one (`model_flag`, for example `--model`). `level_notes` (`ask`, `edits`, `auto`, `full`) describes what each permission level does. The bundled `models` lists are a starting point (Kimi Code CLI has none), and your account may not accept every name, so change them in your own `agents.toml`. A user profile without `model_flag` or `level_notes` takes them from the bundled profile with the same id or command, and one without `models` takes them from the profile with the same id.
 
+At start, an unchanged bundled `agents.toml` of an earlier release is replaced with the current one, and a copy is kept. A file you changed stays, and so does one where the new text changes what a profile is permitted to do, which is the case for the file from 0.8.9.
+
 ## Install
 
-1. Download the latest build from [GitHub Releases](https://github.com/YusufYiildiiriim/yerminal/releases/latest). On Windows, choose the setup executable (`.exe`) or the MSI installer (`.msi`). On Linux, choose the `.deb` or the `.AppImage`.
+1. Download the latest build from [GitHub Releases](https://github.com/yerminal-dev/yerminal/releases/latest). On Windows, choose the setup executable (`.exe`) or the MSI installer (`.msi`). On Linux, choose the `.deb` or the `.AppImage`.
 2. Open yerminal and select a project folder.
 3. Start a shell, or open an agent with the Claude Code or Codex CLI profile.
 
@@ -109,11 +125,11 @@ Requirements and notes:
 
 - **Windows is the main verified platform.** Linux packages (`.deb`, `.AppImage`) are built in CI for Ubuntu 22.04 and newer. macOS builds are not provided.
 - On Debian or Ubuntu, install the `.deb` with `sudo apt install ./yerminal-*.deb`. For the AppImage, run `chmod +x yerminal-*.AppImage` and then start it.
-- The Apps panel is Windows-only for now and is not available on Linux.
+- The Apps panel and Design mode work on Windows and on the Linux sessions listed under [Apps panel](#apps-panel).
 - The Windows installers are unsigned, so Windows may show a SmartScreen warning.
 - Agent profiles run the `command` from `agents.toml`. Install Claude Code or Codex CLI and make sure it is on your `PATH`.
 - Fetch, pull, and push use the system `git` executable, so your existing Git credentials keep working.
-- The Apps panel needs Brave or Microsoft Edge installed.
+- The Apps panel needs a supported browser: Brave or Microsoft Edge on Windows.
 
 Each push to `main` runs the release workflow, which creates a GitHub release tagged `v<app-version>-build.<run-number>`. The release is published only after all platform builds succeed. To build the installers yourself, see [Development](#development).
 
@@ -123,6 +139,7 @@ Each push to `main` runs the release workflow, which creates a GitHub release ta
 
 - [Tauri 2](https://v2.tauri.app): `@tauri-apps/cli` `^2.8.0` and the `tauri` crate `2`, with `@tauri-apps/api` `^2.8.0` in the frontend
 - Tauri plugins: `@tauri-apps/plugin-dialog` `^2.8.4` and `@tauri-apps/plugin-opener` `^2.7.3` (JS), `tauri-plugin-dialog` `2.8.4` and `tauri-plugin-opener` `2` (Rust)
+- Clipboard plugin: `@tauri-apps/plugin-clipboard-manager` (JS) and `tauri-plugin-clipboard-manager` (Rust)
 
 **Backend (Rust, edition 2021)**
 
@@ -132,6 +149,7 @@ Each push to `main` runs the release workflow, which creates a GitHub release ta
 - `notify` `7` for file-system watching
 - `toml` `0.9` for `agents.toml`, `serde` `1`, `serde_json` `1`, and `chrono` `0.4`
 - `windows-sys` `0.61` for the Windows-only app panel code
+- `zbus`, `x11rb` and `atspi` for the Linux Apps panel and Design mode
 
 **Frontend (TypeScript)**
 
@@ -154,7 +172,9 @@ Each push to `main` runs the release workflow, which creates a GitHub release ta
 ```
 src/                        React + TypeScript frontend
   features/
-    terminal/               terminal panes, Split and Free layouts, groups, resource strip
+    terminal/               terminal panes, Split layout, groups, resource strip
+      orbit/                the Free layout's orbit view
+      space/                saved layout mode, output previews and terminal screens
     editor/                 Monaco editor, file tabs, quick open, autosave
     explorer/               file explorer and folder menus
     git/                    Git Changes, Git Graph, branch picker, diff views
@@ -163,6 +183,7 @@ src/                        React + TypeScript frontend
     agents/                 sub-agent tree and the Agents help dialog
     ai-setup/               MCP install commands
     bridge/                 app requests sent by agents
+    mcps/                   Settings > MCPs and the usage popover line
     design/                 design mode
     settings/               settings dialog
     releaseNotes/           in-app version notes (releases.json)
@@ -181,7 +202,9 @@ src-tauri/                  Rust backend (Tauri 2)
   src/git/                  Git reads and writes through libgit2
   src/git_remote/           fetch, pull, and push through the system git, and GitHub publish
   src/git_gate.rs           limits how many Git reads run at once
-  src/app_panel/            hosting browser app windows in the dock (Windows)
+  src/app_panel/            hosting app windows in the dock (Windows, Linux X11 and GNOME Wayland)
+  src/mcps/                 checks and changes Yerminal's MCP entries in agent tools
+  linux/                    GNOME Shell extension and desktop file
   src/app_panel_apps/       built-in and user-defined app catalog
   src/app_panel_rescue.rs   gives hosted windows back if yerminal exits unexpectedly
   src/agent_usage/          local Codex CLI and Claude Code usage
@@ -207,6 +230,7 @@ scripts/                    Tauri CLI wrapper (tauri.mjs, tauri.ps1) and the Eng
 - **Settings**: `src/features/settings/SettingsDialog.tsx`.
 - **Themes**: `src/styles/themes.css`.
 - **Release notes**: `src/features/releaseNotes/releases.json`. The app version lives in `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. `tests/config/release-check.test.ts` checks that they match.
+- **Bundled agent profiles at release**: when a release changes `src-tauri/agents.toml`, add a line to `src-tauri/agents-released.sha256` with `sha256sum` of the file (LF line endings) and the release label, and move `LAST_RELEASE` in `src-tauri/src/terminal/profiles/takeover.rs` to that release. `cargo test takeover` fails if `LAST_RELEASE` has no line in that list.
 
 ## Development
 
@@ -259,7 +283,7 @@ Issues and pull requests are welcome.
 
 yerminal is an early release, so expect rough edges.
 
-- Windows is the main verified platform. Linux packages are built in CI, and the Apps panel is not available there yet.
+- Windows is the main verified platform. Linux packages are built in CI.
 - The Apps panel depends on Brave or Microsoft Edge and on how each app handles its window. Apps that resist being moved or resized may not follow the dock exactly.
 - The explorer updates from file-system events. The Git views are not refreshed by file-system events. Use the refresh button in Git Changes to reload them.
 

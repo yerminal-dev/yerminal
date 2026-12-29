@@ -84,13 +84,13 @@ fn marked_choice_above(screen: &[String], hint: usize) -> bool {
     false
 }
 
-fn is_key_hint(line: &str) -> bool {
+pub(crate) fn is_key_hint(line: &str) -> bool {
     let line = line.to_lowercase();
     let enter = line.contains("enter") && ["confirm", "continue", "select", "submit"].iter().any(|word| line.contains(word));
     enter || line.contains("esc to cancel") || line.contains("esc back")
 }
 
-pub(super) fn is_rule(line: &str) -> bool {
+pub(crate) fn is_rule(line: &str) -> bool {
     line.trim().chars().take_while(|c| matches!(c, '─' | '━' | '═' | '╰' | '└')).count() >= RULE_WIDTH
 }
 

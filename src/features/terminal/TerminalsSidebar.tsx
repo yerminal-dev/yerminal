@@ -1,4 +1,4 @@
-import { displayPath } from "./displayPath";
+import { displayPath, shortFolderPath } from "./displayPath";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { terminalMenuItems } from "./terminalLayoutTree";
 import type { TerminalGroup } from "./terminalWorkspaceActions";
@@ -46,6 +46,9 @@ export function TerminalsSidebar(props: Props) {
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
   const [groupDraft, setGroupDraft] = useState("");
   const groupInputRef = useRef<HTMLInputElement>(null);
+  const groupNameRefs = useRef(new Map<string, HTMLButtonElement>());
+  const groupRenameDoneRef = useRef(false);
+  const groupReturnFocusRef = useRef<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const [, setFoldVersion] = useState(0);
@@ -58,22 +61,72 @@ export function TerminalsSidebar(props: Props) {
     groupInputRef.current?.focus();
     groupInputRef.current?.select();
   }, [renamingGroupId]);
+  useEffect(() => {
+    if (renamingGroupId && !terminalGroups.some((item) => item.id === renamingGroupId)) {
+      groupRenameDoneRef.current = true;
+      setRenamingGroupId(null);
+    }
+  }, [renamingGroupId, terminalGroups]);
+  useEffect(() => {
+    if (renamingGroupId) return;
+    const target = groupReturnFocusRef.current;
+    if (!target) return;
+    groupReturnFocusRef.current = null;
+    groupNameRefs.current.get(target)?.focus();
+  }, [renamingGroupId]);
 
   const group = terminalGroups.find((item) => item.id === activeTerminalGroupId) ?? terminalGroups[0];
   const totalTerminals = terminalGroups.reduce((sum, item) => sum + item.terminalIds.length, 0);
   const terminalsOf = (item: TerminalGroup) => item.terminalIds.map((id) => terminals.find((terminal) => terminal.id === id)).filter((terminal): terminal is TerminalSession => Boolean(terminal));
 
-  const saveGroupName = (item: TerminalGroup) => {
+  const openGroupRename = (item: TerminalGroup) => {
+    groupRenameDoneRef.current = false;
+    groupReturnFocusRef.current = null;
+    setGroupDraft(item.name);
+    setRenamingGroupId(item.id);
+  };
+
+  const finishGroupRename = (item: TerminalGroup, returnFocus: boolean) => {
+    if (groupRenameDoneRef.current) return;
+    groupRenameDoneRef.current = true;
     const name = groupDraft.trim();
-    if (name) props.onRenameTerminalGroup(activeWorkspaceId, item.id, name);
+    if (name && name !== item.name) props.onRenameTerminalGroup(activeWorkspaceId, item.id, name);
+    if (returnFocus) groupReturnFocusRef.current = item.id;
     setRenamingGroupId(null);
+  };
+
+  const cancelGroupRename = (item: TerminalGroup) => {
+    if (groupRenameDoneRef.current) return;
+    groupRenameDoneRef.current = true;
+    groupReturnFocusRef.current = item.id;
+    setRenamingGroupId(null);
+  };
+
+  useEffect(() => {
+    if (!renamingGroupId) return;
+    const onDocumentPointerDown = (event: PointerEvent) => {
+      const form = groupInputRef.current?.closest("form");
+      if (form && event.target instanceof Node && form.contains(event.target)) return;
+      const item = terminalGroups.find((group) => group.id === renamingGroupId);
+      if (item) finishGroupRename(item, false);
+    };
+    document.addEventListener("pointerdown", onDocumentPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onDocumentPointerDown, true);
+  }, [renamingGroupId, terminalGroups, groupDraft, activeWorkspaceId, props.onRenameTerminalGroup]);
+
+  const selectTerminalGroup = (item: TerminalGroup) => {
+    if (renamingGroupId && renamingGroupId !== item.id) {
+      const renaming = terminalGroups.find((group) => group.id === renamingGroupId);
+      if (renaming) finishGroupRename(renaming, false);
+    }
+    props.onSelectTerminalGroup(item.id);
   };
 
   // Every group row carries its own "..." menu; pressing the row itself only selects the group.
   const groupMenuItems = (item: TerminalGroup, active: boolean): ActionMenuItem[] => {
     const items: ActionMenuItem[] = [
       { label: "Add terminal", onSelect: () => (active || !props.onAddTerminalToGroup ? props.onAddTerminal() : props.onAddTerminalToGroup(item.id)) },
-      { label: "Rename group", onSelect: () => { setGroupDraft(item.name); setRenamingGroupId(item.id); } },
+      { label: "Rename group", onSelect: () => openGroupRename(item) },
     ];
     if (terminalGroups.length > 1) {
       items.push({ label: "Close group", onSelect: () => props.onCloseTerminalGroup(item.id) });
@@ -141,8 +194,7 @@ export function TerminalsSidebar(props: Props) {
   const cwdTail = (directory: string | null | undefined) => {
     const full = displayPath(directory);
     if (!full) return null;
-    const last = full.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
-    return { full, tail: last ? "\u2026\\" + last : full };
+    return { full, tail: shortFolderPath(full) };
   };
 
   // One row of the nested agent tree, drawn without a card: connector cells, then two lines. Line 1 is the fold chevron,
@@ -215,14 +267,47 @@ export function TerminalsSidebar(props: Props) {
         return <section className="ts-group" key={item.id} aria-label={`Terminal group ${item.name}`} data-active={active ? "true" : undefined}>
           <div className="ts-group-row">
             {renamingGroupId === item.id
-              ? <form className="ts-selector ts-selector-editing" aria-label={`Rename terminal group ${item.name}`} onSubmit={(event) => { event.preventDefault(); saveGroupName(item); }}>
-                <input ref={groupInputRef} aria-label={`New name for terminal group ${item.name}`} autoComplete="off" maxLength={60} value={groupDraft} onChange={(event) => setGroupDraft(event.currentTarget.value)} onBlur={() => saveGroupName(item)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setRenamingGroupId(null); } }} />
+              ? <form
+                className="ts-selector ts-selector-editing"
+                aria-label={`Rename terminal group ${item.name}`}
+                onPointerDown={(event) => event.stopPropagation()}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => event.stopPropagation()}
+                onKeyDown={(event) => event.stopPropagation()}
+                onKeyUp={(event) => event.stopPropagation()}
+                onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); finishGroupRename(item, true); }}
+              >
+                <input
+                  ref={groupInputRef}
+                  aria-label={`New name for terminal group ${item.name}`}
+                  autoComplete="off"
+                  maxLength={60}
+                  value={groupDraft}
+                  onChange={(event) => setGroupDraft(event.currentTarget.value)}
+                  onBlur={() => finishGroupRename(item, false)}
+                  onKeyDown={(event) => {
+                    event.stopPropagation();
+                    if (event.key === "Escape") { event.preventDefault(); cancelGroupRename(item); }
+                  }}
+                />
               </form>
-              : <button className="ts-selector" type="button" aria-label={`Switch to group ${item.name}`} aria-pressed={active} title={item.name} onClick={() => props.onSelectTerminalGroup(item.id)}>
-                <svg className="ts-selector-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 3 7.5 12 12l9-4.5z" /><path d="m3 12 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></svg>
-                <span className="ts-selector-name">{item.name}</span>
-                <span className="ts-selector-count">{members.length}</span>
-              </button>}
+              : <div className="ts-selector-wrap">
+                <button className="ts-selector" type="button" aria-label={`Switch to group ${item.name}`} aria-pressed={active} title={item.name} onClick={(event) => { event.currentTarget.focus(); selectTerminalGroup(item); }}>
+                  <svg className="ts-selector-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 3 7.5 12 12l9-4.5z" /><path d="m3 12 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></svg>
+                  <span className="ts-selector-name-placeholder" aria-hidden="true">{item.name}</span>
+                  <span className="ts-selector-count">{members.length}</span>
+                </button>
+                <span className="ts-selector-icon-gap" aria-hidden="true" />
+                <button
+                  ref={(node) => { if (node) groupNameRefs.current.set(item.id, node); else groupNameRefs.current.delete(item.id); }}
+                  className="ts-selector-name"
+                  type="button"
+                  aria-label={`Rename terminal group ${item.name}`}
+                  title="Click to rename"
+                  onClick={() => openGroupRename(item)}
+                >{item.name}</button>
+                <span className="ts-selector-count-mirror" aria-hidden="true">{"0".repeat(String(members.length).length)}</span>
+              </div>}
             <ActionMenu label={`${item.name} group actions`} title="Group actions" className="ts-group-more" items={groupMenuItems(item, active)}>
               <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
             </ActionMenu>

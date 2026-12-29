@@ -5,11 +5,17 @@ import { AboutSection, ReleaseSection } from "./SettingsAboutRelease";
 import { DEFAULT_LANGUAGES, EDITOR_LANGUAGES, type EditorLanguageId } from "../editor/editorLanguages";
 import { INTERFACE_SIZES, type InterfaceSize } from "./interfaceSize";
 import { claudeStatusLineProblem, useClaudeStatusLineReport } from "../agent-usage/claudeStatusLine";
+import { agyStatusLineProblem, useAgyStatusLineReport } from "../agent-usage/agyStatusLine";
 import { DEFAULT_TERMINAL_SCROLLBACK, normalizeTerminalScrollback, TERMINAL_SCROLLBACK_OPTIONS } from "../terminal/terminalScrollback";
 import { normalizeTerminalGpuRendering } from "../terminal/terminalGpuRendering";
+import { gnomeSetupText, useGnomeSetup } from "../app-panel/gnomeSetup";
+import { GnomeSetupControl } from "./GnomeSetupControl";
+import { McpsSettings } from "../mcps/McpsSettings";
+import { useSubAgentRows } from "./subAgentRows";
+import type { SubAgentDefaults } from "./subAgentDefaults";
 
 export type ThemeId = "ember" | "obsidian" | "nordic" | "foundry";
-export type AppSettings = { theme: ThemeId; editorFontFamily: string; editorFontSize: number; terminalFontFamily: string; terminalFontSize: number; quickOpenScope: "active" | "all"; rootFolderExpansion?: "single" | "independent"; autoSave: boolean; agentUsageEnabled: boolean; claudeStatusLine?: "allowed" | "denied"; editorMinimap?: boolean; enabledLanguages?: readonly EditorLanguageId[]; languageSetupComplete?: boolean; interfaceSize?: InterfaceSize; terminalUseDefaults?: boolean; terminalDefaultPath?: string; terminalDefaultGroup?: string; terminalRestoreOnStartup?: boolean; terminalAgentNotifications?: boolean; terminalDetectIdleAgents?: boolean; terminalScrollback?: number; terminalGpuRendering?: boolean; appsPerWorkspace?: boolean };
+export type AppSettings = { theme: ThemeId; editorFontFamily: string; editorFontSize: number; terminalFontFamily: string; terminalFontSize: number; quickOpenScope: "active" | "all"; rootFolderExpansion?: "single" | "independent"; autoSave: boolean; agentUsageEnabled: boolean; claudeStatusLine?: "allowed" | "denied"; agyStatusLine?: "allowed" | "denied"; editorMinimap?: boolean; enabledLanguages?: readonly EditorLanguageId[]; languageSetupComplete?: boolean; interfaceSize?: InterfaceSize; terminalUseDefaults?: boolean; terminalDefaultPath?: string; terminalDefaultGroup?: string; terminalRestoreOnStartup?: boolean; terminalAgentNotifications?: boolean; terminalDetectIdleAgents?: boolean; terminalScrollback?: number; terminalGpuRendering?: boolean; appsPerWorkspace?: boolean; mcpCheck?: boolean; subAgents?: SubAgentDefaults };
 /** Supported font sizes (px) for the editor and terminal; also used when loading stored settings. */
 export const MIN_FONT_SIZE = 8;
 export const MAX_FONT_SIZE = 32;
@@ -17,11 +23,11 @@ export function clampFontSize(value: number): number {
   return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, value));
 }
 type Shortcut = { keys: string; label: string };
-export type SectionId = "editor" | "languages" | "explorer" | "terminal" | "apps" | "appearance" | "shortcuts" | "release" | "about";
+export type SectionId = "editor" | "languages" | "explorer" | "terminal" | "apps" | "appearance" | "shortcuts" | "release" | "mcps" | "about";
 type Props = { initialSection?: SectionId; settings: AppSettings; shortcuts: readonly Shortcut[]; onSettingsChange: (value: AppSettings) => void; onClose: () => void };
-type SettingRow = { id: string; section: SectionId; label: string; description?: string; control: ReactNode };
+type SettingRow = { id: string; section: SectionId; label: string; description?: string; control: ReactNode; group?: "sub-agents"; stacked?: boolean };
 
-/** Settings sections in nav order. Release and About follow a divider and have no setting rows. */
+/** Settings sections in nav order. Release, MCPs and About follow a divider and have no setting rows. */
 const sections: { id: SectionId; label: string }[] = [
   { id: "appearance", label: "Appearance" },
   { id: "editor", label: "Editor" },
@@ -31,6 +37,7 @@ const sections: { id: SectionId; label: string }[] = [
   { id: "apps", label: "Apps" },
   { id: "shortcuts", label: "Keyboard shortcuts" },
   { id: "release", label: "Release" },
+  { id: "mcps", label: "MCPs" },
   { id: "about", label: "About" },
 ];
 const themes: { id: ThemeId; label: string; short: string }[] = [
@@ -63,6 +70,10 @@ export function SettingsDialog({ settings, shortcuts, onSettingsChange, onClose,
 
   const enabledLanguages = settings.enabledLanguages ?? DEFAULT_LANGUAGES;
   const claudeProblem = claudeStatusLineProblem(useClaudeStatusLineReport());
+  const agyProblem = agyStatusLineProblem(useAgyStatusLineReport());
+  const gnome = useGnomeSetup();
+  const gnomeText = gnomeSetupText(gnome);
+  const subAgentRows = useSubAgentRows(settings.subAgents, (subAgents) => onSettingsChange({ ...settings, subAgents }));
   const rows: SettingRow[] = [
     ...EDITOR_LANGUAGES.map((language): SettingRow => ({ id: "language-" + language.id, section: "languages", label: language.label, control: <input className="settings-toggle" type="checkbox" aria-label={"Enable " + language.label} checked={enabledLanguages.includes(language.id)} onChange={(event) => onSettingsChange({ ...settings, languageSetupComplete: true, enabledLanguages: event.currentTarget.checked ? [...enabledLanguages, language.id] : enabledLanguages.filter((id) => id !== language.id) })} /> })),
     { id: "theme", section: "appearance", label: "Theme", description: "Colors for the whole window.", control: <div className="settings-seg" role="group" aria-label="Theme">{themes.map((theme) => <button key={theme.id} type="button" aria-label={theme.label} aria-pressed={settings.theme === theme.id} onClick={() => onSettingsChange({ ...settings, theme: theme.id })}>{theme.short}</button>)}</div> },
@@ -84,13 +95,16 @@ export function SettingsDialog({ settings, shortcuts, onSettingsChange, onClose,
     { id: "terminal-default-path", section: "terminal", label: "Terminal default path", description: "Folder for new terminals while defaults are used. Empty keeps the workspace root.", control: <input className="settings-text" type="text" aria-label="Terminal default path" placeholder="Workspace root" value={settings.terminalDefaultPath ?? ""} maxLength={500} onChange={(event) => onSettingsChange({ ...settings, terminalDefaultPath: event.currentTarget.value })} /> },
     { id: "terminal-default-group", section: "terminal", label: "Terminal default group", description: "Group for new terminals while defaults are used. Empty keeps the active group. A name that matches no group creates one.", control: <input className="settings-text" type="text" aria-label="Terminal default group" placeholder="Active group" value={settings.terminalDefaultGroup ?? ""} maxLength={80} onChange={(event) => onSettingsChange({ ...settings, terminalDefaultGroup: event.currentTarget.value })} /> },
     { id: "apps-per-workspace", section: "apps", label: "Apps per workspace", description: "Each workspace keeps its own apps, marks and placement. Switching workspaces hides the other workspace's app windows; they stay open and come back with it.", control: <input className="settings-toggle" type="checkbox" aria-label="Apps per workspace" checked={settings.appsPerWorkspace === true} onChange={(event) => onSettingsChange({ ...settings, appsPerWorkspace: event.currentTarget.checked })} /> },
-    { id: "agent-usage", section: "terminal", label: "Agent usage", description: "Reads local Codex and Claude Code log files to show token use and limits. Nothing is sent over the network.", control: <input className="settings-toggle" type="checkbox" aria-label="Agent usage" checked={settings.agentUsageEnabled} onChange={(event) => onSettingsChange({ ...settings, agentUsageEnabled: event.currentTarget.checked })} /> },
+    ...(gnomeText ? [{ id: "gnome-extension", section: "apps" as const, label: "GNOME extension", description: "Lets the Apps panel move app windows on Wayland. " + (gnome.problem ?? gnomeText.text), control: <GnomeSetupControl /> }] : []),
+    { id: "agent-usage", section: "terminal", label: "Agent usage", description: "Reads local Codex, Claude Code and Antigravity log files and limits. Nothing is sent over the network.", control: <input className="settings-toggle" type="checkbox" aria-label="Agent usage" checked={settings.agentUsageEnabled} onChange={(event) => onSettingsChange({ ...settings, agentUsageEnabled: event.currentTarget.checked })} /> },
     { id: "claude-limits", section: "terminal", label: "Claude limits", description: "Adds a status line command to Claude Code's settings.json to read your 5-hour and weekly limits. Turning this or Agent usage off removes it. A status line of your own is never replaced." + (claudeProblem ? " " + claudeProblem : ""), control: <input className="settings-toggle" type="checkbox" aria-label="Claude limits" disabled={!settings.agentUsageEnabled} checked={settings.claudeStatusLine === "allowed"} onChange={(event) => onSettingsChange({ ...settings, claudeStatusLine: event.currentTarget.checked ? "allowed" : "denied" })} /> },
+    { id: "agy-limits", section: "terminal", label: "Antigravity limits", description: "Adds a status line command to Antigravity CLI's settings.json to read your 5-hour and weekly limits. Turning this or Agent usage off removes it. A status line of your own is never replaced." + (agyProblem ? " " + agyProblem : ""), control: <input className="settings-toggle" type="checkbox" aria-label="Antigravity limits" disabled={!settings.agentUsageEnabled} checked={settings.agyStatusLine === "allowed"} onChange={(event) => onSettingsChange({ ...settings, agyStatusLine: event.currentTarget.checked ? "allowed" : "denied" })} /> },
     ...shortcuts.map((shortcut) => ({ id: "shortcut-" + shortcut.keys + "-" + shortcut.label, section: "shortcuts" as const, label: shortcut.label, control: <kbd className="settings-kbd">{shortcut.keys}</kbd> })),
+    ...subAgentRows,
   ];
 
   const needle = query.trim().toLowerCase();
-  const visibleRows = (id: SectionId) => rows.filter((row) => row.section === id && (!needle || row.label.toLowerCase().includes(needle)));
+  const visibleRows = (id: SectionId) => rows.filter((row) => row.section === id && (!needle || (row.label + (row.group ? " " + row.group : "")).toLowerCase().includes(needle)));
   const anyVisible = !needle || sections.some((item) => visibleRows(item.id).length > 0);
 
   /** One page at a time: picking a section shows only that section. A search shows matches from every section. */
@@ -128,15 +142,21 @@ export function SettingsDialog({ settings, shortcuts, onSettingsChange, onClose,
                 {item.id === "release" ? <ReleaseSection onOpenAllNotes={() => setAllNotesOpen(true)} allNotesRef={allNotesRef} /> : <AboutSection />}
               </div>;
             }
+            if (item.id === "mcps") {
+              return needle ? null : <McpsSettings key={item.id} checking={settings.mcpCheck === true} onCheckingChange={(mcpCheck) => onSettingsChange({ ...settings, mcpCheck })} />;
+            }
             const list = visibleRows(item.id);
             if (list.length === 0) return null;
             return <section key={item.id} className="settings-section" aria-labelledby={"settings-section-" + item.id}>
               <h3 id={"settings-section-" + item.id}>{item.label}</h3>
               {item.id === "languages" && <p>Languages load locally when a file is opened. Disabled languages open as plain text. Completion uses words from the current file.</p>}
-              {list.map((row) => <div className="settings-row" key={row.id}>
-                <div className="settings-row-text"><b>{row.label}</b>{row.description && <span>{row.description}</span>}</div>
-                <div className="settings-row-control">{row.control}</div>
-              </div>)}
+              {list.map((row, index) => <Fragment key={row.id}>
+                {row.group === "sub-agents" && list[index - 1]?.group !== row.group && <div className="settings-group"><h3>Sub-agents</h3><p>Defaults for agents started by another agent.</p></div>}
+                <div className={row.stacked ? "settings-row is-stacked" : "settings-row"}>
+                  <div className="settings-row-text"><b>{row.label}</b>{row.description && <span>{row.description}</span>}</div>
+                  <div className="settings-row-control">{row.control}</div>
+                </div>
+              </Fragment>)}
             </section>;
           })}
           {!anyVisible && <p className="settings-empty">No settings match "{query.trim()}".</p>}

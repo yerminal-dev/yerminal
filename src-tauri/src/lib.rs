@@ -9,6 +9,7 @@ pub mod display_path;
 pub mod git;
 pub mod git_gate;
 pub mod git_remote;
+pub mod mcps;
 pub mod terminal;
 pub mod workspace_fs;
 pub mod workspace_watch;
@@ -37,9 +38,12 @@ pub fn run() {
         .manage(settings_guard::watch::PendingState::default())
         .manage(Arc::new(Mutex::new(agent_usage::AgentUsageCache::default())))
         .manage(Arc::new(agents::registry::AgentRegistry::new()))
+        .manage(agents::defaults::DefaultsState::default())
         .invoke_handler(tauri::generate_handler![
+            webview_version,
             check_terminal_directory,
             create_terminal,
+            default_shell,
             create_agent_terminal,
             list_agent_profiles,
             list_agent_profile_details,
@@ -48,9 +52,17 @@ pub fn run() {
             close_terminal,
             terminal_resource_usage,
             configure_terminal_attention,
+            configure_sub_agent_defaults,
+            installed_agent_profiles,
             show_terminal_attention_toast,
             agent_usage_snapshot,
+            mcps::commands::mcps_set_checking,
+            mcps::commands::mcps_status,
+            mcps::commands::mcps_plan,
+            mcps::commands::mcps_apply,
+            refresh_agent_usage_limits,
             configure_claude_status_line,
+            configure_agy_status_line,
             app_panel::app_panel_open,
             app_panel_apps::app_panel_apps_list,
             app_panel_apps::app_panel_app_pick,
@@ -69,6 +81,9 @@ pub fn run() {
             design::commands::design_element_at,
             design::commands::design_element_box,
             design::commands::design_launched_stop,
+            design::commands::design_availability,
+            design::accessibility::design_accessibility_status,
+            design::accessibility::design_accessibility_enable,
             design::page_meta::design_page_meta,
             design::skill::design_skill_get,
             design::skill::design_skill_set,
@@ -82,6 +97,9 @@ pub fn run() {
             app_panel::app_panel_snapshot,
             app_panel::app_panel_state,
             app_panel::app_panel_app_icon,
+            app_panel::gnome_setup::gnome_setup_status,
+            app_panel::gnome_setup::gnome_setup_install,
+            app_panel::gnome_setup::gnome_setup_remove,
             attach_terminal_output,
             detach_terminal_output,
             ack_terminal_output,
@@ -131,12 +149,21 @@ pub fn run() {
             settings_guard::watch::settings_guard_resolve
         ])
         .setup(|_app| {
+            // An agents.toml that is an earlier bundled text becomes the current one (its copy kept beside it).
+            // Before the settings guard looks at the folder, so the change is not taken for an outside edit.
+            if let Ok(config_directory) = _app.path().app_config_dir() {
+                if let Err(error) = terminal::take_over_bundled(&config_directory) {
+                    eprintln!("[agent-profiles] could not take over the bundled agents.toml: {error}");
+                }
+            }
             // Windows a dead yerminal left hidden or clipped are given back (own thread: a hung browser must not delay start).
             let handle = _app.handle().clone();
             std::thread::spawn(move || app_panel::rescue_orphans(&handle));
             // Toast clicks are only reported for toasts shown after a handler exists.
             terminal::register_attention_actions(_app.handle());
             terminal::spawn_attention_monitor(_app.handle().clone());
+            // Sub-agents start without a shell, so the shell's PATH is asked for ahead of them.
+            terminal::start_shell_path_probe();
             // Follows the sub-agent terminals (status events, exit notices for their parents).
             agents::watcher::spawn_watcher(_app.handle().clone());
             // Local IPC bridge for the MCP helpers; runs without it when the endpoint is taken.
@@ -158,6 +185,7 @@ pub fn run() {
                 // The main window is being destroyed: give hosted app windows back to the desktop (they stay open).
                 app_panel::release_all();
                 design::launch::stop_all();
+                agent_usage::stop_all_refreshes();
                 close_all_sessions(window.app_handle());
                 // A waiting approval must not keep the app alive without its main window (closing it cancels).
                 if let Some(approval) = window.app_handle().get_webview_window(bridge::approval::APPROVAL_WINDOW) {
@@ -172,6 +200,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 app_panel::release_all();
                 design::launch::stop_all();
+                agent_usage::stop_all_refreshes();
                 close_all_sessions(app);
             }
         });

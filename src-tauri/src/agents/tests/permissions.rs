@@ -1,10 +1,9 @@
 //! Permission levels: flags, ceiling, folder.
 
-use super::{host, with_level, PARENT};
+use super::{host, with_level, PARENT, noted};
 use crate::agents::host::{AgentHost, ResolvedProfile};
 use crate::agents::permission::{Level, NotAllowed, PermissionArgs, DEFAULT_MAX};
-use crate::agents::service::{self, SpawnRequest};
-use crate::agents::spawn::REPORT_NOTE;
+use crate::agents::service::{self, SpawnRequest, PARENT_ENV};
 use crate::agents::AgentError;
 
 #[test]
@@ -37,7 +36,37 @@ fn ask_adds_no_permission_flags() {
     let host = host();
     host.set_permissions("claude", &["--edits"], &["--full"], Level::Full);
     service::spawn(&host, PARENT, with_level(Level::Ask, "claude", "/work/repo")).unwrap();
-    assert_eq!(host.state().starts[0].args, vec!["--flag".to_owned(), format!("t {REPORT_NOTE}")]);
+    let start = host.state().starts[0].clone();
+    assert_eq!(start.args, vec!["--flag".to_owned(), noted("t")]);
+    assert_eq!(start.env, vec![(PARENT_ENV.to_owned(), PARENT.to_owned())]);
+}
+
+#[test]
+fn ask_flags_and_env_apply_and_the_reported_level_stays_ask() {
+    let host = host();
+    {
+        let mut state = host.state();
+        let profile = state.profiles.iter_mut().find(|p| p.id == "claude").unwrap();
+        profile.permission_args.ask = Some(vec!["--standalone".to_owned()]);
+        profile.permission_env.ask.insert(
+            "OPENCODE_CONFIG_CONTENT".to_owned(),
+            r#"{"permission":{"yerminal-agents_agent_report":"allow"}}"#.to_owned(),
+        );
+    }
+    let record = service::spawn(&host, PARENT, with_level(Level::Ask, "claude", "/work/repo")).unwrap();
+    assert_eq!(record.permission, Level::Ask);
+    let start = host.state().starts[0].clone();
+    assert_eq!(start.args, vec!["--flag".to_owned(), "--standalone".to_owned(), noted("t")]);
+    assert_eq!(
+        start.env,
+        vec![
+            (
+                "OPENCODE_CONFIG_CONTENT".to_owned(),
+                r#"{"permission":{"yerminal-agents_agent_report":"allow"}}"#.to_owned()
+            ),
+            (PARENT_ENV.to_owned(), PARENT.to_owned()),
+        ]
+    );
 }
 
 #[test]
@@ -47,7 +76,7 @@ fn permission_flags_go_before_the_prompt_flag_and_the_task() {
         id: "flagged".into(),
         args: vec!["--own".into()],
         prompt_flag: Some("--prompt".into()),
-        permission_args: PermissionArgs { edits: Some(vec!["--mode".into(), "accept".into()]), auto: None, full: None },
+        permission_args: PermissionArgs { ask: None, edits: Some(vec!["--mode".into(), "accept".into()]), auto: None, full: None },
         max_permission: DEFAULT_MAX,
         model_flag: None,
         approve_args: Vec::new(),
@@ -58,7 +87,7 @@ fn permission_flags_go_before_the_prompt_flag_and_the_task() {
     service::spawn(&host, PARENT, with_level(Level::Edits, "flagged", "/work/repo")).unwrap();
     assert_eq!(
         host.state().starts[0].args,
-        vec!["--own".to_owned(), "--mode".to_owned(), "accept".to_owned(), "--prompt".to_owned(), format!("t {REPORT_NOTE}")]
+        vec!["--own".to_owned(), "--mode".to_owned(), "accept".to_owned(), "--prompt".to_owned(), noted("t")]
     );
 }
 

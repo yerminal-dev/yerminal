@@ -2,7 +2,7 @@
 //! becomes the profile's own flags for it (`permission_args`); a level is never lowered or raised
 //! silently: a request that cannot be met is refused, and the one fallback below is reported.
 //!
-//! - `ask`: the program's default; no flags are added.
+//! - `ask`: the program's default plus any flags the profile sets for `ask` (none when missing).
 //! - `edits`: file edits are accepted without asking.
 //! - `auto`: the program itself decides what it may do and what it asks about. A profile without
 //!   flags for it runs as `edits`, never as `full`; the sub-agent then has the level `edits`.
@@ -44,11 +44,13 @@ pub const DEFAULT_MAX: Level = Level::Full;
 /// Says that a profile runs `auto` as `edits`; shown in the help panel and the start's reply.
 pub const AUTO_AS_EDITS_NOTE: &str = "this tool has no auto mode here, so auto runs as edits";
 
-/// A profile's flags per level. A level without flags (missing or empty) is unsupported, except
-/// that a missing `auto` falls back to `edits`.
+/// A profile's flags per level. A missing or empty `ask` adds nothing; any other level without
+/// flags (missing or empty) is unsupported, except that a missing `auto` falls back to `edits`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PermissionArgs {
+    #[serde(default)]
+    pub ask: Option<Vec<String>>,
     #[serde(default)]
     pub edits: Option<Vec<String>>,
     #[serde(default)]
@@ -66,10 +68,10 @@ impl PermissionArgs {
         }
     }
 
-    /// The flags of `level` after the fallback; `None` when it is unsupported or `ask`.
+    /// The flags of `level` after the fallback; `None` when it is unsupported or has no flags.
     pub fn flags(&self, level: Level) -> Option<&Vec<String>> {
         let flags = match self.effective(level) {
-            Level::Ask => None,
+            Level::Ask => self.ask.as_ref(),
             Level::Edits => self.edits.as_ref(),
             Level::Auto => self.auto.as_ref(),
             Level::Full => self.full.as_ref(),
@@ -83,6 +85,8 @@ impl PermissionArgs {
 #[serde(deny_unknown_fields)]
 pub struct PermissionEnv {
     #[serde(default)]
+    pub ask: BTreeMap<String, String>,
+    #[serde(default)]
     pub edits: BTreeMap<String, String>,
     #[serde(default)]
     pub auto: BTreeMap<String, String>,
@@ -93,7 +97,7 @@ pub struct PermissionEnv {
 impl PermissionEnv {
     /// Why these variables are unusable, or `None`.
     pub fn problem(&self) -> Option<String> {
-        for level in [&self.edits, &self.auto, &self.full] {
+        for level in [&self.ask, &self.edits, &self.auto, &self.full] {
             if level.len() > 8 {
                 return Some("`permission_env` levels may hold at most 8 variables".to_owned());
             }
@@ -142,7 +146,7 @@ pub enum PermissionError {
 /// The flags for `level`. Checked in order: the tool supports it, it is within `max`.
 pub fn args_for(level: Level, args: &PermissionArgs, max: Level) -> Result<Vec<String>, PermissionError> {
     if level == Level::Ask {
-        return Ok(Vec::new());
+        return Ok(args.ask.clone().unwrap_or_default());
     }
     let flags = args.flags(level).ok_or(PermissionError::Unsupported)?;
     if level > max {
@@ -156,7 +160,7 @@ mod tests {
     use super::*;
 
     fn both() -> PermissionArgs {
-        PermissionArgs { edits: Some(vec!["--e".into()]), auto: None, full: Some(vec!["--f".into()]) }
+        PermissionArgs { ask: None, edits: Some(vec!["--e".into()]), auto: None, full: Some(vec!["--f".into()]) }
     }
 
     #[test]
@@ -165,8 +169,18 @@ mod tests {
     }
 
     #[test]
+    fn ask_uses_its_own_flags_when_given_and_keeps_its_level() {
+        let mut args = PermissionArgs::default();
+        args.ask = Some(vec!["--standalone".into()]);
+        assert_eq!(args.effective(Level::Ask), Level::Ask);
+        assert_eq!(args_for(Level::Ask, &args, Level::Ask), Ok(vec!["--standalone".to_owned()]));
+        args.ask = Some(vec![]);
+        assert_eq!(args_for(Level::Ask, &args, Level::Ask), Ok(vec![]));
+    }
+
+    #[test]
     fn a_level_without_flags_is_unsupported() {
-        let none = PermissionArgs { edits: Some(vec![]), auto: None, full: None };
+        let none = PermissionArgs { ask: None, edits: Some(vec![]), auto: None, full: None };
         assert_eq!(args_for(Level::Edits, &none, Level::Full), Err(PermissionError::Unsupported));
         assert_eq!(args_for(Level::Auto, &none, Level::Full), Err(PermissionError::Unsupported));
         assert_eq!(args_for(Level::Full, &none, Level::Full), Err(PermissionError::Unsupported));

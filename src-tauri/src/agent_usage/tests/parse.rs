@@ -8,7 +8,7 @@ fn codex_token_count_line_yields_totals_and_rate_limits() {
     assert_eq!(rate.plan_type.as_deref(), Some("plus"));
     assert_eq!(
         rate.primary,
-        Some(CodexRateWindow { used_percent: 25.0, window_minutes: 300, resets_at: 1763632800 })
+        Some(CodexRateWindow { used_percent: 25.0, window_minutes: 300, resets_at: Some(1763632800) })
     );
     assert_eq!(rate.secondary.map(|window| window.window_minutes), Some(10080));
 }
@@ -90,5 +90,43 @@ fn codex_breakdown_counts_cached_input_once_so_the_parts_sum_to_total() {
     assert_eq!(totals.output, 200);
     assert_eq!(totals.cache_read, 400);
     assert_eq!(totals.input + totals.output + totals.cache_read + totals.cache_write, totals.total);
+}
+
+#[test]
+fn codex_handles_null_rate_limits_nullable_window_fields_and_aliases() {
+    let null_limits = r#"{"timestamp":"2026-11-20T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":50,"cached_input_tokens":10,"cache_write_input_tokens":5,"output_tokens":20,"total_tokens":70}},"rate_limits":null}}"#;
+    let parsed = parse_codex_line(null_limits).expect("token_count with null rate_limits");
+    assert!(parsed.rate.is_none());
+    assert_eq!(parsed.totals.unwrap().total, 70);
+
+    let empty_windows = r#"{"timestamp":"2026-11-20T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","primary":null,"secondary":null,"plan_type":"pro"}}}"#;
+    assert!(parse_codex_line(empty_windows).unwrap().rate.is_none());
+
+    // Nullable window_minutes and resets_at per codex-protocol RateLimitWindow.
+    let nullable = r#"{"timestamp":"2026-11-20T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","primary":{"used_percent":120.5,"window_minutes":null,"resets_at":null},"secondary":{"used_percent":15.0,"window_duration_mins":10080,"resets_in_seconds":3600},"plan_type":"plus"}}}"#;
+    let event = parse_codex_line(nullable).unwrap();
+    let rate = event.rate.expect("rate with nullable fields");
+    assert_eq!(rate.limit_id.as_deref(), Some("codex"));
+    assert_eq!(
+        rate.primary,
+        Some(CodexRateWindow { used_percent: 120.5, window_minutes: 300, resets_at: None })
+    );
+    assert_eq!(
+        rate.secondary,
+        Some(CodexRateWindow {
+            used_percent: 15.0,
+            window_minutes: 10080,
+            resets_at: Some(event.at.timestamp() + 3600),
+        })
+    );
+
+    // reset_at alias and malformed values (negative used_percent, zero window_minutes, non-positive resets_at).
+    let alias_and_bad = r#"{"timestamp":"2026-11-20T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"primary":{"used_percent":-5.0,"window_minutes":300,"resets_at":1763632800},"secondary":{"used_percent":30.0,"window_minutes":10080,"reset_at":1764000000}}}}"#;
+    let rate = parse_codex_line(alias_and_bad).unwrap().rate.unwrap();
+    assert!(rate.primary.is_none());
+    assert_eq!(rate.secondary.unwrap().resets_at, Some(1764000000));
+
+    let zero_window = r#"{"timestamp":"2026-11-20T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"primary":{"used_percent":10.0,"window_minutes":0,"resets_at":1763632800},"secondary":{"used_percent":10.0,"window_minutes":10080,"resets_at":0}}}}"#;
+    assert!(parse_codex_line(zero_window).unwrap().rate.is_none());
 }
 

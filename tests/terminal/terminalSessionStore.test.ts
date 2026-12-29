@@ -4,6 +4,7 @@ import {
   nextTerminalName,
   planRestore,
   readTerminalSessions,
+  restoredTerminalId,
   RESTORE_STAGGER_MS,
   SNAPSHOT_DEBOUNCE_MS,
   snapshotWorkspaceSessions,
@@ -60,9 +61,9 @@ describe("terminal session store: snapshot", () => {
     ];
     const terminals = [live("a", "api"), live("b", "logs"), live("c", "Terminal 3", { workingDirectory: "C:\\repo\\web" })];
     expect(snapshotWorkspaceSessions(groups, terminals)).toEqual([
-      { name: "api", groupId: "g1", shell: "powershell", workingDirectory: "C:\\repo", active: false },
-      { name: "logs", groupId: "g1", shell: "powershell", workingDirectory: "C:\\repo", active: true },
-      { name: "Terminal 3", groupId: "g2", shell: "powershell", workingDirectory: "C:\\repo\\web", active: true },
+      { id: "a", name: "api", groupId: "g1", shell: "powershell", workingDirectory: "C:\\repo", active: false },
+      { id: "b", name: "logs", groupId: "g1", shell: "powershell", workingDirectory: "C:\\repo", active: true },
+      { id: "c", name: "Terminal 3", groupId: "g2", shell: "powershell", workingDirectory: "C:\\repo\\web", active: true },
     ]);
   });
 
@@ -101,5 +102,34 @@ describe("terminal session store: numbering keeps the group-size start", () => {
   it("starts from the given ordinal and skips names that are taken", () => {
     expect(nextTerminalName(["powershell"], 2)).toBe("Terminal 2");
     expect(nextTerminalName(["Terminal 2", "api"], 2)).toBe("Terminal 3");
+  });
+});
+
+describe("terminal session store: kept ids", () => {
+  const row = (extra: Record<string, unknown>) => ({ name: "t", groupId: "g1", shell: "bash", workingDirectory: null, active: false, ...extra });
+  const read = (workspaces: Record<string, unknown[]>) => readTerminalSessions(memoryStorage({ [TERMINAL_SESSIONS_KEY]: JSON.stringify({ workspaces }) }));
+
+  it("saves each terminal's id", () => {
+    const sessions = snapshotWorkspaceSessions([{ id: "g1", terminalIds: ["a-1"], activeTerminalId: "a-1" }], [live("a-1", "api")]);
+    expect(sessions[0].id).toBe("a-1");
+  });
+
+  it("opens older saves that have no id", () => {
+    const saved = read({ w: [row({})] });
+    expect(saved.workspaces.w).toHaveLength(1);
+    expect(saved.workspaces.w[0].id).toBeUndefined();
+  });
+
+  it("drops duplicate and invalid ids but keeps the terminals", () => {
+    const saved = read({ w: [row({ id: "same" }), row({ id: "same" }), row({ id: "bad id!" })], x: [row({ id: "same" }), row({ id: "ok-2" })] });
+    expect(saved.workspaces.w.map((item) => item.id)).toEqual(["same", undefined, undefined]);
+    expect(saved.workspaces.x.map((item) => item.id)).toEqual([undefined, "ok-2"]);
+  });
+
+  it("restores with the saved id unless it is unusable or taken", () => {
+    expect(restoredTerminalId("a-1", new Set())).toBe("a-1");
+    expect(restoredTerminalId("a-1", new Set(["a-1"]))).not.toBe("a-1");
+    expect(restoredTerminalId(undefined, new Set())).toMatch(/^[0-9a-f-]{36}$/);
+    expect(restoredTerminalId("x".repeat(65), new Set())).not.toBe("x".repeat(65));
   });
 });

@@ -23,6 +23,7 @@ pub mod caller {
         Some(caller.terminal)
     }
 }
+pub mod accessibility;
 pub mod commands;
 pub mod host;
 pub mod index;

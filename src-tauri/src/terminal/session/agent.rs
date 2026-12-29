@@ -6,10 +6,11 @@ use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 use super::{validate_terminal_input, SessionManager, SpawnOptions, TerminalInfo, TerminalInput, TerminalSession};
+use crate::agents::host::AnswerStep;
 use crate::terminal::agent_chain::AgentProcess;
 use crate::terminal::attention::{input_box, shows_menu};
 use crate::terminal::input::{one_line, Line, LineError};
-use crate::terminal::launch::{resolve_program, resolve_working_directory};
+use crate::terminal::launch::{resolve_program, resolve_program_on, resolve_working_directory};
 use crate::terminal::profiles::find_agent_profile;
 
 /// The output history of a session and its terminal size, to render what it shows.
@@ -17,6 +18,19 @@ pub struct ScreenSource {
     pub data: String,
     pub cols: u16,
     pub rows: u16,
+}
+
+/// What last happened in a session.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Activity {
+    /// The program waits, but text the user did not submit is in its input box.
+    pub held: bool,
+    /// When the user, or a line that started a new turn, last wrote to it.
+    pub last_input: Option<Instant>,
+    /// When the program last printed anything.
+    pub last_output: Option<Instant>,
+    /// When it last printed as much, for as long, as a program at work does.
+    pub last_work: Option<Instant>,
 }
 
 /// Longest wait for a line to be written; one that is still queued then (a terminal that reads
@@ -84,6 +98,11 @@ impl TerminalInput {
         let guard = move |_| session.upgrade().map_or(Err(LineError::NotRunning), |session| session.line_ready());
         let (done, outcome) = mpsc::channel();
         self.0.pty_input.enqueue_line(Line::guarded(&one_line(text), guard, done))?;
+        Self::typed(&outcome)
+    }
+
+    /// Waits until the writer thread says what became of a line or key.
+    fn typed(outcome: &mpsc::Receiver<Result<(), LineError>>) -> Result<(), LineError> {
         match outcome.recv_timeout(LINE_TIMEOUT) {
             Ok(outcome) => outcome,
             Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
@@ -91,6 +110,32 @@ impl TerminalInput {
                 Err(LineError::Failed("The terminal stopped taking input".to_owned()))
             }
         }
+    }
+
+    /// Presses `key` in the menu and, with `text`, types that and Enter. `same` is asked right
+    /// before each write whether the screen still shows the menu that was answered.
+    pub fn answer_menu<F>(&self, key: &str, text: Option<&str>, same: Arc<F>) -> Result<(), LineError>
+    where
+        F: Fn(&ScreenSource, AnswerStep) -> bool + Send + Sync + 'static,
+    {
+        self.0.agent_ready()?;
+        let guard = |step: AnswerStep| {
+            let (session, same) = (Arc::downgrade(&self.0), Arc::clone(&same));
+            move |_| {
+                let session = session.upgrade().ok_or(LineError::NotRunning)?;
+                session.agent_ready()?;
+                same(&session.screen_source(), step).then_some(()).ok_or(LineError::MenuChanged)
+            }
+        };
+        self.0.attention.observe_line();
+        let (done, outcome) = mpsc::channel();
+        self.0.pty_input.enqueue_line(Line::key(key, guard(AnswerStep::Key), done))?;
+        Self::typed(&outcome)?;
+        let Some(text) = text else { return Ok(()) };
+        std::thread::sleep(crate::terminal::input::LINE_ENTER_DELAY);
+        let (done, outcome) = mpsc::channel();
+        self.0.pty_input.enqueue_line(Line::guarded(&one_line(text), guard(AnswerStep::Text), done))?;
+        Self::typed(&outcome)
     }
 
     /// Notes whether the program shows a menu.
@@ -143,7 +188,13 @@ impl SessionManager {
             .ok_or_else(|| format!("Unknown agent profile: {profile_id}"))?;
         self.reserve_start(&id)?;
         let cwd = resolve_working_directory(Some(working_directory.to_owned()))?;
-        let executable = resolve_program(&profile.command)?;
+        // The PATH the sub-agent gets (see `sub_agent_path`) also finds its program.
+        let path = options
+            .env
+            .iter()
+            .find(|(key, _)| key == "PATH")
+            .map(|(_, value)| std::ffi::OsStr::new(value));
+        let executable = resolve_program_on(&profile.command, path)?;
         self.spawn_process(app, id, executable, options, profile.name, true, cwd, cols, rows)
     }
 
@@ -165,6 +216,14 @@ impl SessionManager {
     /// Whether the program in the session waits for input.
     pub fn is_waiting(&self, id: &str) -> bool {
         self.sessions.get(id).is_some_and(|session| session.attention.waiting())
+    }
+
+    /// See [`Activity`]; the default when there is no such session.
+    pub fn activity(&self, id: &str) -> Activity {
+        self.sessions
+            .get(id)
+            .map(|session| session.attention.activity())
+            .unwrap_or_default()
     }
 
     /// Whether the program in the session shows a menu that waits for a choice.
@@ -230,6 +289,14 @@ impl SessionManager {
 /// The executable an agent profile's `command` starts (searched on `PATH`, with `PATHEXT`).
 pub fn resolve_agent_program(command: &str) -> Result<String, String> {
     resolve_program(command)
+}
+
+/// [`resolve_agent_program`] on the PATH a sub-agent gets; `None` is the app's own.
+pub fn resolve_sub_agent_program(
+    command: &str,
+    path: Option<&std::ffi::OsStr>,
+) -> Result<String, String> {
+    resolve_program_on(command, path)
 }
 
 /// `path` as an existing, canonical folder.

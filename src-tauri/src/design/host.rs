@@ -12,6 +12,15 @@ use crate::terminal::SessionManager;
 pub trait DesignHost: Clone + Send + Sync + 'static {
     /// The app data folder the design files live under.
     fn data_dir(&self) -> Result<PathBuf, String>;
+    /// Whether design mode can be shown here. The single place to open up once a platform gains
+    /// support; bridge methods that would only emit an event for the page check it first.
+    fn design_available(&self) -> bool {
+        true
+    }
+    /// Short reason returned with `unsupported_platform` when `design_available()` is false.
+    fn design_unavailable_reason(&self) -> String {
+        "Design mode is not available on this platform".to_owned()
+    }
     /// Tells the page something happened (`design-open`, `design-round-changed`, `design-highlight`).
     fn emit(&self, event: &str, payload: Value);
     /// Whether the app dock has an app with this id (ready-made or the user's own).
@@ -35,6 +44,16 @@ pub trait DesignHost: Clone + Send + Sync + 'static {
 impl DesignHost for tauri::AppHandle {
     fn data_dir(&self) -> Result<PathBuf, String> {
         self.path().app_data_dir().map_err(|e| e.to_string())
+    }
+
+    fn design_available(&self) -> bool {
+        crate::app_panel::design_availability().available
+    }
+
+    fn design_unavailable_reason(&self) -> String {
+        crate::app_panel::design_availability()
+            .reason
+            .unwrap_or_else(|| "Design mode is not available on this platform".to_owned())
     }
 
     fn emit(&self, event: &str, payload: Value) {

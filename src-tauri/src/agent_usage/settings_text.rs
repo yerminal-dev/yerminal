@@ -9,9 +9,15 @@ use std::ops::Range;
 
 const KEY: &str = "statusLine";
 
-/// The entry yerminal writes for `command`.
+/// The Claude entry yerminal writes for `command`.
 pub fn status_line_value(command: &str) -> Value {
     json!({ "type": "command", "command": command })
+}
+
+/// The Antigravity CLI entry yerminal writes for `command`.
+/// `stack_with_default: true` keeps the user's built-in status line visible.
+pub fn agy_status_line_value(command: &str) -> Value {
+    json!({ "type": "command", "command": command, "stack_with_default": true })
 }
 
 /// The settings in `text`; `None` when it is not a JSON object.
@@ -100,20 +106,39 @@ fn layout(text: &str) -> Option<Layout> {
 
 /// `text` with the status line set to `command`, in the style of the file.
 pub fn with_status_line(text: &str, command: &str) -> Option<String> {
+    with_status_line_entry(text, command, status_line_value(command), false)
+}
+
+/// `text` with Antigravity's status line set to `command` and `stack_with_default: true`.
+pub fn with_agy_status_line(text: &str, command: &str) -> Option<String> {
+    with_status_line_entry(text, command, agy_status_line_value(command), true)
+}
+
+fn with_status_line_entry(text: &str, command: &str, entry_value: Value, stack_with_default: bool) -> Option<String> {
     let mut expected = parse(text)?;
-    expected.insert(KEY.to_owned(), status_line_value(command));
+    expected.insert(KEY.to_owned(), entry_value);
     let Layout { open, close, members } = layout(text)?;
 
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let lead = members.first().map_or("\n  ", |first| &text[open + 1..first.start]);
     let quoted = serde_json::to_string(command).ok()?;
     let (lead, colon, value) = match lead.rsplit_once('\n') {
-        Some((_, indent)) => (
-            format!("{newline}{indent}"),
-            ": ",
-            format!("{{{newline}{indent}{indent}\"type\": \"command\",{newline}{indent}{indent}\"command\": {quoted}{newline}{indent}}}"),
-        ),
-        None => (lead.to_owned(), ":", format!("{{\"type\":\"command\",\"command\":{quoted}}}")),
+        Some((_, indent)) => {
+            let stack = if stack_with_default {
+                format!(",{newline}{indent}{indent}\"stack_with_default\": true")
+            } else {
+                String::new()
+            };
+            (
+                format!("{newline}{indent}"),
+                ": ",
+                format!("{{{newline}{indent}{indent}\"type\": \"command\",{newline}{indent}{indent}\"command\": {quoted}{stack}{newline}{indent}}}"),
+            )
+        }
+        None => {
+            let stack = if stack_with_default { ",\"stack_with_default\":true" } else { "" };
+            (lead.to_owned(), ":", format!("{{\"type\":\"command\",\"command\":{quoted}{stack}}}"))
+        }
     };
     let (replaced, new) = match (members.iter().find(|member| member.is_status_line), members.last()) {
         (Some(current), _) => (current.value.clone(), value),

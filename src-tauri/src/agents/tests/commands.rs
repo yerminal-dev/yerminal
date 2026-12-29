@@ -18,6 +18,7 @@ fn full_profile(executable: &str) -> ResolvedProfile {
         model_args: strings(&["mini"]),
         prompt_flag: Some("--prompt".into()),
         permission_args: PermissionArgs {
+            ask: None,
             edits: Some(strings(&["--edits"])),
             auto: None,
             full: Some(strings(&["--full"])),
@@ -25,6 +26,7 @@ fn full_profile(executable: &str) -> ResolvedProfile {
         max_permission: Level::Full,
         model_flag: Some("--model".into()),
         permission_env: PermissionEnv {
+            ask: Default::default(),
             edits: [("AGENT_CONFIG".to_owned(), r#"{"edit":"allow"}"#.to_owned())].into(),
             auto: [("AGENT_CONFIG".to_owned(), r#"{"auto":"allow"}"#.to_owned())].into(),
             full: [("AGENT_CONFIG".to_owned(), r#"{"*":"allow"}"#.to_owned())].into(),
@@ -39,13 +41,13 @@ fn the_parts_follow_the_documented_order() {
     let profile = full_profile("all.exe");
     let approve = r#"{"allow":["mcp(yerminal-agents/agent_list)"]}"#;
     let task = format!("t {REPORT_NOTE}");
-    let with_model = command::arguments(&profile, Some("a/b"), strings(&["--full"]), "t").unwrap();
+    let with_model = command::arguments(&profile, Some("a/b"), strings(&["--full"]), "t", &[""]).unwrap();
     assert_eq!(
         with_model,
         strings(&["mini", "--own", "--model", "a/b", "--allow", approve, "--full", "--prompt", &task])
     );
     // Without a model neither its flag nor the model arguments appear.
-    let without = command::arguments(&profile, None, Vec::new(), "t").unwrap();
+    let without = command::arguments(&profile, None, Vec::new(), "t", &[""]).unwrap();
     assert_eq!(without, strings(&["--own", "--allow", approve, "--prompt", &task]));
 }
 
@@ -56,6 +58,35 @@ fn a_model_is_passed_on_even_when_it_is_not_listed() {
     let request = SpawnRequest { model: Some("vendor/new-1.5:x@y_z".into()), ..with_level(Level::Ask, "all", "/work/repo") };
     service::spawn(&host, PARENT, request).unwrap();
     assert_eq!(host.state().starts[0].args[..4], strings(&["mini", "--own", "--model", "vendor/new-1.5:x@y_z"]));
+}
+
+#[test]
+fn ask_flags_keep_the_argument_order_with_and_without_a_model() {
+    let mut profile = full_profile("opencode.exe");
+    profile.permission_args.ask = Some(strings(&["--standalone"]));
+    profile.permission_env.ask = [(
+        "OPENCODE_CONFIG_CONTENT".to_owned(),
+        r#"{"permission":{"yerminal-agents_agent_report":"allow"}}"#.to_owned(),
+    )]
+    .into();
+    let flags = command::permission_flags(&profile, Level::Ask).unwrap();
+    assert_eq!(flags, strings(&["--standalone"]));
+    let approve = r#"{"allow":["mcp(yerminal-agents/agent_list)"]}"#;
+    let task = format!("t {REPORT_NOTE}");
+    let with_model = command::arguments(&profile, Some("a/b"), flags.clone(), "t", &[""]).unwrap();
+    assert_eq!(
+        with_model,
+        strings(&["mini", "--own", "--model", "a/b", "--allow", approve, "--standalone", "--prompt", &task])
+    );
+    let without = command::arguments(&profile, None, flags, "t", &[""]).unwrap();
+    assert_eq!(without, strings(&["--own", "--allow", approve, "--standalone", "--prompt", &task]));
+    assert_eq!(
+        command::permission_env(&profile, Level::Ask),
+        vec![(
+            "OPENCODE_CONFIG_CONTENT".to_owned(),
+            r#"{"permission":{"yerminal-agents_agent_report":"allow"}}"#.to_owned()
+        )]
+    );
 }
 
 #[test]
@@ -118,9 +149,9 @@ fn approve_arguments_go_to_every_level_and_the_environment_follows_the_level() {
 #[test]
 fn approve_arguments_count_toward_the_command_line_length() {
     let mut profile = full_profile("all.cmd");
-    assert!(command::arguments(&profile, None, Vec::new(), "t").is_ok());
+    assert!(command::arguments(&profile, None, Vec::new(), "t", &[""]).is_ok());
     profile.approve_args = vec!["x".repeat(7_990)];
-    assert!(matches!(command::arguments(&profile, None, Vec::new(), "t"), Err(AgentError::TaskTooLong(_))));
+    assert!(matches!(command::arguments(&profile, None, Vec::new(), "t", &[""]), Err(AgentError::TaskTooLong(_))));
 }
 
 /// Starts real programs the way a session does and compares the arguments they receive.
@@ -191,6 +222,6 @@ mod real {
             r#"{"with space": "a b", "*": "allow"}"#,
         ]);
         let task = r#"Fix "it" & run a | b > c (100%) %PATH% ^ end"#;
-        check(&command::arguments(&profile, Some("openai/gpt-5.2:high"), strings(&["--full"]), task).unwrap());
+        check(&command::arguments(&profile, Some("openai/gpt-5.2:high"), strings(&["--full"]), task, &[""]).unwrap());
     }
 }

@@ -63,10 +63,71 @@
   border-color: var(--theme-border);
   color: var(--theme-accent);
 }
+/* Linux: hide the native overlay scrollbar and draw a slim, draggable bar in its own reserved row under the tabs. */
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs {
+  height: 30px;
+  min-height: 30px;
+  flex: 0 0 30px;
+  border-bottom: 0;
+  padding: 0 8px;
+  scrollbar-width: none;
+}
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs::-webkit-scrollbar { display: none; width: 0; height: 0; }
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tab {
+  flex: 0 0 auto;
+  min-width: 168px;
+  margin-bottom: 0;
+}
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tab-select { align-self: stretch; }
+.editor-file-tabs-scrollbar { display: none; }
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar {
+  position: relative;
+  display: block;
+  height: 6px;
+  flex: 0 0 6px;
+  margin-top: 1px;
+  box-sizing: content-box;
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-surface);
+  touch-action: none;
+  user-select: none;
+}
+/* Without overflow the row keeps its height but draws no track and takes no pointer events. */
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar[data-overflow="false"] {
+  pointer-events: none;
+  background: transparent;
+  border-bottom-color: transparent;
+}
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar[data-overflow="true"] {
+  background: color-mix(in srgb, var(--theme-text) 10%, var(--theme-surface));
+}
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar:hover {
+  background: color-mix(in srgb, var(--theme-text) 15%, var(--theme-surface));
+}
+.app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar-thumb {
+  position: absolute;
+  top: 0;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--theme-text) 42%, transparent);
+  cursor: grab;
+  opacity: 0;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar[data-overflow="true"] .editor-file-tabs-scrollbar-thumb { opacity: 1; }
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar:hover .editor-file-tabs-scrollbar-thumb,
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--theme-text) 68%, transparent);
+}
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar[data-dragging="true"] .editor-file-tabs-scrollbar-thumb {
+  background: var(--theme-accent);
+  cursor: grabbing;
+}
 .app-shell[data-theme] .code-workspace .editor-file-tab-select { font-family: var(--font-text); font-size: var(--fs-md); font-weight: 500; padding: 0 0 0 12px; }
 .app-shell[data-theme] .code-workspace .editor-file-tab-icon { color: var(--text-muted); }
 .app-shell[data-theme] .code-workspace .editor-file-tab-dirty-mark { color: var(--text-amber); }
 .app-shell[data-theme] .code-workspace .editor-file-tab-readonly-mark { color: var(--text-muted); }
+.app-shell[data-theme] .code-workspace .editor-file-tab-deleted-mark { color: var(--text-muted); font-size: var(--fs-xs); }
 .app-shell[data-theme] .code-workspace .editor-file-tab-close { width: 20px; flex: 0 0 20px; height: 20px; align-self: center; margin-right: 6px; border-radius: 4px; color: var(--text-muted); font-size: var(--fs-md); }
 .app-shell[data-theme] .code-workspace .editor-file-tab-close:hover { background: var(--hover); color: var(--theme-text); }
 .app-shell[data-theme] .code-workspace .editor-tabs-empty { align-self: center; padding: 0 8px; color: var(--text-muted); font-size: var(--fs-sm); }

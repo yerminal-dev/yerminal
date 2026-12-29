@@ -14,10 +14,13 @@ function ruleBody(selector: string): string {
   return bodies.join(";");
 }
 
-describe("settings segmented control: all options on one line", () => {
-  it("lays the options out as shrinking columns in a single row, not a fixed three-column grid", () => {
+/** Options never shrink: a shrinking column cut "Main agent" to "M…" once the sentence beside it grew. */
+describe("settings segmented control: every option shows in full", () => {
+  it("lays the options out as max-content columns in a single row, not a fixed three-column grid", () => {
     const body = ruleBody(".settings-seg");
     expect(body).toMatch(/grid-auto-flow:\s*column/);
+    expect(body).toMatch(/grid-auto-columns:\s*max-content/);
+    expect(body).not.toMatch(/minmax\(\s*0/);
     expect(body).not.toMatch(/repeat\(3/);
   });
 
@@ -25,18 +28,18 @@ describe("settings segmented control: all options on one line", () => {
     expect(ruleBody(".settings-seg")).not.toMatch(/(?<![\w-])width:\s*\d+px/);
   });
 
-  it("keeps each option's label on one line and truncates it instead of wrapping", () => {
+  it("keeps each option's label whole on one line: no truncation, no shrinking", () => {
     const body = ruleBody(".settings-seg button");
     expect(body).toMatch(/white-space:\s*nowrap/);
-    expect(body).toMatch(/overflow:\s*hidden/);
-    expect(body).toMatch(/text-overflow:\s*ellipsis/);
+    expect(body).toMatch(/flex:\s*none/);
+    expect(body).not.toMatch(/text-overflow:\s*ellipsis/);
+    expect(body).not.toMatch(/overflow:\s*hidden/);
+    expect(body).not.toMatch(/min-width:\s*0/);
   });
 
-  it("lets the row that holds the control shrink, so labels truncate instead of overflowing the row", () => {
-    // The parent is content-sized (flex: none) by default; only the row holding a segmented control may shrink.
-    const scoped = css.match(/\.settings-row-control:has\(> \.settings-seg\)\s*\{([^}]*)\}/)?.[1] ?? "";
-    expect(scoped).toMatch(/flex:\s*0 1 auto/);
-    expect(scoped).toMatch(/min-width:\s*0/);
-    expect(scoped).not.toMatch(/flex:\s*none/);
+  it("keeps the row that holds the control at its content width, so the description wraps instead", () => {
+    expect(ruleBody(".settings-row-control")).toMatch(/flex:\s*none/);
+    expect(css).not.toMatch(/\.settings-row-control:has\(> \.settings-seg\)\s*\{[^}]*flex:\s*0 1 auto/);
+    expect(ruleBody(".settings-row-text")).toMatch(/min-width:\s*0/);
   });
 });

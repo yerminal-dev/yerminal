@@ -67,6 +67,18 @@ pub(super) fn candidate_parent(root: &Path, candidate: &Path) -> Result<PathBuf,
     Ok(parent)
 }
 
+/// Linux file names: anything except an empty name, `/`, NUL, `.` and `..`.
+#[cfg(not(windows))]
+pub(super) fn validate_new_entry_name(name: &str) -> Result<(), String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." || name.contains('/') || name.contains('\0') {
+        return Err("Invalid workspace item name".to_owned());
+    }
+    Ok(())
+}
+
+/// Windows file names: no separators, `:`, reserved device names or trailing dots and spaces.
+#[cfg(windows)]
 pub(super) fn validate_new_entry_name(name: &str) -> Result<(), String> {
     let trimmed = name.trim();
     if trimmed.is_empty()

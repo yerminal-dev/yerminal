@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { CopyCode } from "../ai-setup/mcpSetup";
 import { LEVELS, commandLine, groupProviders, type AgentProfileDetail } from "./agentProviders";
@@ -68,6 +68,7 @@ function ProviderColumns({ profiles }: { profiles: AgentProfileDetail[] }) {
 export function AgentsHelpDialog({ onClose }: { onClose: () => void }) {
   const [profiles, setProfiles] = useState<AgentProfileDetail[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -80,6 +81,9 @@ export function AgentsHelpDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // A confirmation opened above this dialog owns Escape.
+      const modals = document.querySelectorAll("[aria-modal=\"true\"]");
+      if (modals.length > 0 && modals[modals.length - 1] !== dialogRef.current) return;
       event.preventDefault();
       event.stopPropagation();
       onClose();
@@ -92,7 +96,7 @@ export function AgentsHelpDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="add-ai-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div className="add-ai-dialog agents-help-dialog" role="dialog" aria-modal="true" aria-labelledby="agents-help-title">
+      <div ref={dialogRef} className="add-ai-dialog agents-help-dialog" role="dialog" aria-modal="true" aria-labelledby="agents-help-title">
         <div className="add-ai-head">
           <div className="add-ai-heading">
             <div className="add-ai-title-row">

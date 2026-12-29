@@ -55,6 +55,9 @@ pub enum LaunchError {
 pub struct Started {
     pub pid: u32,
     pub hwnd: isize,
+    /// Start time of `pid` captured at spawn (Linux); `None` refuses to signal the pid.
+    #[cfg(target_os = "linux")]
+    pub start_time: Option<u64>,
 }
 
 /// Checks `command`, `args` and `cwd` from a client. No shell runs the command, so its text is
@@ -118,6 +121,9 @@ fn table() -> std::sync::MutexGuard<'static, Vec<Launched>> {
 /// Remembers a started program and returns its hosting id.
 pub fn remember(started: Started) -> String {
     let id = host_id(started.pid);
+    #[cfg(target_os = "linux")]
+    let start_time = started.start_time;
+    #[cfg(not(target_os = "linux"))]
     let start_time = process_start(started.pid);
     let mut all = table();
     all.retain(|l| l.id != id);
@@ -172,30 +178,131 @@ pub fn tree_of(root: u32, parents: &[(u32, u32)]) -> Vec<u32> {
     found
 }
 
-fn process_start(pid: u32) -> Option<u64> {
+pub(crate) fn process_start(pid: u32) -> Option<u64> {
     let mut system = System::new().ok()?;
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true, ProcessRefreshKind::nothing());
     system.process(Pid::from_u32(pid)).map(|p| p.start_time())
+}
+
+/// Snapshot of one process for selecting which PIDs belong to a started tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProcInfo {
+    pub pid: u32,
+    pub ppid: Option<u32>,
+    pub pgrp: Option<u32>,
+    pub start_time: u64,
+}
+
+/// Processes belonging to `root_pid` (children before parents) that may be stopped safely.
+/// Requires a known `expected_start` (`None` refuses to signal anything), checks it against
+/// `root_pid` to refuse reused PIDs, also catches orphaned descendants proven to share our
+/// process group (`pgrp == root_pid` and `start_time >= born`), and never touches `own_pid` or
+/// any process in `own_pgrp`.
+pub fn pids_to_stop(
+    root_pid: u32,
+    expected_start: Option<u64>,
+    own_pid: u32,
+    own_pgrp: Option<u32>,
+    procs: &[ProcInfo],
+) -> Vec<u32> {
+    if root_pid <= 1 || root_pid == own_pid || own_pgrp == Some(root_pid) {
+        return Vec::new();
+    }
+    let Some(born) = expected_start else {
+        return Vec::new();
+    };
+    let root = procs.iter().find(|p| p.pid == root_pid);
+    if let Some(root) = root {
+        if root.start_time != born || (own_pgrp.is_some() && root.pgrp == own_pgrp) {
+            return Vec::new();
+        }
+    }
+    let allowed = |p: &ProcInfo| {
+        p.pid != own_pid
+            && p.start_time >= born
+            && (own_pgrp.is_none() || p.pgrp != own_pgrp)
+    };
+    let parents: Vec<(u32, u32)> = procs
+        .iter()
+        .filter(|p| allowed(p))
+        .filter_map(|p| p.ppid.map(|ppid| (p.pid, ppid)))
+        .collect();
+    let mut seeds = Vec::new();
+    if root.is_some() {
+        seeds.push(root_pid);
+    }
+    for p in procs {
+        if allowed(p) && p.pid != root_pid && p.pgrp == Some(root_pid) {
+            seeds.push(p.pid);
+        }
+    }
+    let mut out = Vec::new();
+    for seed in seeds {
+        for id in tree_of(seed, &parents) {
+            if procs.iter().any(|p| p.pid == id && allowed(p)) && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    // Keep root last (children stopped before parent) when present.
+    if let Some(pos) = out.iter().position(|&id| id == root_pid) {
+        out.remove(pos);
+        out.push(root_pid);
+    }
+    out
+}
+
+#[cfg(target_os = "linux")]
+fn proc_pgrp(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, after) = stat.rsplit_once(')')?;
+    after.split_whitespace().nth(2)?.parse().ok()
 }
 
 /// Kills `pid` and the processes below it (when `start_time` is known it must still match).
 pub fn stop_tree(pid: u32, start_time: Option<u64>) {
     let Ok(mut system) = System::new() else { return };
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
-    let Some(root) = system.process(Pid::from_u32(pid)) else { return };
-    if start_time.is_some_and(|t| t != root.start_time()) {
-        return;
+    #[cfg(target_os = "linux")]
+    {
+        let own_pid = std::process::id();
+        let own_pgrp = proc_pgrp(own_pid);
+        let procs: Vec<ProcInfo> = system
+            .processes()
+            .iter()
+            .map(|(id, p)| {
+                let raw = id.as_u32();
+                ProcInfo {
+                    pid: raw,
+                    ppid: p.parent().map(|parent| parent.as_u32()),
+                    pgrp: proc_pgrp(raw),
+                    start_time: p.start_time(),
+                }
+            })
+            .collect();
+        for id in pids_to_stop(pid, start_time, own_pid, own_pgrp, &procs) {
+            if let Some(process) = system.process(Pid::from_u32(id)) {
+                let _ = process.kill();
+            }
+        }
     }
-    let born = root.start_time();
-    let parents: Vec<(u32, u32)> = system
-        .processes()
-        .iter()
-        .filter(|(_, p)| p.start_time() >= born)
-        .filter_map(|(id, p)| p.parent().map(|parent| (id.as_u32(), parent.as_u32())))
-        .collect();
-    for id in tree_of(pid, &parents) {
-        if let Some(process) = system.process(Pid::from_u32(id)) {
-            let _ = process.kill();
+    #[cfg(not(target_os = "linux"))]
+    {
+        let Some(root) = system.process(Pid::from_u32(pid)) else { return };
+        if start_time.is_some_and(|t| t != root.start_time()) {
+            return;
+        }
+        let born = root.start_time();
+        let parents: Vec<(u32, u32)> = system
+            .processes()
+            .iter()
+            .filter(|(_, p)| p.start_time() >= born)
+            .filter_map(|(id, p)| p.parent().map(|parent| (id.as_u32(), parent.as_u32())))
+            .collect();
+        for id in tree_of(pid, &parents) {
+            if let Some(process) = system.process(Pid::from_u32(id)) {
+                let _ = process.kill();
+            }
         }
     }
 }

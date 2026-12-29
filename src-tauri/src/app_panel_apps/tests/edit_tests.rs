@@ -15,14 +15,13 @@ fn ids_are_generated_here_and_never_collide() {
 fn the_same_exe_is_not_listed_twice() {
     let mut list = Vec::new();
     add(&mut list, "A", CHARMAP, "", 1).unwrap();
-    assert!(add(
-        &mut list,
-        "B",
-        &CHARMAP.to_lowercase().replace('\\', "/"),
-        "",
-        2
-    )
-    .is_err());
+    // The same path, on Windows in any case and slash style.
+    let same = if cfg!(target_os = "linux") {
+        CHARMAP.to_owned()
+    } else {
+        CHARMAP.to_lowercase().replace('\\', "/")
+    };
+    assert!(add(&mut list, "B", &same, "", 2).is_err());
     assert_eq!(list.len(), 1);
 }
 

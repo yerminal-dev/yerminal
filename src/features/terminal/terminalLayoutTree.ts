@@ -73,11 +73,18 @@ export function getMinimumTerminalLayoutWidth(node: LayoutNode): number {
   const firstWidth = getMinimumTerminalLayoutWidth(node.children[0]);
   const secondWidth = getMinimumTerminalLayoutWidth(node.children[1]);
   if (node.direction === "vertical") return Math.max(firstWidth, secondWidth);
-  const ratio = Math.max(0.01, Math.min(0.99, node.ratio));
-  return Math.max(firstWidth / ratio, secondWidth / (1 - ratio));
+  return firstWidth + secondWidth;
 }
 
-export function getLayoutGeometry(root: LayoutNode): LayoutGeometry {
+/** The ratio to draw: the saved one, moved only as far as needed to keep both sides at their minimum width. */
+function drawnHorizontalRatio(node: Extract<LayoutNode, { type: "split" }>, width: number): number {
+  const wanted = width * node.ratio;
+  const first = Math.max(getMinimumTerminalLayoutWidth(node.children[0]), Math.min(width - getMinimumTerminalLayoutWidth(node.children[1]), wanted));
+  return first === wanted || width <= 0 ? node.ratio : first / width;
+}
+
+/** Rectangles in percent of the surface. With the surface width in pixels, no pane is drawn below the minimum width; saved ratios stay as they are. */
+export function getLayoutGeometry(root: LayoutNode, surfaceWidth?: number): LayoutGeometry {
   const panes = new Map<string, LayoutRect>();
   const dividers: LayoutDividerInfo[] = [];
   const visit = (node: LayoutNode, rect: LayoutRect) => {
@@ -85,13 +92,14 @@ export function getLayoutGeometry(root: LayoutNode): LayoutGeometry {
       panes.set(node.sessionId, rect);
       return;
     }
-    dividers.push({ id: node.id, direction: node.direction, ratio: node.ratio, rect });
+    const ratio = node.direction === "horizontal" && surfaceWidth ? drawnHorizontalRatio(node, rect.width / 100 * surfaceWidth) : node.ratio;
+    dividers.push({ id: node.id, direction: node.direction, ratio, rect });
     if (node.direction === "horizontal") {
-      const firstWidth = rect.width * node.ratio;
+      const firstWidth = rect.width * ratio;
       visit(node.children[0], { ...rect, width: firstWidth });
       visit(node.children[1], { ...rect, x: rect.x + firstWidth, width: rect.width - firstWidth });
     } else {
-      const firstHeight = rect.height * node.ratio;
+      const firstHeight = rect.height * ratio;
       visit(node.children[0], { ...rect, height: firstHeight });
       visit(node.children[1], { ...rect, y: rect.y + firstHeight, height: rect.height - firstHeight });
     }

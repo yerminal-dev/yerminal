@@ -1,19 +1,28 @@
 //! Registry, service and watcher behavior over the fake host. Shared helpers live here.
 
 mod access;
+mod answering;
 mod closing;
 mod commands;
+mod defaults;
 mod limits;
 mod notices;
 mod permissions;
+mod quiet;
 mod reports;
+mod review;
 mod spawning;
+mod stops;
+mod told;
+mod turns;
 
 use super::fake::FakeHost;
 use super::host::AgentHost;
 use super::permission::Level;
 use super::registry::{Report, ReportStatus};
 use super::service::{self, SpawnRequest};
+use super::defaults::SubAgentDefaults;
+use super::spawn::REPORT_NOTE;
 
 const PARENT: &str = "term-parent";
 
@@ -29,6 +38,11 @@ fn host() -> FakeHost {
 
 fn task(text: &str) -> SpawnRequest {
     SpawnRequest { task: text.into(), ..SpawnRequest::default() }
+}
+
+/// The task argument of a spawn with the shipped defaults.
+fn noted(task: &str) -> String {
+    format!("{task} {} {REPORT_NOTE}", SubAgentDefaults::default().note())
 }
 
 fn spawn(host: &FakeHost, text: &str) -> String {
@@ -57,5 +71,5 @@ fn chain(host: &FakeHost, length: usize) -> Vec<String> {
 }
 
 fn with_level(level: Level, tool: &str, cwd: &str) -> SpawnRequest {
-    SpawnRequest { tool: Some(tool.into()), cwd: Some(cwd.into()), permission: level, ..task("t") }
+    SpawnRequest { tool: Some(tool.into()), cwd: Some(cwd.into()), permission: Some(level), ..task("t") }
 }

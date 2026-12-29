@@ -145,6 +145,33 @@ text) fails with `bad_request`; a missing file fails with `not_found`.
 {"id": 4, "result": {"name": "Brand", "content": "Use 8px spacing."}}
 ```
 
+### `mcps_list`
+
+Read only. Which of Yerminal's MCP servers each agent tool on this computer has, in user scope.
+Params are ignored. There is no method that connects or removes a server: only the user can, on
+Settings > MCPs.
+
+```json
+{"id": 2, "method": "mcps_list"}
+```
+
+```json
+{"id": 2, "result": {"checking": true, "servers": [
+  {"name": "yerminal-agents", "package": "@yerminal/agents-mcp", "summary": "...", "example": "...", "published": true,
+   "connected": {"claude": "connected", "codex": "not_connected", "antigravity": "not_installed", "opencode": "unknown", "kimi": "not_installed"}}
+]}}
+```
+
+- `checking` is `false` until the user allows checking on Settings > MCPs. Then nothing is read and
+  every state is `unknown`.
+- The tools are `claude`, `codex`, `antigravity`, `kimi` and `opencode`.
+- A state is `connected` (an entry with that name exists, whatever command it runs),
+  `not_connected`, `not_installed` (the tool's program is not on the user's PATH) or `unknown`
+  (checking is off, the tool's config file is broken, unreadable or over 20 MB, or there is no
+  absolute home folder).
+- `published` is `false` while the package is not on npm.
+- Nothing else of a tool's config files is in the answer.
+
 ### Sub-agent methods
 
 An agent running in a yerminal terminal can start other agents ("sub-agents") in new terminals,
@@ -164,27 +191,59 @@ An agent object is `{"id", "name", "tool", "status", "started_at", "depth", "par
 terminal), `reported` and `exited`, `depth` is 1 for a sub-agent of a
 terminal and grows by one per level, `parent` is the id of the terminal that started it, and
 `report` is `{"status": "done" | "blocked" | "failed", "summary"}` once the sub-agent reported.
+It may also have `previous_report` (the report from before the newest `agent_send`), `stopped`
+(`true`) with `last_text` (see below) and `can_report` (only ever `false`).
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `agent_spawn` | `task` (string), `tool` (profile id, default `"claude"`), `cwd` (absolute, or relative to the caller's folder; default the caller's folder), `name` (display name; default the first words of the task), `model` (default the program's own), `permission` (`ask`, `edits`, `auto` or `full`; default `ask`) | `{"id", "name", "cwd", "permission", "permission_note"?, "model"?}` |
-| `agent_list` | `recursive` (boolean, default `true`: every descendant; `false`: only the direct sub-agents) | `{"agents": [agent]}`, oldest first |
+| `agent_spawn` | `task` (string), `tool` (profile id, default the user's), `cwd` (absolute, or relative to the caller's folder; default the caller's folder), `name` (display name; default the first words of the task), `model` (default the user's), `permission` (`ask`, `edits`, `auto` or `full`; default the user's) | `{"id", "name", "cwd", "tool", "permission", "permission_note"?, "model"}` |
+| `agent_list` | `recursive` (boolean, default `true`: every descendant; `false`: only the direct sub-agents) | `{"agents": [agent]}`, oldest first, and `defaults`: the user's sub-agent defaults (see below) |
 | `agent_status` | `id` | agent |
 | `agent_read` | `id`, `lines` (default 40, at most 200) | `{"text"}`: the last lines of the terminal as plain text |
-| `agent_send` | `id`, `text` | `{"sent": true}`; types `text`, then Enter as a separate write about 300 ms later. The text arrives as one line: line breaks and other control characters become spaces |
+| `agent_send` | `id`, `text` | `{"sent": true, "unread_report"?}`; types `text`, then Enter as a separate write about 300 ms later. The text arrives as one line: line breaks and other control characters become spaces |
+| `agent_answer` | `id`, `token`, and `choice` (as shown, or its number) or `text` | `{"answered"}`; answers the menu of a direct sub-agent, see below |
 | `agent_close` | `id` | `{"closed": true}`; closes the sub-agent's terminal and forgets it; with a subtree, `agents` lists the closed descendants |
 | `agent_wait` | `ids` (default all direct sub-agents), `timeout_ms` (default and at most 55000) | `{"done": [agent], "running": [agent]}` |
 | `agent_report` | `status` (`done`, `blocked` or `failed`), `summary` (at most 8000 characters), `to` (an ancestor agent id; default the parent) | `{"accepted": true}` |
+| `agent_ready` | none | `{"accepted": true}`; sent once by the MCP server when it starts. An app without it answers `unknown_method` |
 
+- The user sets the defaults of sub-agents in Settings > Terminal > Sub-agents; no method changes
+  them. `agent_list` shows them as `defaults`: `permission`, `answers` (`user`, `main` or `nobody`),
+  `always_ask` (the checked points), `tool`, and `model` (`null` for the tool's own). They are the
+  values `agent_spawn` uses when it is given none, read at each call, and they are there with no
+  sub-agent open. A stored tool that is gone shows as the shipped one, and a model the tool cannot
+  take (no `model_flag`) shows as `null`. Shipped: `ask`, the user answers, every "always asks you" point checked, `claude`,
+  the tool's own model. A value given in `agent_spawn` wins. A default level above the parent's or
+  the profile's `max_permission`, or one the profile has no flags for, is lowered (a given one is
+  refused) and `permission_note` says so. The default model applies to the default tool only. The
+  task carries one sentence naming the checked points and who answers questions.
+- When the user set "Main agent", `agent_read` of a direct sub-agent that shows a menu, and the
+  `needs_confirmation` entry of it, hold `menu`: `{"token", "question", "choices"}`, or
+  `{"left_to_user"}`. `agent_answer` needs the token of the menu shown now. A token ends as soon
+  as that terminal is typed into or prints anything, so a menu that left the screen and came back
+  needs a new one. Only questions can be answered: commands, file edits, folder trust, sign-in and
+  permission changes always stay with the user.
+  - The only menu answered is Claude Code's own question to the user: one line across the screen,
+    the title under it, the question, the choices with `Type something.` at their end (`Chat about
+    this` may follow) and the key hint as the last line. Anything else there is refused.
+  - All its text is checked for the checked points (by English and some Turkish words). This is a
+    help, not a guarantee: a rare wording can be missed. Text is entered only while the marker is
+    on the text choice.
 - `agent_spawn` starts the agent profile in a new terminal with the task as its first prompt, as
-  one line, followed by a note to call `agent_report` when done. A task that would make the command
-  line too long (8000 characters for a `.cmd`/`.bat` shim, 30000 otherwise) fails with
-  `task_too_long`; an unknown profile with `unknown_profile`; a terminal that already runs
+  one line, followed by the user's rules for sub-agents and a note to call `agent_report` when
+  done. The rules are shortened, or left out, for a task that would not fit with them. A task that
+  would still make the command line too long (8000 characters for a `.cmd`/`.bat` shim, 30000
+  otherwise) fails with `task_too_long`; an unknown profile with `unknown_profile`; a terminal that already runs
   `max_live_per_parent` sub-agents (`[limits]`, default 16) with `limit_reached` (exited ones do not
   count).
+- On Linux and macOS the sub-agent starts without a shell, so the app asks the user's shell for its
+  PATH once per run: the shell new terminals start (zsh or bash), started the way they start it
+  (interactive, not a login shell), with no terminal, 5 seconds at most. The sub-agent's PATH, also used to find its program, is
+  that PATH followed by the missing entries of the app's own, absolute entries only. If the shell
+  gives none in time, the app's own PATH stays. No other variable is taken over.
 - `model` is 1 to 64 characters of `A-Z a-z 0-9 . _ : / @ -` and does not start with `-`. It goes
   to the program unchanged through the profile's `model_flag` and need not be a listed model; the
-  result names it when it was given. `bad_request` when it is malformed, when the profile has no
+  result names it (`tool default` without one). `bad_request` when it is malformed, when the profile has no
   `model_flag`, or when the profile's `args` already fix a model.
 - The arguments of the program are, in order: the profile's `model_args` (only with a `model`), its
   `args`, `model_flag` and the model, `approve_args` (at every level), the permission flags,
@@ -208,8 +267,8 @@ terminal and grows by one per level, `parent` is the id of the terminal that sta
   once when none of them is unfinished, and otherwise after `timeout_ms`. In the terminal at the top
   of a tree it also returns when a sub-agent further down opens, and in any parent when a direct
   sub-agent begins to wait for a confirmation, so `done` may be empty: read `new_descendants` and
-  `needs_confirmation` and wait again. `done` holds the watched sub-agents that reported or exited,
-  `running` the rest.
+  `needs_confirmation` and wait again. `done` holds the watched sub-agents that reported, stopped
+  or exited, `running` the rest.
 - When a sub-agent opens an agent, the terminal at the top of the tree is told once: its next
   successful `agent_*` result has `new_descendants`, a list of `{"id", "name", "tool", "parent",
   "depth"}` (absent when there is nothing new), or, within a second or two even while it is busy, the line
@@ -222,6 +281,33 @@ terminal and grows by one per level, `parent` is the id of the terminal that sta
   never answers such a menu. It is recognized by its look (a marked choice above a key hint like
   `enter to confirm`); a program that draws it another way counts as `waiting` after 12 seconds of
   silence, but is not protected from typed lines.
+- A sub-agent whose program has waited for input for 20 seconds without a break, shows no menu and
+  has not reported since its last instruction has stopped: it gets `stopped` and `last_text` (the
+  last 20 lines of its screen, without control characters), `agent_wait` counts it as done, and its
+  parent gets the line `<name> stopped without a report. See its last output with agent_read
+  (<id>).` once per stop. The line is withdrawn when the parent reads the sub-agent or the program
+  goes on. What the user types in that terminal starts the 20 seconds anew. Whether a program waits
+  is told by the same signals as for notifications; one that works silently is not waiting.
+- A turn too small or short for those signals is covered for sub-agents only: 60 seconds without
+  output or input, counted from the start of the turn, also makes it `stopped`, with the line `<name>
+  has been quiet for 60 s without a report (it may still be working on something silent). See its
+  last output with agent_read (<id>).`, at most once per turn. It stands until the program does real
+  work (at least 2 kB of output over 2 seconds) or gets input; a redraw does not end it.
+- A sub-agent whose own sub-agents still run is never `stopped`; both times are counted from when the
+  last of them has finished (reported, stopped or exited).
+- A sub-agent whose program called neither `agent_ready` nor another `agent_*` method within 60
+  seconds of its start gets `can_report` `false`. Its parent is told once, with `no_report_tool`, a
+  list of `{"id", "name", "note"}`, in its next `agent_*` result, and a stop line says that the
+  program has not connected the report tool.
+- `agent_send` starts a new turn: the sub-agent is `running` again, its report becomes
+  `previous_report` and `stopped` goes, and the next report or stop is announced again. When nothing
+  could be typed, nothing changes.
+- The line about a report that was still queued for the caller is withdrawn by `agent_send`. So
+  that nothing gets lost, a report the caller never got in an `agent_*` result (also one whose line
+  was already typed) comes once with the `agent_send` result, as `unread_report`.
+- A stop its parent was already told of, by the typed line or in a result, is not told again when
+  the 60 seconds for the report tool end afterwards; the next result names it in `no_report_tool`.
+- No sub-agent is ever closed on a timer.
 - `agent_read` still answers after the sub-agent exited: the last lines its terminal showed.
 - `agent_send` to a sub-agent whose program has ended fails with `not_found`, and one that
   shows a menu with `needs_confirmation`; nothing is typed. For a program that just started it waits
@@ -297,6 +383,8 @@ approval, and a late click after the timeout cannot approve the request.
 | `duplicate` | The same executable or the same address is already in the list. | |
 | `not_in_terminal` | An `agent_*` method from a process that does not run in a yerminal terminal. | |
 | `needs_confirmation` | `agent_send` to a sub-agent whose program shows a menu that waits for the user. Nothing was typed. | |
+| `menu_changed` | `agent_answer` when the sub-agent no longer shows the menu read under `token`. Nothing was typed. | |
+| `left_to_user` | `agent_answer` on a menu only the user may answer. Nothing was typed. | |
 | `limit_reached` | `agent_spawn` from a terminal that already runs `max_live_per_parent` sub-agents, or with `max_live_total` running in all (`[limits]`). | |
 | `task_too_long` | The `agent_spawn` task does not fit on the command line. | |
 | `not_a_sub_agent` | `agent_report` from a terminal that is not a sub-agent. | |

@@ -41,3 +41,8 @@ export function resetTerminalAttention() {
 export function useTerminalNeedsAttention(sessionId: string): boolean {
   return useSyncExternalStore(subscribe, () => ids.has(sessionId));
 }
+
+/** All terminals with a pending attention mark; recomposes only when the set changes. */
+export function useTerminalAttentionIds(): ReadonlySet<string> {
+  return useSyncExternalStore(subscribe, terminalAttentionIds, terminalAttentionIds);
+}

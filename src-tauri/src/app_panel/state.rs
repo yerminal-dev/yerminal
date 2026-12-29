@@ -35,31 +35,39 @@ pub(crate) struct Panel {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) static PANEL: Mutex<Panel> = Mutex::new(Panel {
-    registry: Registry {
-        entries: Vec::new(),
-        active: None,
-    },
-    shown: true,
-    dock: None,
-    main: 0,
-    scale: 1.0,
-    applied: Applied {
-        hwnd: None,
-        visible: false,
-        rect: None,
-        suspended: false,
-        placed: None,
-        fit: false,
-    },
-    following: false,
-    rescue_dir: None,
-    place_seq: 0,
-    visible_seq: 0,
-    restore: false,
-    replace: false,
-    free_dirty: Vec::new(),
-});
+impl Panel {
+    /// Nothing hosted, nothing applied yet.
+    pub(crate) const fn new() -> Self {
+        Panel {
+            registry: Registry {
+                entries: Vec::new(),
+                active: None,
+            },
+            shown: true,
+            dock: None,
+            main: 0,
+            scale: 1.0,
+            applied: Applied {
+                hwnd: None,
+                visible: false,
+                rect: None,
+                suspended: false,
+                placed: None,
+                fit: false,
+            },
+            following: false,
+            rescue_dir: None,
+            place_seq: 0,
+            visible_seq: 0,
+            restore: false,
+            replace: false,
+            free_dirty: Vec::new(),
+        }
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) static PANEL: Mutex<Panel> = Mutex::new(Panel::new());
 
 /// Placement requests run on separate threads and can arrive out of order; only a request newer
 /// than the last applied one counts (the page numbers them upward).
@@ -117,32 +125,33 @@ pub(crate) struct Driver {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) static DRIVER: Mutex<Driver> = Mutex::new(Driver {
-    applied: Applied {
-        hwnd: None,
-        visible: false,
-        rect: None,
-        suspended: false,
-        placed: None,
-        fit: false,
-    },
-    band: 0,
-    placed_at: None,
-    rescue_last: None,
-    watchdog: false,
-    fitted: Vec::new(),
-    ticks: 0,
-    remembered: Vec::new(),
-    dragging: None,
-    reshown_at: None,
-});
+impl Driver {
+    /// Nothing hosted, nothing applied yet.
+    pub(crate) const fn new() -> Self {
+        Driver {
+            applied: Applied {
+                hwnd: None,
+                visible: false,
+                rect: None,
+                suspended: false,
+                placed: None,
+                fit: false,
+            },
+            band: 0,
+            placed_at: None,
+            rescue_last: None,
+            watchdog: false,
+            fitted: Vec::new(),
+            ticks: 0,
+            remembered: Vec::new(),
+            dragging: None,
+            reshown_at: None,
+        }
+    }
+}
 
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn lock_driver() -> std::sync::MutexGuard<'static, Driver> {
-    DRIVER
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
+pub(crate) static DRIVER: Mutex<Driver> = Mutex::new(Driver::new());
 
 /// What a pass needs from the panel, copied under the lock so the window calls can run without it.
 #[derive(Debug, Clone)]
@@ -185,7 +194,18 @@ impl Inputs {
 /// `PANEL` lock held, then publish what was applied (short lock again).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn run_pass(exec: impl FnOnce(&Inputs, &mut Driver)) {
-    let mut driver = lock_driver();
+    run_pass_on(&DRIVER, &PANEL, exec);
+}
+
+/// `run_pass` on a given pair of locks (the Linux session is handed its own, so tests do not
+/// share the process-wide ones).
+pub(crate) fn run_pass_on(
+    driver: &Mutex<Driver>,
+    panel: &Mutex<Panel>,
+    exec: impl FnOnce(&Inputs, &mut Driver),
+) {
+    let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+    let lock_panel = || panel.lock().unwrap_or_else(|p| p.into_inner());
     let inputs = Inputs::capture(&mut lock_panel());
     exec(&inputs, &mut driver);
     let mut panel = lock_panel();

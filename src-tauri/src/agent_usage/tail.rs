@@ -17,7 +17,8 @@ fn rate_event_in(bytes: &[u8]) -> Option<CodexEvent> {
 }
 
 /// Scans backwards from the end of a file in `chunk`-sized reads and returns the
-/// newest token_count event that carries rate limits. Stops after `max_bytes`.
+/// newest token_count event that carries rate limits, preferring the default
+/// `codex` limit bucket over model-specific buckets. Stops after `max_bytes`.
 pub fn last_rate_in_file(path: &Path, chunk: u64, max_bytes: u64) -> io::Result<Option<CodexEvent>> {
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
@@ -27,6 +28,7 @@ pub fn last_rate_in_file(path: &Path, chunk: u64, max_bytes: u64) -> io::Result<
     // Bytes after the first newline of the block read before this one. They
     // belong to the line that starts inside the next (earlier) block.
     let mut carry: Vec<u8> = Vec::new();
+    let mut fallback: Option<CodexEvent> = None;
 
     while end > 0 && budget > 0 {
         let step = chunk.min(end).min(budget);
@@ -41,7 +43,12 @@ pub fn last_rate_in_file(path: &Path, chunk: u64, max_bytes: u64) -> io::Result<
         let head = pieces.remove(0).to_vec();
         for piece in pieces.iter().rev() {
             if let Some(event) = rate_event_in(piece) {
-                return Ok(Some(event));
+                if event.rate.as_ref().is_some_and(super::types::CodexRate::is_default_limit) {
+                    return Ok(Some(event));
+                }
+                if fallback.is_none() {
+                    fallback = Some(event);
+                }
             }
         }
         carry = head;
@@ -49,9 +56,16 @@ pub fn last_rate_in_file(path: &Path, chunk: u64, max_bytes: u64) -> io::Result<
     }
 
     if end == 0 {
-        return Ok(rate_event_in(&carry));
+        if let Some(event) = rate_event_in(&carry) {
+            if event.rate.as_ref().is_some_and(super::types::CodexRate::is_default_limit) {
+                return Ok(Some(event));
+            }
+            if fallback.is_none() {
+                fallback = Some(event);
+            }
+        }
     }
-    Ok(None)
+    Ok(fallback)
 }
 
 pub(super) fn cached_rate_tail(cache: &mut AgentUsageCache, path: &Path, size: u64) -> Option<CodexEvent> {

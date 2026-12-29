@@ -1,12 +1,14 @@
 import { displayPath } from "../terminal/displayPath";
 import { removeTerminal } from "../terminal/terminalLayoutTree";
+import { currentDefaultShell } from "../terminal/defaultShell";
 import type { LayoutNode, ShellKind, TerminalSession, TerminalWorkspace } from "../terminal/terminalTypes";
 import { LEGACY_AGENT_GROUP_PREFIX, syncTerminalGroups } from "../terminal/terminalWorkspaceState";
 import { createInitialTerminalGroups, type TerminalGroup } from "../terminal/terminalWorkspaceActions";
 
 export type AgentStatus = "running" | "waiting" | "reported" | "exited";
 export type AgentSpawned = { id: string; parentId: string; name: string; profileId: string; workingDirectory: string | null };
-export type AgentStatusEvent = { id: string; status: AgentStatus; report?: string };
+/** `report` is what the sub-agent reported: `status` is done, blocked or failed. */
+export type AgentStatusEvent = { id: string; status: AgentStatus; report?: { status: string; summary: string } };
 
 export const AGENT_STATUSES: readonly AgentStatus[] = ["running", "waiting", "reported", "exited"];
 
@@ -21,7 +23,11 @@ export function isAgentSpawned(value: unknown): value is AgentSpawned {
 export function isAgentStatusEvent(value: unknown): value is AgentStatusEvent {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
-  return typeof record.id === "string" && AGENT_STATUSES.includes(record.status as AgentStatus) && (record.report === undefined || typeof record.report === "string");
+  return typeof record.id === "string" && AGENT_STATUSES.includes(record.status as AgentStatus) && (record.report === undefined || isAgentReport(record.report));
+}
+
+function isAgentReport(value: unknown): boolean {
+  return !!value && typeof value === "object" && typeof (value as Record<string, unknown>).summary === "string";
 }
 
 /** The agent-closed payload: the sub-agent whose terminal the backend closed through agent_close. */
@@ -31,7 +37,7 @@ export function isAgentClosed(value: unknown): value is { id: string } {
 
 /** The terminal row a spawned sub-agent gets. It never takes focus when it opens. */
 export function agentTerminalSession(spawn: AgentSpawned, now: number, parentName?: string): TerminalSession {
-  const shell: ShellKind = typeof navigator !== "undefined" && navigator.userAgent.includes("Windows") ? "powershell" : "bash";
+  const shell: ShellKind = currentDefaultShell();
   return {
     id: spawn.id,
     name: spawn.name,
@@ -155,7 +161,7 @@ export function applyAgentStatus(terminals: TerminalSession[], event: AgentStatu
   return terminals.map((terminal) => terminal.id !== event.id ? terminal : {
     ...terminal,
     agentStatus: event.status,
-    ...(event.report !== undefined ? { agentReport: event.report } : {}),
+    ...(event.report !== undefined ? { agentReport: event.report.summary } : {}),
     ...(event.status === "exited" ? { exited: true } : {}),
   });
 }

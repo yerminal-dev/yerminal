@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -107,6 +107,28 @@ describe("sidebar terminal name rename (double-click)", () => {
 
     expect(screen.queryByRole("textbox", { name: /^New name for / })).not.toBeInTheDocument();
     expect(sidebarNameOf(0)).toBe("Logs");
+  });
+
+  it("saves once on an outside pointerdown that takes no focus while the click still does its job", async () => {
+    const user = await renderWithTwoTerminals();
+    await user.dblClick(firstSidebarName());
+    const input = renameInput();
+    await user.clear(input);
+    await user.type(input, "Outside");
+    const outside = document.createElement("button");
+    const outsideClick = vi.fn();
+    outside.addEventListener("click", outsideClick);
+    document.body.appendChild(outside);
+    try {
+      act(() => { outside.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+      expect(screen.queryByRole("textbox", { name: /^New name for / })).not.toBeInTheDocument();
+      expect(sidebarNameOf(0)).toBe("Outside");
+      fireEvent.click(outside);
+      expect(outsideClick).toHaveBeenCalledTimes(1);
+      expect(sidebarNameOf(0)).toBe("Outside");
+    } finally {
+      outside.remove();
+    }
   });
 
   it("an empty name keeps the previous name", async () => {

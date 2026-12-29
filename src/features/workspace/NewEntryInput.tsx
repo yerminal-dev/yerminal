@@ -7,10 +7,26 @@ const RESERVED_CHARACTERS = /[<>:"|?*\u0000-\u001f]/;
 // Windows device names are reserved with or without an extension (nul.txt), so only the stem before the first dot counts.
 const RESERVED_DEVICE_NAME = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)/i;
 
-/** Returns the inline error for a new file or folder name, or null when the name can be created. */
-export function validateEntryName(rawName: string, existingNames: readonly string[]): string | null {
+type EntryPlatform = "windows" | "linux";
+
+/** The page is marked with `data-platform="linux"` at startup (see main.tsx); everything else keeps the Windows rules. */
+function currentEntryPlatform(): EntryPlatform {
+  return typeof document !== "undefined" && document.documentElement.dataset.platform === "linux" ? "linux" : "windows";
+}
+
+/**
+ * Returns the inline error for a new file or folder name, or null when the name can be created.
+ * Linux only forbids an empty name, "/", NUL, "." and ".."; the Windows rules are stricter.
+ */
+export function validateEntryName(rawName: string, existingNames: readonly string[], platform: EntryPlatform = currentEntryPlatform()): string | null {
   const name = rawName.trim();
   if (!name) return "Enter a name.";
+  if (platform === "linux") {
+    if (name.includes("/") || name.includes("\u0000")) return "Names cannot contain / or NUL.";
+    if (name === "." || name === "..") return "That name is reserved.";
+    if (existingNames.includes(name)) return "A file or folder with this name already exists.";
+    return null;
+  }
   if (name.includes("/") || name.includes("\\")) return "Names cannot contain / or \\.";
   if (RESERVED_CHARACTERS.test(name)) return "Names cannot contain < > : \" | ? *.";
   if (name === "." || name === ".." || RESERVED_DEVICE_NAME.test(name)) return "That name is reserved.";

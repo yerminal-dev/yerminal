@@ -3,7 +3,6 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { AppMarkGlyph } from "../features/app-panel/AppIconPicker";
 import { resolveAppMark } from "../features/app-panel/appIcons";
-import { APPS_UNSUPPORTED_HINT } from "../features/app-panel/platform";
 
 export interface RailApp {
   id: string;
@@ -16,6 +15,7 @@ const NO_ICONS: Record<string, string> = {};
 
 export function RightActivityRail({
   unsupported = false,
+  unsupportedHint = null,
   appsOpen,
   onToggleApps,
   apps = NO_APPS,
@@ -25,9 +25,13 @@ export function RightActivityRail({
   onAppContextMenu,
   onAppPointerDown,
   designOpen = false,
+  designUnsupported = false,
+  designUnsupportedHint = null,
   onToggleDesign,
 }: {
   unsupported?: boolean;
+  /** Why the Apps button is off, when that is known. */
+  unsupportedHint?: string | null;
   appsOpen: boolean;
   onToggleApps: () => void;
   apps?: readonly RailApp[];
@@ -38,12 +42,15 @@ export function RightActivityRail({
   onAppPointerDown?: (id: string, event: ReactPointerEvent<HTMLButtonElement>) => void;
   /** The design area button; shown only when given. */
   designOpen?: boolean;
+  designUnsupported?: boolean;
+  /** Why the Design button is off, when that is known. */
+  designUnsupportedHint?: string | null;
   onToggleDesign?: () => void;
 }) {
   const iconProps = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, focusable: false as const };
   return (
     <nav className="right-rail" aria-label="Right activity rail">
-      <button className="right-rail-button" type="button" aria-label="Apps" aria-pressed={appsOpen} disabled={unsupported} title={unsupported ? APPS_UNSUPPORTED_HINT : appsOpen ? "Close apps" : "Show apps"} onClick={onToggleApps}>
+      <button className="right-rail-button" type="button" aria-label="Apps" aria-pressed={appsOpen} disabled={unsupported} title={unsupported ? unsupportedHint ?? "Apps" : appsOpen ? "Close apps" : "Show apps"} onClick={onToggleApps}>
         <svg {...iconProps} aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" /></svg>
       </button>
       {apps.length > 0 && (
@@ -75,7 +82,7 @@ export function RightActivityRail({
         </div>
       )}
       {onToggleDesign && (
-        <button className="right-rail-button right-rail-design" type="button" aria-label="Design" aria-pressed={designOpen} title={designOpen ? "Close design" : "Open design"} onClick={onToggleDesign}>
+        <button className="right-rail-button right-rail-design" type="button" aria-label="Design" aria-pressed={designOpen} disabled={designUnsupported} title={designUnsupported ? designUnsupportedHint ?? "Design" : designOpen ? "Close design" : "Open design"} onClick={onToggleDesign}>
           <svg {...iconProps} aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z" /><path d="M14 7l3 3" /></svg>
         </button>
       )}

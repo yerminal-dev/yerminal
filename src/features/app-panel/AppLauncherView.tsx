@@ -120,10 +120,12 @@ export function AppLauncherView({
         {shownReady.length + shownOwn.length === 0 && <p className="app-panel-no-match">No app matches</p>}
       </div>
       <div className="app-panel-empty-footer">
-        <button className="app-panel-empty-ai" type="button" disabled={!isWindowsPlatform()} title={isWindowsPlatform() ? undefined : "Windows only for now"} onClick={onOpenAi}>
-          <svg {...iconProps}><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /></svg>
-          <span>Add with AI</span>
-        </button>
+        {isWindowsPlatform() && (
+          <button className="app-panel-empty-ai" type="button" onClick={onOpenAi}>
+            <svg {...iconProps}><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /></svg>
+            <span>Add with AI</span>
+          </button>
+        )}
         <button className="app-panel-empty-add" type="button" disabled={picking} onClick={onAddApp}>Add app…</button>
       </div>
     </div>

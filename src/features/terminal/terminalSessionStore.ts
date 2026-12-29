@@ -13,6 +13,8 @@ export const RESTORE_STAGGER_MS = 40;
 export const SNAPSHOT_DEBOUNCE_MS = 300;
 
 export type PersistedTerminalSession = {
+  /** Terminal id, kept so saved Free-layout positions still match after a restart. Older saves have none. */
+  id?: string;
   name: string;
   groupId: string;
   shell: string;
@@ -38,9 +40,15 @@ export function readTerminalSessions(storage: Storage = localStorage): Persisted
     const rows = (parsed as { workspaces?: unknown }).workspaces;
     if (!rows || typeof rows !== "object") return { workspaces: {} };
     const workspaces: Record<string, PersistedTerminalSession[]> = {};
+    const seenIds = new Set<string>();
     for (const [workspaceId, list] of Object.entries(rows as Record<string, unknown>)) {
       if (!Array.isArray(list)) continue;
-      workspaces[workspaceId] = list.filter(isSession).map((session) => ({ ...session, workingDirectory: displayPath(session.workingDirectory) }));
+      workspaces[workspaceId] = list.filter(isSession).map((session) => {
+        const { id, ...rest } = session;
+        const usable = typeof id === "string" && isUsableTerminalId(id) && !seenIds.has(id);
+        if (usable) seenIds.add(id);
+        return { ...rest, ...(usable ? { id } : {}), workingDirectory: displayPath(session.workingDirectory) };
+      });
     }
     return { workspaces };
   } catch {
@@ -66,6 +74,7 @@ export function snapshotWorkspaceSessions(groups: readonly SnapshotGroup[], term
       const terminal = byId.get(id);
       if (!terminal || terminal.exited) continue;
       sessions.push({
+        id: terminal.id,
         name: terminal.name,
         groupId: group.id,
         shell: terminal.shell,
@@ -90,9 +99,19 @@ export function nextTerminalName(taken: readonly string[], start = 1): string {
   return `Terminal ${ordinal}`;
 }
 
+/** The backend accepts ids of 1 to 64 letters, digits and dashes. */
+export function isUsableTerminalId(id: string): boolean {
+  return /^[A-Za-z0-9-]{1,64}$/.test(id);
+}
+
+/** The id a restored terminal starts with: the saved one unless it is invalid or already in use, else a fresh one. */
+export function restoredTerminalId(saved: string | undefined, taken: ReadonlySet<string>): string {
+  return saved !== undefined && isUsableTerminalId(saved) && !taken.has(saved) ? saved : crypto.randomUUID();
+}
+
 function isSession(value: unknown): value is PersistedTerminalSession {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
-  return typeof record.name === "string" && typeof record.groupId === "string" && typeof record.shell === "string"
+  return (record.id === undefined || typeof record.id === "string") && typeof record.name === "string" && typeof record.groupId === "string" && typeof record.shell === "string"
     && (typeof record.workingDirectory === "string" || record.workingDirectory === null) && typeof record.active === "boolean";
 }

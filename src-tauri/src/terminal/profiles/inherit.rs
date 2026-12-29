@@ -14,6 +14,7 @@ const PROMPT_FLAGS: &[&str] = &["-i", "--prompt-interactive"];
 pub(super) struct Written {
     approve_args: bool,
     model_args: bool,
+    env_ask: bool,
     env_edits: bool,
     env_auto: bool,
     env_full: bool,
@@ -25,6 +26,7 @@ impl Written {
         Self {
             approve_args: entry.get("approve_args").is_some(),
             model_args: entry.get("model_args").is_some(),
+            env_ask: env.and_then(|env| env.get("ask")).is_some(),
             env_edits: env.and_then(|env| env.get("edits")).is_some(),
             env_auto: env.and_then(|env| env.get("auto")).is_some(),
             env_full: env.and_then(|env| env.get("full")).is_some(),
@@ -90,6 +92,9 @@ fn take_prompt_flag(profile: &mut AgentProfile, bundled: &AgentProfile) {
 /// level's environment as the user has it.
 fn take_permissions(profile: &mut AgentProfile, bundled: &AgentProfile) {
     let own = profile.permission_args.clone().unwrap_or_default();
+    if own.ask.is_none() && !profile.written.env_ask {
+        profile.permission_env.ask = bundled.permission_env.ask.clone();
+    }
     if own.edits.is_none() && !profile.written.env_edits {
         profile.permission_env.edits = bundled.permission_env.edits.clone();
     }
@@ -100,6 +105,7 @@ fn take_permissions(profile: &mut AgentProfile, bundled: &AgentProfile) {
         profile.permission_env.full = bundled.permission_env.full.clone();
     }
     if let Some(mut merged) = bundled.permission_args.clone() {
+        merged.ask = own.ask.or(merged.ask);
         merged.edits = own.edits.or(merged.edits);
         merged.auto = own.auto.or(merged.auto);
         merged.full = own.full.or(merged.full);

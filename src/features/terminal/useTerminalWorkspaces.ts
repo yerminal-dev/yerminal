@@ -83,8 +83,8 @@ export function useTerminalWorkspaces({ terminalWorkspaceState, setTerminalWorks
     const workspaceId = activeTerminalWorkspace?.id;
     if (!workspaceId) return;
     updateTerminalWorkspace(workspaceId, (workspace) => {
-      const group = workspace.groups.find((item) => item.id === workspace.activeGroupId);
-      if (!group?.terminalIds.includes(sessionId)) return workspace;
+      const group = workspace.groups.find((item) => item.terminalIds.includes(sessionId));
+      if (!group) return workspace;
       const remainingIds = group.terminalIds.filter((id) => id !== sessionId);
       const remainingLayout = group.layout
         ? removeTerminal(group.layout, sessionId)
@@ -95,7 +95,8 @@ export function useTerminalWorkspaces({ terminalWorkspaceState, setTerminalWorks
       const layout: LayoutNode = remainingLayout
         ? { type: "split", id: crypto.randomUUID(), direction, ratio: 0.5, children: before ? [terminalNode, remainingLayout] : [remainingLayout, terminalNode] }
         : terminalNode;
-      return updateTerminalGroup(workspace, group.id, (current) => ({ ...current, layout }));
+      const updated = updateTerminalGroup(workspace, group.id, (current) => ({ ...current, layout, activeTerminalId: sessionId }));
+      return syncTerminalGroups(updated, updated.groups, group.id);
     });
   }, [activeTerminalWorkspace?.id, updateTerminalWorkspace]);
 

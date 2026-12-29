@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -213,6 +213,24 @@ describe("TerminalOpenDialog optional name (#45)", () => {
     const props = renderNamed();
     await user.type(screen.getByRole("textbox", { name: "Terminal name" }), "logs{Enter}");
     expect(props.onConfirm).toHaveBeenCalledWith(expect.objectContaining({ name: "logs" }));
+  });
+
+  it("Enter in the run command field opens the terminal with the command", async () => {
+    const user = userEvent.setup();
+    const props = renderNamed();
+    await user.type(screen.getByRole("textbox", { name: "Run command" }), "npm test{Enter}");
+    expect(props.onConfirm).toHaveBeenCalledTimes(1);
+    expect(props.onConfirm).toHaveBeenCalledWith(expect.objectContaining({ command: "npm test" }));
+  });
+
+  it("Enter in the run command field does nothing while an IME composes or without a folder", () => {
+    const composing = renderNamed();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Run command" }), { key: "Enter", isComposing: true });
+    expect(composing.onConfirm).not.toHaveBeenCalled();
+    cleanup();
+    const noFolder = renderDialog({ folders: [], initialFolder: null });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Run command" }), { key: "Enter" });
+    expect(noFolder.onConfirm).not.toHaveBeenCalled();
   });
 
   it("the placeholder follows Open in a new group", async () => {

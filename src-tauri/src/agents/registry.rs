@@ -11,6 +11,9 @@ use tokio::sync::Notify;
 use super::notices::Notices;
 use super::permission::Level;
 
+mod turns;
+pub use turns::{Undo, Watch};
+
 /// Limits of the agent tree, read from the `[limits]` table of `agents.toml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -74,23 +77,29 @@ pub struct AgentRecord {
     /// Agent profile id (`claude`, `codex`, ...).
     pub tool: String,
     pub cwd: String,
+    /// The model it was started with; `None` is the tool's own default.
+    pub model: Option<String>,
     /// What it may do without asking; the most it can give its own sub-agents.
     pub permission: Level,
     /// Unix time in milliseconds.
     pub started_at: u64,
     pub status: AgentStatus,
     pub report: Option<Report>,
+    /// The report of the turn before the newest instruction.
+    pub previous_report: Option<Report>,
+    pub watch: Watch,
     /// What the terminal showed when it exited, for `agent_read` after the session is gone.
     pub final_text: Option<String>,
 }
 
 impl AgentRecord {
-    /// Reported or exited: what `agent_wait` waits for.
+    /// Reported, stopped or exited: what `agent_wait` waits for.
     pub fn finished(&self) -> bool {
-        self.report.is_some() || self.status == AgentStatus::Exited
+        self.report.is_some() || self.watch.stopped.is_some() || self.status == AgentStatus::Exited
     }
 
-    /// The bridge view: `{id, name, tool, status, started_at, report?}`.
+    /// The bridge view: `{id, name, tool, status, started_at, report?, previous_report?,
+    /// stopped?, last_text?, can_report?}`.
     pub fn view(&self) -> Value {
         let mut value = json!({
             "id": self.id,
@@ -101,6 +110,16 @@ impl AgentRecord {
         });
         if let Some(report) = &self.report {
             value["report"] = json!(report);
+        }
+        if let Some(report) = &self.previous_report {
+            value["previous_report"] = json!(report);
+        }
+        if let Some(text) = &self.watch.stopped {
+            value["stopped"] = json!(true);
+            value["last_text"] = json!(text);
+        }
+        if self.watch.silent_tool {
+            value["can_report"] = json!(false);
         }
         value
     }
@@ -270,6 +289,11 @@ impl AgentRegistry {
             let mut agents = self.lock();
             let agent = agents.iter_mut().find(|a| a.id == child).ok_or(RegistryError::NotASubAgent)?;
             agent.report = Some(report);
+            agent.watch.stopped = None;
+            agent.watch.report_seen_by.clear();
+            agent.watch.waiting_since = None;
+            agent.watch.connected = true;
+            agent.watch.silent_tool = false;
             if agent.status != AgentStatus::Exited {
                 agent.status = AgentStatus::Reported;
             }
@@ -293,6 +317,7 @@ impl AgentRegistry {
             let status = match (running, agent.report.is_some()) {
                 (false, _) => AgentStatus::Exited,
                 (true, true) => AgentStatus::Reported,
+                // Only a program that waits for input is shown as waiting; a quiet one stays running.
                 (true, false) if waiting => AgentStatus::Waiting,
                 (true, false) => AgentStatus::Running,
             };
@@ -302,6 +327,7 @@ impl AgentRegistry {
             agent.status = status;
             if status == AgentStatus::Exited {
                 agent.final_text = final_text;
+                agent.watch.stopped = None;
             }
             agent.clone()
         };
