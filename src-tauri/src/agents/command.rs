@@ -70,10 +70,10 @@ pub fn permission_flags(profile: &ResolvedProfile, level: Level) -> Result<Vec<S
     })
 }
 
-/// The variables `profile` sets for `level`, after the same fallback; `ask` has none.
+/// The variables `profile` sets for `level`, after the same fallback.
 pub fn permission_env(profile: &ResolvedProfile, level: Level) -> Vec<(String, String)> {
     let variables = match profile.permission_args.effective(level) {
-        Level::Ask => return Vec::new(),
+        Level::Ask => &profile.permission_env.ask,
         Level::Edits => &profile.permission_env.edits,
         Level::Auto => &profile.permission_env.auto,
         Level::Full => &profile.permission_env.full,

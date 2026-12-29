@@ -1,6 +1,7 @@
-# `permission_args` are the flags a sub-agent start adds for a permission level (`edits`,
-# `auto`, `full`); a level without flags is unsupported for that tool, except that a missing `auto`
-# runs as `edits` (never as `full`). In `auto` the tool itself decides what it asks about.
+# `permission_args` are the flags a sub-agent start adds for a permission level (`ask`, `edits`,
+# `auto`, `full`); a missing or empty `ask` adds nothing. Any other level without flags is
+# unsupported for that tool, except that a missing `auto` runs as `edits` (never as `full`).
+# In `auto` the tool itself decides what it asks about.
 # `permission_env` sets environment variables per level. `max_permission` is the highest
 # level a sub-agent of the profile may get (default "full" when not given).
 #
@@ -98,8 +99,8 @@ prompt_flag = "--prompt"
 model_args = ["mini"]
 model_flag = "--model"
 # No `auto` here: `--auto` of OpenCode approves everything that is not denied, which is `full`.
-permission_args = { edits = ["--standalone"], full = ["--standalone"] }
-permission_env = { edits = { OPENCODE_CONFIG_CONTENT = '{"permission":{"edit":"allow"}}' }, full = { OPENCODE_CONFIG_CONTENT = '{"permission":{"*":"allow"}}' } }
+permission_args = { ask = ["--standalone"], edits = ["--standalone"], full = ["--standalone"] }
+permission_env = { ask = { OPENCODE_CONFIG_CONTENT = '{"permission":{"yerminal-agents_agent_report":"allow"}}' }, edits = { OPENCODE_CONFIG_CONTENT = '{"permission":{"edit":"allow","yerminal-agents_agent_report":"allow"}}' }, full = { OPENCODE_CONFIG_CONTENT = '{"permission":{"*":"allow"}}' } }
 models = [
   "opencode-go/beam-contributor",
   "opencode-go/claude-haiku-5-5",

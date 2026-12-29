@@ -30,7 +30,8 @@
         { "number": 225, "title": "New terminal dialog: Enter does not open from the \"Run command\" field" },
         { "number": 226, "title": "Keyboard shortcuts still act behind an open confirmation dialog" },
         { "number": 228, "title": "Apps panel on GNOME Wayland: ask before installing the shell extension, and allow it later from Settings" },
-        { "number": 229, "title": "Free layout: a zoomable space where each terminal card grows into its terminal" }
+        { "number": 229, "title": "Free layout: a zoomable space where each terminal card grows into its terminal" },
+        { "number": 230, "title": "OpenCode sub-agents cannot report back at the ask permission level" }
       ]
     },
     {

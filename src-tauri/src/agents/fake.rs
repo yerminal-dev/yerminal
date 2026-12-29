@@ -78,7 +78,7 @@ impl FakeHost {
         let list = |flags: &[&str]| (!flags.is_empty()).then(|| flags.iter().map(|f| (*f).to_owned()).collect());
         let mut state = self.state();
         let profile = state.profiles.iter_mut().find(|p| p.id == id).expect("known profile");
-        profile.permission_args = PermissionArgs { edits: list(edits), auto: None, full: list(full) };
+        profile.permission_args = PermissionArgs { ask: None, edits: list(edits), auto: None, full: list(full) };
         profile.max_permission = max;
     }
 

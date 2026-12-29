@@ -27,8 +27,8 @@ pub struct AgentProfile {
     /// last positional argument. Only sub-agent starts pass it; the profile's own start does not.
     #[serde(default)]
     pub prompt_flag: Option<String>,
-    /// Flags a sub-agent start adds per permission level (`edits`, `auto`, `full`). A user profile without
-    /// them inherits the bundled profile's flags of the same id.
+    /// Flags a sub-agent start adds per permission level (`ask`, `edits`, `auto`, `full`). A user
+    /// profile without them inherits the bundled profile's flags of the same id.
     #[serde(default)]
     pub permission_args: Option<PermissionArgs>,
     /// Environment variables a sub-agent start sets per permission level.
@@ -133,7 +133,7 @@ pub fn details_from(profiles: &[AgentProfile], config_path: &str) -> Vec<AgentPr
                 max_permission: profile.max_permission.unwrap_or(DEFAULT_MAX),
                 can_sub: supported.len() > 1,
                 permission_args: PermissionFlags {
-                    ask: Vec::new(),
+                    ask: flags(Level::Ask),
                     edits: flags(Level::Edits),
                     auto: flags(Level::Auto),
                     full: flags(Level::Full),
@@ -237,7 +237,7 @@ fn profile_problem(profile: &AgentProfile) -> Option<String> {
         return Some("`prompt_flag` must be 1 to 64 bytes long".to_owned());
     }
     if let Some(permission) = &profile.permission_args {
-        let lists = [&permission.edits, &permission.auto, &permission.full];
+        let lists = [&permission.ask, &permission.edits, &permission.auto, &permission.full];
         if lists.iter().any(|list| list.as_ref().is_some_and(|list| list.len() > 32)) {
             return Some("`permission_args` lists may hold at most 32 items".to_owned());
         }

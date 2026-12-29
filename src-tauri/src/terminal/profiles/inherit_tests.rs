@@ -74,6 +74,22 @@ fn written_values_are_kept_level_by_level() {
 }
 
 #[test]
+fn a_user_profile_that_sets_only_edits_inherits_the_bundled_ask_entry() {
+    let profiles = load(&entry("opencode", "opencode", "permission_args = { edits = [\"--mine\"] }"));
+    let opencode = find(&profiles, "opencode");
+    let args = opencode.permission_args.clone().unwrap();
+    assert_eq!(args.edits, Some(vec!["--mine".to_owned()]));
+    assert_eq!(args.full, Some(vec!["--standalone".to_owned()]));
+    assert_eq!(
+        opencode.permission_env.ask["OPENCODE_CONFIG_CONTENT"],
+        r#"{"permission":{"yerminal-agents_agent_report":"allow"}}"#
+    );
+    let details = details_from(&profiles, "p");
+    let detail = details.iter().find(|d| d.id == "opencode").unwrap();
+    assert_eq!(detail.permission_args.ask, vec!["--standalone".to_owned()]);
+}
+
+#[test]
 fn bundled_profiles_offer_auto_and_say_when_it_runs_as_edits() {
     let details = details_from(&load(""), "p");
     let detail = |id: &str| -> &AgentProfileDetail { details.iter().find(|d| d.id == id).unwrap() };
