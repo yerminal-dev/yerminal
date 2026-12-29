@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import type { OrbitCardData, OrbitChoice, OrbitEngine, OrbitFrame, OrbitNode, OrbitPoint, OrbitPrefs, OrbitSize } from "./orbitTypes";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import type { OrbitCardData, OrbitChoice, OrbitEngine, OrbitFrame, OrbitNode, OrbitPrefs, OrbitSize } from "./orbitTypes";
 import { OrbitCard } from "./OrbitCard";
 import { linkPath } from "./orbitLinks";
+import { useOrbitDrag } from "./useOrbitDrag";
 const MAIN_SIZE: OrbitSize = { width: 224, height: 140 };
 const SAT_SIZE: OrbitSize = { width: 164, height: 70 };
 /** Vertical offset from hub box centre (84px tall) to the 46px orb centre at scale 1. */
@@ -19,16 +20,12 @@ type Props = {
   onStageSize?(size: OrbitSize): void;
   controls?: ReactNode;
 };
-type DragSession = { id: string; pointerId: number; startX: number; startY: number; startPoint: OrbitPoint; el: HTMLElement; moved: boolean };
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
 function hubToneFor(index: number, total: number): number {
   const tone = index % 4;
   return total > 4 && index === total - 1 && tone === 0 ? 2 : tone;
 }
 export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, onChoice, onCardMenu, onMinimize, onStageSize, controls }: Props) {
-  const [hoveredId, setHoveredId] = useState<string | null>(null), [focusedId, setFocusedId] = useState<string | null>(null), [draggingId, setDraggingId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null), [focusedId, setFocusedId] = useState<string | null>(null);
   const [frameView, setFrameView] = useState<{ compact: boolean; content: OrbitSize }>({ compact: false, content: { width: 0, height: 0 } });
   const viewRef = useRef(frameView);
   const stageRef = useRef<HTMLDivElement>(null), ringsRef = useRef<SVGGElement>(null), coreRef = useRef<HTMLDivElement>(null);
@@ -38,8 +35,8 @@ export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, o
   const frameRef = useRef<OrbitFrame | null>(null), engineRef = useRef(engine), cardsRef = useRef(cards);
   const prefsRef = useRef(prefs), openIdRef = useRef(openId), hoveredRef = useRef<string | null>(null);
   const focusedRef = useRef<string | null>(null), draggingRef = useRef<string | null>(null), rafRef = useRef<number | null>(null);
-  const lastFrameRef = useRef(0), wakeRef = useRef<() => void>(() => {}), dragRef = useRef<DragSession | null>(null);
-  const suppressClickIdRef = useRef<string | null>(null), hiddenRef = useRef(typeof document !== "undefined" ? Boolean(document.hidden) : false), reducedRef = useRef(false);
+  const lastFrameRef = useRef(0), wakeRef = useRef<() => void>(() => {});
+  const hiddenRef = useRef(typeof document !== "undefined" ? Boolean(document.hidden) : false), reducedRef = useRef(false);
   const observerRef = useRef<ResizeObserver | null>(null), observedElsRef = useRef(new Set<Element>()), onStageSizeRef = useRef(onStageSize);
   if (engineRef.current !== engine) { engineRef.current = engine; nodesSigRef.current = ""; }
   cardsRef.current = cards; prefsRef.current = prefs;
@@ -334,15 +331,6 @@ export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, o
   }, [cards, openId]);
   useEffect(() => { wakeRef.current(); }, [openId, prefs.running, prefs.speed]);
   useEffect(() => { hoveredRef.current = null; setHoveredId(null); focusedRef.current = null; setFocusedId(null); }, [engine]);
-  useEffect(() => {
-    if (!draggingId) return;
-    const card = cards.find((item) => item.id === draggingId);
-    if (card && !card.minimized) return;
-    dragRef.current = null;
-    draggingRef.current = null;
-    setDraggingId(null);
-    engineRef.current.setDrag(null);
-  }, [cards, draggingId]);
   const handleHoverChange = useCallback((id: string, hovered: boolean) => {
     if (hovered) { hoveredRef.current = id; setHoveredId(id); }
     else if (hoveredRef.current === id) { hoveredRef.current = null; setHoveredId(null); }
@@ -353,65 +341,9 @@ export function OrbitStage({ cards, groupNames, engine, prefs, openId, onOpen, o
     else if (focusedRef.current === id) { focusedRef.current = null; setFocusedId(null); }
     wakeRef.current();
   }, []);
-  const handleCardPointerDown = useCallback((card: OrbitCardData, event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button !== 0) return;
-    const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("button")) return;
-    const point = frameRef.current?.points[card.id];
-    if (!point) return;
-    const element = event.currentTarget;
-    dragRef.current = { id: card.id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, startPoint: point, el: element, moved: false };
-    try { element.setPointerCapture(event.pointerId); } catch { /* optional */ }
-  }, []);
-  const handleCardPointerMove = useCallback((card: OrbitCardData, event: ReactPointerEvent<HTMLElement>) => {
-    const session = dragRef.current;
-    if (!session || session.id !== card.id || session.pointerId !== event.pointerId) return;
-    const dx = event.clientX - session.startX;
-    const dy = event.clientY - session.startY;
-    if (!session.moved && Math.hypot(dx, dy) < 6) return;
-    if (!session.moved) {
-      session.moved = true;
-      draggingRef.current = card.id;
-      setDraggingId(card.id);
-    }
-    const stage = stageRef.current;
-    if (!stage) return;
-    const rect = stage.getBoundingClientRect();
-    const measured = sizesRef.current.get(card.id) ?? (card.satellite ? SAT_SIZE : MAIN_SIZE);
-    const scale = frameRef.current?.scale ?? 1;
-    const width = frameRef.current?.content.width || rect.width;
-    const height = frameRef.current?.content.height || rect.height;
-    const padX = Math.min(width / 2, (measured.width * scale) / 2);
-    const padY = Math.min(height / 2, (measured.height * scale) / 2);
-    const x = clamp(session.startPoint.x + dx, padX, Math.max(padX, width - padX));
-    const y = clamp(session.startPoint.y + dy, padY, Math.max(padY, height - padY));
-    engineRef.current.setDrag({ id: card.id, point: { x, y } });
-    wakeRef.current();
-  }, []);
-  const finishDrag = useCallback((card: OrbitCardData, event: ReactPointerEvent<HTMLElement>) => {
-    const session = dragRef.current;
-    if (!session || session.id !== card.id || session.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    try { if (session.el.hasPointerCapture(event.pointerId)) session.el.releasePointerCapture(event.pointerId); } catch { /* optional */ }
-    if (!session.moved) return;
-    engineRef.current.setDrag(null);
-    draggingRef.current = null;
-    setDraggingId(null);
-    if (reducedRef.current) writeFrame(engineRef.current.step(60, { moving: false, speed: prefsRef.current.speed }));
-    suppressClickIdRef.current = card.id;
-    window.setTimeout(() => { if (suppressClickIdRef.current === card.id) suppressClickIdRef.current = null; }, 0);
-    wakeRef.current();
-  }, []);
-  const handleCardPointerUp = useCallback((card: OrbitCardData, event: ReactPointerEvent<HTMLElement>) => finishDrag(card, event), [finishDrag]);
-  const handleCardPointerCancel = useCallback((card: OrbitCardData, event: ReactPointerEvent<HTMLElement>) => finishDrag(card, event), [finishDrag]);
-  const handleOpen = useCallback((id: string) => {
-    if (suppressClickIdRef.current !== null) {
-      const suppressed = suppressClickIdRef.current;
-      suppressClickIdRef.current = null;
-      if (suppressed === id) return;
-    }
-    onOpen(id);
-  }, [onOpen]);
+  const { draggingId, handleCardPointerDown, handleCardPointerMove, handleCardPointerUp, handleCardPointerCancel, handleOpen } = useOrbitDrag({
+    cards, engineRef, stageRef, frameRef, sizesRef, prefsRef, reducedRef, draggingRef, wakeRef, writeFrame, onOpen, mainSize: MAIN_SIZE, satSize: SAT_SIZE,
+  });
   const focusId = draggingId ?? hoveredId ?? focusedId;
   const related = new Set<string>();
   const relatedGroups = new Set<string>();
