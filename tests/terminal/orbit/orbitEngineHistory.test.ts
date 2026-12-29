@@ -289,23 +289,28 @@ describe("orbit engine group ownership and history independence", () => {
     fresh.setNodes(nodes);
     const ref = settleWithin(fresh, nodes, DT, false);
 
-    const gradual = createOrbitEngine();
-    gradual.setStage(STAGE);
+    const reversedResized = createOrbitEngine();
+    reversedResized.setStage({ width: 1440, height: 800 });
     let cur: OrbitNode[] = [];
-    for (const node of nodes) {
+    for (const node of [...nodes].reverse()) {
       cur = [...cur, { ...node, size: LATE_SHORT }];
-      gradual.setNodes(cur);
-      for (let f = 0; f < 10; f += 1) gradual.step(DT, { moving: false, speed: 1 });
+      reversedResized.setNodes(cur);
+      for (let f = 0; f < 10; f += 1) reversedResized.step(DT, { moving: false, speed: 1 });
     }
-    gradual.setNodes(nodes);
-    const got = settleWithin(gradual, nodes, DT, false);
+    reversedResized.setStage(STAGE);
+    reversedResized.setNodes(nodes);
+    const got = settleWithin(reversedResized, nodes, DT, false);
 
     expect(got.scale).toBeCloseTo(ref.scale, 3);
     expect(got.compact).toBe(ref.compact);
+    for (const id of Object.keys(ref.hubs)) {
+      const rh = ref.hubs[id]!, gh = got.hubs[id]!;
+      expect(Math.hypot(gh.x - rh.x, gh.y - rh.y)).toBeLessThanOrEqual(1);
+    }
     for (const node of nodes) {
       const rp = ref.points[node.id]!, rh = ref.hubs[node.groupId!]!;
       const gp = got.points[node.id]!, gh = got.hubs[node.groupId!]!;
-      expect(Math.hypot((gp.x - gh.x) - (rp.x - rh.x), (gp.y - gh.y) - (rp.y - rh.y))).toBeLessThanOrEqual(2);
+      expect(Math.hypot((gp.x - gh.x) - (rp.x - rh.x), (gp.y - gh.y) - (rp.y - rh.y))).toBeLessThanOrEqual(1);
     }
   });
 
