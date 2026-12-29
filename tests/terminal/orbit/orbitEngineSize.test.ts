@@ -202,6 +202,30 @@ describe("orbit engine group card size targets", () => {
     }
   });
 
+  it("preserves readable card widths for T1, T2, M2, and T4 across all three stages", () => {
+    const cases: { name: string; groups: GroupSpec[]; minWidths: readonly [number, number, number] }[] = [
+      { name: "T1 2x2(1w)", groups: [{ id: "g0", cards: ["n", "w"] }, { id: "g1", cards: ["n", "n"] }], minWidths: [217, 217, 217] },
+      { name: "T2 2(3+2)", groups: [{ id: "g0", cards: ["n", "n", "n"] }, { id: "g1", cards: ["n", "n"] }], minWidths: [192, 217, 217] },
+      { name: "M2 2waiting", groups: [{ id: "g0", cards: ["w", "w"] }, { id: "g1", cards: ["n", "n"] }], minWidths: [217, 217, 217] },
+      { name: "T4 4x3", groups: ["g0", "g1", "g2", "g3"].map((id) => ({ id, cards: ["n", "n", "n"] as const })), minWidths: [127, 135, 192] },
+    ];
+    for (const item of cases) {
+      const nodes = scene(item.groups);
+      let prevWidth = 0;
+      for (let i = 0; i < STAGES.length; i += 1) {
+        const stage = STAGES[i]!;
+        const engine = createOrbitEngine();
+        engine.setStage(stage);
+        engine.setNodes(nodes);
+        const frame = engine.step(0, { moving: true, speed: 1 });
+        const readableWidth = frame.scale * (frame.compact ? COMPACT.width : NORMAL.width);
+        expect(readableWidth, `${item.name} at ${stage.width}x${stage.height}`).toBeGreaterThanOrEqual(item.minWidths[i]!);
+        expect(readableWidth, `${item.name} monotonic at ${stage.width}x${stage.height}`).toBeGreaterThanOrEqual(prevWidth - 1e-6);
+        prevWidth = readableWidth;
+      }
+    }
+  });
+
   it("lays out forty cards in four groups within the performance budget", () => {
     const nodes: OrbitNode[] = [];
     for (let g = 0; g < 4; g += 1) for (let i = 0; i < 10; i += 1) {
