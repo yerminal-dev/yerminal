@@ -172,6 +172,8 @@ export function verifyHubRevolution(
   if (base.rxMax - base.rx > gapThresh || base.ryMax - base.ry > gapThresh) {
     if (states.size <= 16) candidates.push({ rx: (base.rx + base.rxMax) / 2, ry: (base.ry + base.ryMax) / 2 });
     candidates.push({ rx: base.rxMax, ry: base.ryMax });
+  } else if (states.size <= 16 && (base.rx > 2 || base.ry > 2)) {
+    candidates.push({ rx: Math.max(0, base.rx - 2), ry: Math.max(0, base.ry - 2) });
   }
   for (const cand of candidates) {
     if (checkOrbitCandidate(cand, groups, compact, scale, area, ref, states, info, childrenByParent, effSize, cache)) {
@@ -226,6 +228,29 @@ function growHubFit(
   return { compact: true, scale: MIN_SCALE, content: fallback, orbit };
 }
 
+function refineScale(
+  lo: number,
+  hi: number,
+  bestOrbit: { rx: number; ry: number },
+  compact: boolean,
+  stage: OrbitSize,
+  states: Map<string, NodeState>,
+  info: LayoutInfo,
+  ref: OrbitSize | null,
+  childrenByParent: Map<string, string[]>,
+  effSize: EffSizeFn,
+  cache: ClusterCache,
+): { scale: number; orbit: { rx: number; ry: number } } {
+  if (states.size > 16 || hi - lo < 0.005) return { scale: lo, orbit: bestOrbit };
+  let a = lo, b = hi, orbit = bestOrbit;
+  for (let i = 0; i < 3; i += 1) {
+    const mid = (a + b) / 2;
+    const hit = verifyHubRevolution(info.groups, compact, mid, stage, ref, states, info, childrenByParent, effSize, cache);
+    if (hit) { a = mid; orbit = hit; } else b = mid;
+  }
+  return { scale: a, orbit };
+}
+
 export function computeHubFit(
   stage: OrbitSize,
   baseScaleValue: number,
@@ -237,30 +262,41 @@ export function computeHubFit(
   cache: ClusterCache,
 ): HubFit {
   if (stage.width > 0 && stage.height > 0) {
-    const minFull = states.size > 8 ? 0.8 : 0.72;
-    let s = baseScaleValue;
-    while (s >= minFull - 1e-6) {
-      const clamped = Math.max(minFull, s);
+    let fullFit: HubFit | null = null;
+    let s = baseScaleValue, prevFail = -1;
+    while (s >= 0.72 - 1e-6) {
+      const clamped = Math.max(0.72, s);
       const orbit = verifyHubRevolution(info.groups, false, clamped, stage, ref, states, info, childrenByParent, effSize, cache);
-      if (orbit) return { compact: false, scale: clamped, content: { ...stage }, orbit };
-      const next = Math.max(minFull, s * 0.96);
+      if (orbit) {
+        const refined = prevFail > clamped ? refineScale(clamped, prevFail, orbit, false, stage, states, info, ref, childrenByParent, effSize, cache) : { scale: clamped, orbit };
+        fullFit = { compact: false, scale: refined.scale, content: { ...stage }, orbit: refined.orbit };
+        break;
+      }
+      prevFail = clamped;
+      const next = Math.max(0.72, s * 0.96);
       if (Math.abs(next - s) < 1e-6) break;
       s = next;
     }
+    if (fullFit && (fullFit.scale >= 0.8 - 1e-6 || states.size <= 8)) return fullFit;
     const minOrbit = verifyHubRevolution(info.groups, true, MIN_SCALE, stage, ref, states, info, childrenByParent, effSize, cache);
     if (minOrbit) {
-      let c = 1;
+      let c = 1, cFail = -1;
       while (c >= MIN_SCALE - 1e-6) {
         const clamped = Math.max(MIN_SCALE, c);
-        if (clamped <= MIN_SCALE + 1e-6) return { compact: true, scale: MIN_SCALE, content: { ...stage }, orbit: minOrbit };
-        const orbit = verifyHubRevolution(info.groups, true, clamped, stage, ref, states, info, childrenByParent, effSize, cache);
-        if (orbit) return { compact: true, scale: clamped, content: { ...stage }, orbit };
+        const orbit = clamped <= MIN_SCALE + 1e-6 ? minOrbit : verifyHubRevolution(info.groups, true, clamped, stage, ref, states, info, childrenByParent, effSize, cache);
+        if (orbit) {
+          const refined = cFail > clamped ? refineScale(clamped, cFail, orbit, true, stage, states, info, ref, childrenByParent, effSize, cache) : { scale: clamped, orbit };
+          if (fullFit && (refined.scale < 0.8 - 1e-6 || refined.scale * 164 < fullFit.scale * 224 * 0.91)) return fullFit;
+          return { compact: true, scale: refined.scale, content: { ...stage }, orbit: refined.orbit };
+        }
+        cFail = clamped;
         let next = Math.max(MIN_SCALE, c * 0.96);
         if (c > 0.8 + 1e-6 && next < 0.8 - 1e-6) next = 0.8;
         if (Math.abs(next - c) < 1e-6) break;
         c = next;
       }
     }
+    if (fullFit) return fullFit;
   }
   return growHubFit(stage, states, info, ref, childrenByParent, effSize, cache);
 }

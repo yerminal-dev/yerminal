@@ -1,7 +1,7 @@
 import type { OrbitPoint, OrbitSize } from "./orbitTypes";
 import { ORBIT_HUB_SIZE } from "./orbitTypes";
-import { clamp, CORE, GAP, MARGIN, type Entry } from "./orbitEngineGeom";
-import { controlNeed, controlsClear, smoothControlDown } from "./orbitEngineFit";
+import { clamp, CORE, GAP } from "./orbitEngineGeom";
+import { controlsClear } from "./orbitEngineFit";
 export { controlsClear };
 
 export type HubGroup = { id: string; mainIds: string[] };
@@ -35,11 +35,19 @@ export function collectGroups(nodes: readonly { id: string; satellite: boolean; 
   return { hubsActive: true, groups: [...byId.values()] };
 }
 
-function layerRadius(cards: readonly GroupCard[], inner: readonly Placed[], phi: number, gap: number, hubHw: number, hubHh: number, angles?: readonly number[]): number {
+function layerAspect(cards: readonly GroupCard[], useEllipse: boolean): number {
+  if (!useEllipse || cards.length < 4) return 1;
+  let sumW = 0, sumH = 0;
+  for (const c of cards) { sumW += c.width; sumH += c.height; }
+  if (sumW <= 1e-6) return 1;
+  return clamp(sumH / sumW, 0.58, 1);
+}
+
+function layerRadius(cards: readonly GroupCard[], inner: readonly Placed[], phi: number, gap: number, hubHw: number, hubHh: number, angles?: readonly number[], aspect = 1): number {
   const n = cards.length;
   const us = cards.map((_, i) => {
     const a = angles ? angles[i] ?? 0 : phi + (Math.PI * 2 * i) / n;
-    return { x: Math.cos(a), y: Math.sin(a), hw: (cards[i]?.width ?? 0) / 2, hh: (cards[i]?.height ?? 0) / 2 };
+    return { x: Math.cos(a), y: Math.sin(a) * aspect, hw: (cards[i]?.width ?? 0) / 2, hh: (cards[i]?.height ?? 0) / 2 };
   });
   let radius = 0;
   for (const u of us) {
@@ -105,17 +113,21 @@ export function layoutGroupCards(cards: readonly GroupCard[], gap = GAP, preferr
           const ty = uy > 1e-9 ? (c.height / 2 + hubHh + gap) / uy : Infinity;
           return Math.min(tx, ty);
         };
-        const rSide = Math.max(cardR(layerCards[1]!, customAngles[1]!), cardR(layerCards[2]!, customAngles[2]!));
+        let rSide = Math.max(cardR(layerCards[1]!, customAngles[1]!), cardR(layerCards[2]!, customAngles[2]!));
         let r0 = cardR(layerCards[0]!, customAngles[0]!);
         const u0x = Math.cos(customAngles[0]!), u0y = Math.sin(customAngles[0]!);
         const c0 = layerCards[0]!;
+        const clearY = Math.max(c0.height / 2 + layerCards[1]!.height / 2 + gap, c0.height / 2 + layerCards[2]!.height / 2 + gap);
+        rSide = Math.max(rSide, clearY * Math.abs(u0x));
         for (const idx of [1, 2] as const) {
           const cs = layerCards[idx]!, sx = rSide * Math.cos(customAngles[idx]!), sy = rSide * Math.sin(customAngles[idx]!);
           const dx = c0.width / 2 + cs.width / 2 + gap, dy = c0.height / 2 + cs.height / 2 + gap;
           const nx = Math.abs(u0x) > 1e-9 ? (Math.sign(u0x) * sx + dx) / Math.abs(u0x) : (Math.abs(sx) < dx ? Infinity : 0);
           const ny = Math.abs(u0y) > 1e-9 ? (Math.sign(u0y) * sy + dy) / Math.abs(u0y) : (Math.abs(sy) < dy ? Infinity : 0);
           const need = Math.min(Math.max(r0, nx), Math.max(r0, ny));
-          const smooth = (dx + rSide * Math.abs(u0y)) * u0x * u0x + (dy + rSide * Math.abs(u0x)) * u0y * u0y;
+          const bumpX = Math.min(8, rSide * Math.abs(u0y));
+          const bumpY = Math.min(8, rSide * Math.abs(u0x));
+          const smooth = (dx + bumpX) * u0x * u0x + (dy + bumpY) * u0y * u0y;
           const target = Number.isFinite(need) ? Math.max(need, smooth) : smooth;
           if (target > r0) r0 = target;
         }
@@ -124,15 +136,17 @@ export function layoutGroupCards(cards: readonly GroupCard[], gap = GAP, preferr
       } else {
         const phase = n === 1 ? Math.PI / 2 : n % 2 === 0 ? Math.PI / n : 0;
         bestPhi = rotation + phase;
-        bestR = layerRadius(layerCards, inner, bestPhi, gap, hubHw, hubHh);
+        const aspect = layer === 0 ? layerAspect(layerCards, true) : 1;
+        bestR = layerRadius(layerCards, inner, bestPhi, gap, hubHw, hubHh, undefined, aspect);
       }
     } else if (preferredCandidates.length > 0) for (const phi of preferredCandidates) consider(phi, true);
     else for (let k = 0; k < 24; k += 1) consider((k * Math.PI * 2) / 24, false);
+    const outAspect = rotation !== undefined && layer === 0 && !customRadii ? layerAspect(layerCards, true) : 1;
     for (let i = 0; i < n; i += 1) {
       const card = layerCards[i]!;
       const a = customAngles ? customAngles[i]! : bestPhi + (Math.PI * 2 * i) / n;
       const rCard = customRadii ? customRadii[i]! : bestR;
-      const x = rCard * Math.cos(a), y = rCard * Math.sin(a);
+      const x = rCard * Math.cos(a), y = rCard * Math.sin(a) * outAspect;
       const hw = card.width / 2, hh = card.height / 2;
       offsets.set(card.id, { x, y });
       inner.push({ x, y, hw, hh });
@@ -149,7 +163,7 @@ export function layoutGroupCards(cards: readonly GroupCard[], gap = GAP, preferr
 export function hubOrbit(area: OrbitSize, groups: readonly { layoutAt: (angle: number) => GroupLayout; extraAt?: (angle: number) => readonly Placed[] }[], scale: number, safety: number): { rx: number; ry: number; rxMax: number; ryMax: number } {
   const halfW = area.width / 2, halfH = area.height / 2;
   const hubHwU = ORBIT_HUB_SIZE.width / 2, hubHhU = ORBIT_HUB_SIZE.height / 2;
-  const samples = 64, cardSafety = 0.5, hubSafety = safety;
+  const samples = groups.length <= 6 ? 180 : 64, cardSafety = 0.9, hubSafety = safety;
   let rxMax = Infinity, ryMax = Infinity;
   const boxesOf = (layout: GroupLayout, extra?: readonly Placed[]): readonly Placed[] => (extra && extra.length > 0 ? [...layout.placed, ...extra] : layout.placed);
   const bbox = (boxes: readonly Placed[]) => {
@@ -237,162 +251,4 @@ export function nearestGapAngle(raw: readonly number[], target: number): number 
 
 export function shortestAngle(delta: number): number {
   return Math.atan2(Math.sin(delta), Math.cos(delta));
-}
-
-export function placeHubOnOrbit(angle: number, rx: number, ry: number, core: OrbitPoint, hw: number, hh: number, bounds: OrbitSize, gap: number, clampBounds = true, rects?: readonly { left: number; top: number }[]): OrbitPoint {
-  let tx = core.x + rx * Math.cos(angle), ty = core.y + ry * Math.sin(angle);
-  const ox = CORE + hw + gap - Math.abs(tx - core.x), oy = CORE + hh + gap - Math.abs(ty - core.y);
-  if (ox > 0 && oy > 0) {
-    if (ox < oy) tx += ox * (tx >= core.x ? 1 : -1); else ty += oy * (ty >= core.y ? 1 : -1);
-  }
-  const list = rects ?? [{ left: -hw, top: -hh }];
-  const down = smoothControlDown(tx, ty, list);
-  if (down > 0) {
-    const downY = ty + down;
-    const hitsCore = Math.abs(tx - core.x) < CORE + hw + gap && Math.abs(downY - core.y) < CORE + hh + gap;
-    if (downY <= bounds.height - hh - MARGIN && !hitsCore) ty = downY;
-    else { const need = controlNeed(tx, ty, list); if (need.r > 0 && need.d > 0) tx += need.r; }
-  }
-  if (clampBounds) {
-    tx = clamp(tx, hw + MARGIN, bounds.width - hw - MARGIN);
-    ty = clamp(ty, hh + MARGIN, bounds.height - hh - MARGIN);
-  }
-  return { x: tx, y: ty };
-}
-
-export type HubBox = { id: string; x: number; y: number; hw: number; hh: number; rects?: readonly { left: number; top: number }[] };
-
-export function resolveHubCollisions(hubs: HubBox[], area: OrbitSize, bounds: OrbitSize, gap: number): void {
-  const cx = area.width / 2, cy = area.height / 2;
-  for (let iter = 0; iter < 24; iter += 1) {
-    let changed = false;
-    for (let i = 0; i < hubs.length; i += 1) {
-      const a = hubs[i]!;
-      for (let j = i + 1; j < hubs.length; j += 1) {
-        const b = hubs[j]!;
-        const dx = b.x - a.x, dy = b.y - a.y, ox = a.hw + b.hw + gap - Math.abs(dx), oy = a.hh + b.hh + gap - Math.abs(dy);
-        if (ox <= 0 || oy <= 0) continue;
-        changed = true;
-        if (ox < oy) {
-          const push = (dx >= 0 ? 1 : -1) * ox / 2;
-          a.x -= push; b.x += push;
-        } else {
-          const push = (dy >= 0 ? 1 : -1) * oy / 2;
-          a.y -= push; b.y += push;
-        }
-      }
-    }
-    for (const h of hubs) {
-      const dx = h.x - cx, dy = h.y - cy, ox = CORE + h.hw + gap - Math.abs(dx), oy = CORE + h.hh + gap - Math.abs(dy);
-      if (ox > 0 && oy > 0) {
-        changed = true;
-        if (ox < oy) h.x += ox * (dx >= 0 ? 1 : -1); else h.y += oy * (dy >= 0 ? 1 : -1);
-      }
-      const list = h.rects ?? [{ left: -h.hw, top: -h.hh }];
-      const need = controlNeed(h.x, h.y, list);
-      if (need.r > 0 && need.d > 0) {
-        changed = true;
-        const maxX = bounds.width - h.hw - MARGIN, maxY = bounds.height - h.hh - MARGIN;
-        const downOk = h.y + need.d <= maxY + 1e-6, rightOk = h.x + need.r <= maxX + 1e-6;
-        if (downOk) h.y += need.d;
-        else if (rightOk) h.x += need.r;
-        else h.y += need.d;
-      }
-      const nx = clamp(h.x, h.hw + MARGIN, bounds.width - h.hw - MARGIN), ny = clamp(h.y, h.hh + MARGIN, bounds.height - h.hh - MARGIN);
-      if (Math.abs(nx - h.x) > 1e-6 || Math.abs(ny - h.y) > 1e-6) { changed = true; h.x = nx; h.y = ny; }
-    }
-    if (!changed) break;
-  }
-}
-
-export type RectObstacle = { minX: number; maxX: number; minY: number; maxY: number };
-
-function insideRect(x: number, y: number, box: RectObstacle): boolean {
-  return x > box.minX && x < box.maxX && y > box.minY && y < box.maxY;
-}
-
-function segmentHitsBox(ax: number, ay: number, bx: number, by: number, box: RectObstacle): boolean {
-  const dx = bx - ax, dy = by - ay;
-  let t0 = 0, t1 = 1;
-  const clip = (p: number, q: number): boolean => {
-    if (Math.abs(p) < 1e-12) return q >= 0;
-    const r = q / p;
-    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
-    else { if (r < t0) return false; if (r < t1) t1 = r; }
-    return true;
-  };
-  return clip(-dx, ax - box.minX) && clip(dx, box.maxX - ax) && clip(-dy, ay - box.minY) && clip(dy, box.maxY - ay) && t0 <= t1;
-}
-
-function cornerTarget(start: OrbitPoint, target: OrbitPoint, box: RectObstacle): OrbitPoint {
-  const m = 2;
-  const corners = [
-    { x: box.minX - m, y: box.minY - m },
-    { x: box.maxX + m, y: box.minY - m },
-    { x: box.maxX + m, y: box.maxY + m },
-    { x: box.minX - m, y: box.maxY + m },
-  ];
-  const nodes = [...corners, start, target];
-  const dist = nodes.map(() => Infinity), prev = nodes.map(() => -1), used = nodes.map(() => false);
-  dist[4] = 0;
-  const link = (a: number, b: number) => {
-    const d = Math.hypot(nodes[a]!.x - nodes[b]!.x, nodes[a]!.y - nodes[b]!.y);
-    if (dist[a]! + d < dist[b]!) { dist[b] = dist[a]! + d; prev[b] = a; }
-  };
-  for (let step = 0; step < 6; step += 1) {
-    let u = -1;
-    for (let i = 0; i < 6; i += 1) if (!used[i] && (u < 0 || dist[i]! < dist[u]!)) u = i;
-    if (u < 0 || !Number.isFinite(dist[u]!)) break;
-    used[u] = true;
-    if (u === 4) {
-      for (let i = 0; i < 4; i += 1) {
-        const d = Math.hypot(nodes[4]!.x - corners[i]!.x, nodes[4]!.y - corners[i]!.y);
-        if (d < 1e-6 || !segmentHitsBox(start.x, start.y, corners[i]!.x, corners[i]!.y, box)) link(4, i);
-      }
-    } else if (u < 4) {
-      const next = (u + 1) % 4, other = (u + 3) % 4;
-      link(u, next); link(u, other);
-      if (Math.hypot(corners[u]!.x - target.x, corners[u]!.y - target.y) < 1e-6 || !segmentHitsBox(corners[u]!.x, corners[u]!.y, target.x, target.y, box)) link(u, 5);
-    }
-  }
-  let node = 5;
-  if (!Number.isFinite(dist[node]!)) return corners[0]!;
-  const path: number[] = [];
-  while (node >= 0) { path.unshift(node); node = prev[node]!; }
-  for (const id of path) {
-    if (id < 4) {
-      const corner = corners[id]!;
-      if (Math.hypot(corner.x - start.x, corner.y - start.y) > 1e-3) return corner;
-    }
-  }
-  return target;
-}
-
-export function steerAround(start: OrbitPoint, target: OrbitPoint, obstacles: readonly RectObstacle[]): OrbitPoint {
-  for (const box of obstacles) {
-    if (insideRect(start.x, start.y, box) || insideRect(target.x, target.y, box)) continue;
-    if (!segmentHitsBox(start.x, start.y, target.x, target.y, box)) continue;
-    return cornerTarget(start, target, box);
-  }
-  return target;
-}
-
-export function ownershipConflict(groups: readonly { id: string; mainIds: readonly string[] }[], hubs: Map<string, OrbitPoint>, entries: readonly Entry[]): boolean {
-  if (hubs.size < 2) return false;
-  const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  for (const group of groups) {
-    const ownHub = hubs.get(group.id);
-    if (!ownHub) continue;
-    for (const id of group.mainIds) {
-      const entry = byId.get(id);
-      if (!entry) continue;
-      const own = Math.hypot(entry.x - ownHub.x, entry.y - ownHub.y);
-      for (const [otherId, otherHub] of hubs) {
-        if (otherId === group.id) continue;
-        const other = Math.hypot(entry.x - otherHub.x, entry.y - otherHub.y);
-        if (other - own <= 0.01) return true;
-      }
-    }
-  }
-  return false;
 }
