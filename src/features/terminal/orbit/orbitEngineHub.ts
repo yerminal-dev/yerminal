@@ -35,11 +35,6 @@ export function collectGroups(nodes: readonly { id: string; satellite: boolean; 
   return { hubsActive: true, groups: [...byId.values()] };
 }
 
-function axisOut(u: number, p: number, d: number): number {
-  if (Math.abs(u) < 1e-9) return Infinity;
-  return (Math.sign(u) * p + d) / Math.abs(u);
-}
-
 function layerRadius(cards: readonly GroupCard[], inner: readonly Placed[], phi: number, gap: number, hubHw: number, hubHh: number, angles?: readonly number[]): number {
   const n = cards.length;
   const us = cards.map((_, i) => {
@@ -61,21 +56,10 @@ function layerRadius(cards: readonly GroupCard[], inner: readonly Placed[], phi:
       radius = Math.max(radius, Math.min(tx, ty));
     }
   }
-  for (let guard = 0; guard <= inner.length + 2; guard += 1) {
-    let next = radius;
-    for (const u of us) {
-      for (const p of inner) {
-        const curX = radius * u.x, curY = radius * u.y;
-        const dx = u.hw + p.hw + gap, dy = u.hh + p.hh + gap;
-        if (Math.abs(curX - p.x) >= dx - 1e-9 || Math.abs(curY - p.y) >= dy - 1e-9) continue;
-        const needX = Math.max(radius, axisOut(u.x, p.x, dx));
-        const needY = Math.max(radius, axisOut(u.y, p.y, dy));
-        const need = Math.min(needX, needY);
-        if (Number.isFinite(need) && need > next) next = need;
-      }
-    }
-    if (next <= radius + 1e-7) break;
-    radius = next;
+  if (inner.length > 0) {
+    let innerR = 0;
+    for (const p of inner) innerR = Math.max(innerR, Math.hypot(p.x, p.y) + Math.hypot(p.hw, p.hh));
+    for (const u of us) radius = Math.max(radius, innerR + Math.hypot(u.hw, u.hh) + gap);
   }
   return radius;
 }
@@ -110,11 +94,33 @@ export function layoutGroupCards(cards: readonly GroupCard[], gap = GAP, preferr
       if (score < bestScore - 1e-9 || (Math.abs(score - bestScore) <= 1e-9 && r < bestR - 1e-7)) { bestScore = score; bestR = r; bestPhi = phi; }
     };
     let customAngles: readonly number[] | null = null;
+    let customRadii: readonly number[] | null = null;
     if (rotation !== undefined) {
       if (layer === 0 && n === 3) {
         customAngles = [rotation, rotation + Math.PI / 2, rotation - Math.PI / 2];
         bestPhi = rotation;
-        bestR = layerRadius(layerCards, inner, bestPhi, gap, hubHw, hubHh, customAngles);
+        const cardR = (c: GroupCard, a: number) => {
+          const ux = Math.abs(Math.cos(a)), uy = Math.abs(Math.sin(a));
+          const tx = ux > 1e-9 ? (c.width / 2 + hubHw + gap) / ux : Infinity;
+          const ty = uy > 1e-9 ? (c.height / 2 + hubHh + gap) / uy : Infinity;
+          return Math.min(tx, ty);
+        };
+        const rSide = Math.max(cardR(layerCards[1]!, customAngles[1]!), cardR(layerCards[2]!, customAngles[2]!));
+        let r0 = cardR(layerCards[0]!, customAngles[0]!);
+        const u0x = Math.cos(customAngles[0]!), u0y = Math.sin(customAngles[0]!);
+        const c0 = layerCards[0]!;
+        for (const idx of [1, 2] as const) {
+          const cs = layerCards[idx]!, sx = rSide * Math.cos(customAngles[idx]!), sy = rSide * Math.sin(customAngles[idx]!);
+          const dx = c0.width / 2 + cs.width / 2 + gap, dy = c0.height / 2 + cs.height / 2 + gap;
+          const nx = Math.abs(u0x) > 1e-9 ? (Math.sign(u0x) * sx + dx) / Math.abs(u0x) : (Math.abs(sx) < dx ? Infinity : 0);
+          const ny = Math.abs(u0y) > 1e-9 ? (Math.sign(u0y) * sy + dy) / Math.abs(u0y) : (Math.abs(sy) < dy ? Infinity : 0);
+          const need = Math.min(Math.max(r0, nx), Math.max(r0, ny));
+          const smooth = (dx + rSide * Math.abs(u0y)) * u0x * u0x + (dy + rSide * Math.abs(u0x)) * u0y * u0y;
+          const target = Number.isFinite(need) ? Math.max(need, smooth) : smooth;
+          if (target > r0) r0 = target;
+        }
+        customRadii = [r0, rSide, rSide];
+        bestR = Math.max(r0, rSide);
       } else {
         const phase = n === 1 ? Math.PI / 2 : n % 2 === 0 ? Math.PI / n : 0;
         bestPhi = rotation + phase;
@@ -125,11 +131,12 @@ export function layoutGroupCards(cards: readonly GroupCard[], gap = GAP, preferr
     for (let i = 0; i < n; i += 1) {
       const card = layerCards[i]!;
       const a = customAngles ? customAngles[i]! : bestPhi + (Math.PI * 2 * i) / n;
-      const x = bestR * Math.cos(a), y = bestR * Math.sin(a);
+      const rCard = customRadii ? customRadii[i]! : bestR;
+      const x = rCard * Math.cos(a), y = rCard * Math.sin(a);
       const hw = card.width / 2, hh = card.height / 2;
       offsets.set(card.id, { x, y });
       inner.push({ x, y, hw, hh });
-      maxRadius = Math.max(maxRadius, bestR);
+      maxRadius = Math.max(maxRadius, rCard);
       maxDiag = Math.max(maxDiag, Math.hypot(hw, hh));
       reachX = Math.max(reachX, Math.abs(x) + hw);
       reachY = Math.max(reachY, Math.abs(y) + hh);
@@ -139,14 +146,14 @@ export function layoutGroupCards(cards: readonly GroupCard[], gap = GAP, preferr
   return { offsets, placed: inner, maxRadius, maxDiag, reachX, reachY };
 }
 
-export function hubOrbit(area: OrbitSize, groups: readonly { layoutAt: (angle: number) => GroupLayout; extraAt?: (angle: number) => readonly Placed[] }[], scale: number, safety: number): { rx: number; ry: number } {
+export function hubOrbit(area: OrbitSize, groups: readonly { layoutAt: (angle: number) => GroupLayout; extraAt?: (angle: number) => readonly Placed[] }[], scale: number, safety: number): { rx: number; ry: number; rxMax: number; ryMax: number } {
   const halfW = area.width / 2, halfH = area.height / 2;
   const hubHwU = ORBIT_HUB_SIZE.width / 2, hubHhU = ORBIT_HUB_SIZE.height / 2;
-  const samples = 64, edgeSafety = safety;
+  const samples = 64, cardSafety = 0.5, hubSafety = safety;
   let rxMax = Infinity, ryMax = Infinity;
   const boxesOf = (layout: GroupLayout, extra?: readonly Placed[]): readonly Placed[] => (extra && extra.length > 0 ? [...layout.placed, ...extra] : layout.placed);
   const bbox = (boxes: readonly Placed[]) => {
-    let minX = -hubHwU, maxX = hubHwU, minY = -hubHhU, maxY = hubHhU;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const p of boxes) {
       minX = Math.min(minX, p.x - p.hw); maxX = Math.max(maxX, p.x + p.hw);
       minY = Math.min(minY, p.y - p.hh); maxY = Math.max(maxY, p.y + p.hh);
@@ -156,12 +163,17 @@ export function hubOrbit(area: OrbitSize, groups: readonly { layoutAt: (angle: n
   for (let k = 0; k < samples; k += 1) {
     const angle = (k * Math.PI * 2) / samples;
     const cs = Math.cos(angle), sn = Math.sin(angle);
+    if (cs > 1e-6) rxMax = Math.min(rxMax, (halfW - hubSafety - hubHwU * scale) / cs);
+    else if (cs < -1e-6) rxMax = Math.min(rxMax, (halfW - hubSafety - hubHwU * scale) / -cs);
+    if (sn > 1e-6) ryMax = Math.min(ryMax, (halfH - hubSafety - hubHhU * scale) / sn);
+    else if (sn < -1e-6) ryMax = Math.min(ryMax, (halfH - hubSafety - hubHhU * scale) / -sn);
     for (const group of groups) {
       const box = bbox(boxesOf(group.layoutAt(angle), group.extraAt?.(angle)));
-      if (cs > 1e-6) rxMax = Math.min(rxMax, (halfW - edgeSafety - box.maxX * scale) / cs);
-      else if (cs < -1e-6) rxMax = Math.min(rxMax, (halfW - edgeSafety + box.minX * scale) / -cs);
-      if (sn > 1e-6) ryMax = Math.min(ryMax, (halfH - edgeSafety - box.maxY * scale) / sn);
-      else if (sn < -1e-6) ryMax = Math.min(ryMax, (halfH - edgeSafety + box.minY * scale) / -sn);
+      if (!Number.isFinite(box.minX)) continue;
+      if (cs > 1e-6) rxMax = Math.min(rxMax, (halfW - cardSafety - box.maxX * scale) / cs);
+      else if (cs < -1e-6) rxMax = Math.min(rxMax, (halfW - cardSafety + box.minX * scale) / -cs);
+      if (sn > 1e-6) ryMax = Math.min(ryMax, (halfH - cardSafety - box.maxY * scale) / sn);
+      else if (sn < -1e-6) ryMax = Math.min(ryMax, (halfH - cardSafety + box.minY * scale) / -sn);
     }
   }
   rxMax = Number.isFinite(rxMax) ? Math.max(0, rxMax) : 0;
@@ -205,7 +217,7 @@ export function hubOrbit(area: OrbitSize, groups: readonly { layoutAt: (angle: n
     }
   }
   const k = Math.min(1, Math.max(0, kReq + 0.02));
-  return { rx: rxMax * k, ry: ryMax * k };
+  return { rx: rxMax * k, ry: ryMax * k, rxMax, ryMax };
 }
 
 export function nearestGapAngle(raw: readonly number[], target: number): number {
