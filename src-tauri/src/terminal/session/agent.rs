@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 use super::{validate_terminal_input, SessionManager, SpawnOptions, TerminalInfo, TerminalInput, TerminalSession};
+use crate::agents::host::AnswerStep;
 use crate::terminal::agent_chain::AgentProcess;
 use crate::terminal::attention::{input_box, shows_menu};
 use crate::terminal::input::{one_line, Line, LineError};
@@ -97,6 +98,11 @@ impl TerminalInput {
         let guard = move |_| session.upgrade().map_or(Err(LineError::NotRunning), |session| session.line_ready());
         let (done, outcome) = mpsc::channel();
         self.0.pty_input.enqueue_line(Line::guarded(&one_line(text), guard, done))?;
+        Self::typed(&outcome)
+    }
+
+    /// Waits until the writer thread says what became of a line or key.
+    fn typed(outcome: &mpsc::Receiver<Result<(), LineError>>) -> Result<(), LineError> {
         match outcome.recv_timeout(LINE_TIMEOUT) {
             Ok(outcome) => outcome,
             Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
@@ -104,6 +110,32 @@ impl TerminalInput {
                 Err(LineError::Failed("The terminal stopped taking input".to_owned()))
             }
         }
+    }
+
+    /// Presses `key` in the menu and, with `text`, types that and Enter. `same` is asked right
+    /// before each write whether the screen still shows the menu that was answered.
+    pub fn answer_menu<F>(&self, key: &str, text: Option<&str>, same: Arc<F>) -> Result<(), LineError>
+    where
+        F: Fn(&ScreenSource, AnswerStep) -> bool + Send + Sync + 'static,
+    {
+        self.0.agent_ready()?;
+        let guard = |step: AnswerStep| {
+            let (session, same) = (Arc::downgrade(&self.0), Arc::clone(&same));
+            move |_| {
+                let session = session.upgrade().ok_or(LineError::NotRunning)?;
+                session.agent_ready()?;
+                same(&session.screen_source(), step).then_some(()).ok_or(LineError::MenuChanged)
+            }
+        };
+        self.0.attention.observe_line();
+        let (done, outcome) = mpsc::channel();
+        self.0.pty_input.enqueue_line(Line::key(key, guard(AnswerStep::Key), done))?;
+        Self::typed(&outcome)?;
+        let Some(text) = text else { return Ok(()) };
+        std::thread::sleep(crate::terminal::input::LINE_ENTER_DELAY);
+        let (done, outcome) = mpsc::channel();
+        self.0.pty_input.enqueue_line(Line::guarded(&one_line(text), guard(AnswerStep::Text), done))?;
+        Self::typed(&outcome)
     }
 
     /// Notes whether the program shows a menu.

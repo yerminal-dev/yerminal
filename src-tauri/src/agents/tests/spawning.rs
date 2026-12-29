@@ -2,12 +2,11 @@
 
 use serde_json::json;
 
-use super::{host, task, PARENT};
+use super::{host, task, PARENT, noted};
 use crate::agents::host::{AgentHost, ResolvedProfile};
 use crate::agents::permission::{PermissionArgs, DEFAULT_MAX};
 use crate::agents::registry::AgentStatus;
 use crate::agents::service::{self, SpawnRequest, PARENT_ENV, SPAWNED_EVENT};
-use crate::agents::spawn::REPORT_NOTE;
 use crate::agents::AgentError;
 
 #[test]
@@ -22,7 +21,7 @@ fn spawn_starts_the_profile_with_the_task_and_emits_the_event() {
     let start = host.state().starts[0].clone();
     assert_eq!(start.id, record.id);
     assert_eq!(start.profile_id, "claude");
-    assert_eq!(start.args, vec!["--flag".to_owned(), format!("Fix the login 'bug' {REPORT_NOTE}")]);
+    assert_eq!(start.args, vec!["--flag".to_owned(), noted("Fix the login 'bug'")]);
     assert_eq!(start.env, vec![(PARENT_ENV.to_owned(), PARENT.to_owned())]);
     let events = host.events_named(SPAWNED_EVENT);
     assert_eq!(
@@ -68,7 +67,7 @@ fn a_prompt_flag_passes_the_task_as_its_value_after_the_profile_arguments() {
     service::spawn(&host, PARENT, request).expect("spawn");
     let start = host.state().starts[0].clone();
     assert_eq!(start.profile_id, "flagged");
-    let task = format!("Fix 'it' 100 percent {REPORT_NOTE}");
+    let task = noted("Fix 'it' 100 percent");
     assert_eq!(start.args, vec!["--model".to_owned(), "x".to_owned(), "--prompt".to_owned(), task]);
 }
 

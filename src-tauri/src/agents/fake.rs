@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::host::{AgentHost, ResolvedProfile, StartSpec};
+use super::defaults::SubAgentDefaults;
+use super::host::{AgentHost, AnswerStep, ResolvedProfile, StartSpec};
 use super::permission::{PermissionArgs, DEFAULT_MAX};
 use super::registry::{AgentRegistry, Limits, Report};
 use crate::terminal::{Activity, LineError, ScreenSource};
@@ -36,6 +37,11 @@ pub struct State {
     pub waiting: HashSet<String>,
     pub confirming: HashSet<String>,
     pub events: Vec<(String, Value)>,
+    pub defaults: SubAgentDefaults,
+    /// `(terminal, key, text)` of the menus answered.
+    pub answers: Vec<(String, String, Option<String>)>,
+    /// The terminal shows this when the answer is about to be typed.
+    pub screen_on_answer: Option<(String, String)>,
     /// Agent-tree limits; the defaults unless a test sets them.
     pub limits: Limits,
     /// How far the test clock was moved on.
@@ -192,6 +198,28 @@ impl FakeHost {
 impl AgentHost for FakeHost {
     fn registry(&self) -> Arc<AgentRegistry> {
         Arc::clone(&self.registry)
+    }
+
+    fn defaults(&self) -> SubAgentDefaults {
+        self.state().defaults.clone()
+    }
+
+    fn answer_menu(
+        &self,
+        terminal: &str,
+        key: &str,
+        text: Option<&str>,
+        same: impl Fn(&ScreenSource, AnswerStep) -> bool + Send + Sync + 'static,
+    ) -> Result<(), LineError> {
+        let change = self.state().screen_on_answer.take();
+        if let Some((id, screen)) = change {
+            self.set_screen(&id, &screen, 120, 40);
+        }
+        if !self.screen(terminal).is_some_and(|source| same(&source, AnswerStep::Key)) {
+            return Err(LineError::MenuChanged);
+        }
+        self.state().answers.push((terminal.into(), key.into(), text.map(str::to_owned)));
+        Ok(())
     }
 
     fn limits(&self) -> Limits {

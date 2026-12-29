@@ -37,6 +37,7 @@ pub fn run() {
         .manage(settings_guard::watch::PendingState::default())
         .manage(Arc::new(Mutex::new(agent_usage::AgentUsageCache::default())))
         .manage(Arc::new(agents::registry::AgentRegistry::new()))
+        .manage(agents::defaults::DefaultsState::default())
         .invoke_handler(tauri::generate_handler![
             webview_version,
             check_terminal_directory,
@@ -50,6 +51,8 @@ pub fn run() {
             close_terminal,
             terminal_resource_usage,
             configure_terminal_attention,
+            configure_sub_agent_defaults,
+            installed_agent_profiles,
             show_terminal_attention_toast,
             agent_usage_snapshot,
             refresh_agent_usage_limits,

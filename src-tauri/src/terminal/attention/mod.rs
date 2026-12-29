@@ -31,7 +31,7 @@ pub(crate) use inbox::{CONFIRM_KEY, NEWS_KEY};
 use input_box::InputBox;
 pub(super) use input_box::input_box;
 use menu::MenuWatch;
-pub(super) use menu::shows_menu;
+pub(crate) use menu::{is_key_hint, is_rule, shows_menu};
 use signal::AttentionSignalParser;
 use tracker::{is_user_input, AttentionTracker};
 

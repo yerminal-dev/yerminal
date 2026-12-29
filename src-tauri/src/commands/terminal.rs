@@ -235,6 +235,23 @@ pub(crate) fn configure_terminal_attention(enabled: bool, detect_idle: bool) {
     crate::terminal::configure_attention(enabled, detect_idle);
 }
 
+/// The ids of the agent profiles whose program a sub-agent start would find.
+#[tauri::command(async)]
+pub(crate) fn installed_agent_profiles(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    let path = crate::terminal::sub_agent_path();
+    Ok(crate::terminal::load_agent_profiles(&app)?
+        .into_iter()
+        .filter(|profile| crate::terminal::resolve_sub_agent_program(&profile.command, path.as_deref()).is_ok())
+        .map(|profile| profile.id)
+        .collect())
+}
+
+/// Takes over the sub-agent defaults the page keeps with the app settings.
+#[tauri::command]
+pub(crate) fn configure_sub_agent_defaults(state: State<'_, crate::agents::defaults::DefaultsState>, defaults: serde_json::Value) {
+    state.set(&defaults);
+}
+
 /// Shows the desktop toast for a terminal that needs attention. The frontend
 /// decides whether to call it (setting on, terminal not in view).
 #[tauri::command]

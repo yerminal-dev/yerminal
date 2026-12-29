@@ -8,7 +8,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{json, Value};
 
+use super::answer;
+use super::defaults::Answers;
 use super::host::AgentHost;
+use super::menus;
 use super::registry::{AgentRecord, AgentRegistry};
 use super::stops::{stop_key, NO_TOOL_NOTE};
 use super::typed::typed_name;
@@ -17,8 +20,11 @@ use super::typed::typed_name;
 #[derive(Default)]
 pub struct Notices {
     opened: Mutex<HashMap<String, Vec<String>>>,
-    /// Sub-agents that wait for a confirmation, and whether their parent was told in a reply.
-    confirming: Mutex<HashMap<String, bool>>,
+    /// Sub-agents that wait for a confirmation: whether their parent was told in a reply, and the
+    /// menu it was told of when the parent may answer it.
+    confirming: Mutex<HashMap<String, (bool, Option<u64>)>>,
+    /// The token and menu each parent last read, to answer it with.
+    read: Mutex<HashMap<String, (String, u64)>>,
 }
 
 impl Notices {
@@ -26,13 +32,24 @@ impl Notices {
         self.opened.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn confirming(&self) -> MutexGuard<'_, HashMap<String, bool>> {
+    fn confirming(&self) -> MutexGuard<'_, HashMap<String, (bool, Option<u64>)>> {
         self.confirming.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn read(&self) -> MutexGuard<'_, HashMap<String, (String, u64)>> {
+        self.read.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The menu of `id` was answered: whatever it shows next is new to its parent.
+    pub(super) fn answered(&self, id: &str) {
+        if let Some(entry) = self.confirming().get_mut(id) {
+            *entry = (true, Some(0));
+        }
     }
 
     /// The sub-agents that wait for a confirmation their parent was not told of in a reply.
     fn unconfirmed(&self) -> Vec<String> {
-        self.confirming().iter().filter(|(_, told)| !**told).map(|(id, _)| id.clone()).collect()
+        self.confirming().iter().filter(|(_, (told, _))| !*told).map(|(id, _)| id.clone()).collect()
     }
 
     fn of(&self, terminal: &str) -> Vec<String> {
@@ -73,24 +90,46 @@ pub fn announce<H: AgentHost>(host: &H, record: &AgentRecord) {
     registry.wake();
 }
 
+/// Whether the parent of `agent` may answer the menu it shows: its fingerprint when it may,
+/// `Some(None)` when the user keeps it, `None` when no menu can be read.
+fn answerable<H: AgentHost>(host: &H, agent: &AgentRecord) -> Option<Option<u64>> {
+    let defaults = host.defaults();
+    if defaults.answers != Answers::Main {
+        return Some(None);
+    }
+    let menu = answer::menu_of(&host.screen(&agent.id)?)?;
+    Some(menus::refusal(&menu, &defaults.asks, &agent.cwd).is_none().then(|| menu.fingerprint()))
+}
+
 /// Notes whether the sub-agent `id` waits for a confirmation in its terminal. The parent is told
-/// once per confirmation, and no longer when it was answered before that.
+/// once per confirmation (and per menu it may answer), and no longer when it was answered before
+/// that.
 pub fn confirm<H: AgentHost>(host: &H, id: &str, confirming: bool) {
     let registry = host.registry();
-    if registry.notices.confirming().contains_key(id) == confirming {
+    let known = registry.notices.confirming().get(id).copied();
+    if !confirming && known.is_none() {
         return;
     }
     let Some(agent) = registry.find(id) else { return };
     if confirming {
-        let line = format!(
-            "{} waits for a confirmation in its terminal that only the user can give. See it with agent_read ({id}).",
-            typed_name(&agent.name)
-        );
+        let read = answerable(host, &agent);
+        if known.is_some_and(|(_, told)| read.is_none_or(|menu| told == menu)) {
+            return;
+        }
+        let menu = read.flatten();
+        let name = typed_name(&agent.name);
+        let line = match menu {
+            Some(_) => format!("{name} waits for an answer you may give. See it with agent_read ({id}), then use agent_answer."),
+            None => format!(
+                "{name} waits for a confirmation in its terminal that only the user can give. See it with agent_read ({id})."
+            ),
+        };
         host.queue_line(&agent.parent, &confirm_key(id), &line);
-        registry.notices.confirming().insert(id.to_owned(), false);
+        registry.notices.confirming().insert(id.to_owned(), (false, menu));
         registry.wake();
     } else {
         registry.notices.confirming().remove(id);
+        registry.notices.read().remove(id);
         host.withdraw_line(&agent.parent, &confirm_key(id));
     }
 }
@@ -100,6 +139,7 @@ pub fn forget<H: AgentHost>(host: &H, caller: &str, record: &AgentRecord) {
     let registry = host.registry();
     let id = &record.id;
     registry.notices.confirming().remove(id);
+    registry.notices.read().remove(id);
     host.withdraw_line(&record.parent, &confirm_key(id));
     host.withdraw_line(&record.parent, &stop_key(id));
     let top = top_of(&registry, caller);
@@ -150,10 +190,14 @@ pub fn attach<H: AgentHost>(host: &H, terminal: &str, mut reply: Value) -> Value
         let Some(agent) = registry.find(&id).filter(|agent| agent.parent == terminal) else { continue };
         host.withdraw_line(terminal, &confirm_key(&id));
         if let Some(told) = registry.notices.confirming().get_mut(&id) {
-            *told = true;
+            told.0 = true;
         }
         if !host.line_typed(terminal, &confirm_key(&id)) {
-            confirming.push(json!({ "id": agent.id, "name": agent.name }));
+            let mut entry = json!({ "id": agent.id, "name": agent.name });
+            if let Some(menu) = answer::offer(host, terminal, &agent) {
+                entry["menu"] = menu;
+            }
+            confirming.push(entry);
         }
     }
     if !confirming.is_empty() {
