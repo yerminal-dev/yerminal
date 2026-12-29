@@ -41,7 +41,7 @@ import { tools, TOOL_GROUPS, type ToolId, type ToolGroupId } from "./features/wo
 import { useToolPanel, SIDEBAR_POPUP_SELECTOR } from "./features/workspace/useToolPanel";
 import { SIDEBAR_CENTER_MIN_PERCENT, sidebarDefaultPercent, sidebarMaxPercent, sidebarMinPercent } from "./features/workspace/sidebarWidth";
 import { WindowTitleBar } from "./shell/WindowTitleBar";
-import { useToast } from "./shell/useToast";
+import { useToast } from "./shell/useToast"; import { useClipboardShortcutFallback } from "./shell/useClipboardShortcutFallback";
 import { ToastNotice } from "./shell/ToastNotice";
 import { TerminalWorkspaceLayout } from "./features/terminal/TerminalWorkspaceLayout";
 import { agentPaneView } from "./features/agents/agentTerminals";
@@ -96,7 +96,7 @@ function App() {
   const terminalsRef = useRef(terminals);
   terminalsRef.current = terminals;
   const [editingTerminalId, setEditingTerminalId] = useState<string | null>(null);
-  const { toast, showToast, dismissToast } = useToast();
+  const { toast, showToast, dismissToast } = useToast(); useClipboardShortcutFallback(showToast);
   const [workspaceFolderRefresh, setWorkspaceFolderRefresh] = useState<{ root: string; path: string; nonce: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);

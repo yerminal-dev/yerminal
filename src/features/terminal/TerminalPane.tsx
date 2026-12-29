@@ -5,6 +5,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { rendererQueue } from "./rendererQueue";
 import { readClipboard, writeClipboard } from "./terminalClipboard";
+import { clipboardShortcutAction, clipboardShortcutTargetAllowed, eligibleClipboardTerminalCount, registerClipboardTerminal } from "./terminalClipboardShortcut";
 import { createTerminalInputQueue } from "./terminalInput";
 import { registerUrlLinks } from "./terminalLinks";
 import { openTerminalOutput, type TerminalOutputAttachment } from "./terminalOutput";
@@ -143,6 +144,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       },
     });
     let disposed = false;
+    const handledShortcutEvents = new WeakSet<KeyboardEvent>();
     const notifyClipboard = (message: string) => {
       (onNoticeRef.current ?? onLinkHintRef.current)?.(message);
     };
@@ -163,29 +165,45 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       }
       if (!(await writeClipboard(selection)) && !disposed) notifyClipboard("Could not copy to the clipboard");
     };
-    // Ctrl+Shift+C / Ctrl+Shift+V: copy / paste. Without this xterm turns Ctrl+Shift+C into ^C and interrupts the running process.
-    terminal.attachCustomKeyEventHandler((event) => {
-      if (event.type !== "keydown" || !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return true;
-      const key = event.key.toLowerCase();
-      if (key === "c" || event.code === "KeyC") {
-        event.preventDefault();
-        void copySelection();
-        return false;
-      }
-      if (key === "v" || event.code === "KeyV") {
-        event.preventDefault();
-        void readClipboard().then((result) => {
-          if (disposed) return;
-          if (!result.ok) {
-            notifyClipboard("The clipboard has no text");
-            return;
-          }
-          terminal.paste(result.text);
-        });
-        return false;
-      }
+    const pasteIntoTerminal = (text: string) => {
+      terminal.paste(text);
+      terminal.focus();
+    };
+    const pasteFromClipboard = () => {
+      void readClipboard().then((result) => {
+        if (disposed) return;
+        if (!result.ok) {
+          notifyClipboard("The clipboard has no text");
+          return;
+        }
+        if (!shortcutAllowed()) {
+          notifyClipboard("Click a terminal first");
+          return;
+        }
+        pasteIntoTerminal(result.text);
+      });
+    };
+    const shortcutAllowed = () => !disposed && visibleRef.current && activeRef.current && interactiveRef.current
+      && (detailRef.current === undefined || detailRef.current === "near");
+    const handleClipboardShortcut = (event: KeyboardEvent) => {
+      const action = clipboardShortcutAction(event);
+      if (!action) return false;
+      if (!shortcutAllowed() || !clipboardShortcutTargetAllowed(event.target, hostRef.current)) return false;
+      if (eligibleClipboardTerminalCount() !== 1) return false;
+      event.preventDefault();
+      if (handledShortcutEvents.has(event)) return true;
+      handledShortcutEvents.add(event);
+      if (action === "copy") void copySelection();
+      else pasteFromClipboard();
       return true;
-    });
+    };
+    const handleWindowKeyDown = (event: KeyboardEvent) => {
+      if (handleClipboardShortcut(event)) event.stopPropagation();
+    };
+    // Ctrl+Shift+C / Ctrl+Shift+V: copy / paste. Without this xterm turns Ctrl+Shift+C into ^C and interrupts the running process.
+    terminal.attachCustomKeyEventHandler((event) => (handleClipboardShortcut(event) ? false : true));
+    window.addEventListener("keydown", handleWindowKeyDown, true);
+    const unregisterClipboardTerminal = registerClipboardTerminal(shortcutAllowed);
     const handleFocus = () => onFocusRef.current(sessionId);
     hostRef.current.addEventListener("focusin", handleFocus);
     // Right-click does nothing: copy is Ctrl+Shift+C, paste is Ctrl+Shift+V (agent TUIs also paste on right-click themselves).
@@ -452,6 +470,8 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       clearTerminalPreview(sessionId);
       if (resizeSyncRef.current === fitAndSchedulePtyResize) resizeSyncRef.current = () => {};
       outputAttachment?.dispose();
+      unregisterClipboardTerminal();
+      window.removeEventListener("keydown", handleWindowKeyDown, true);
       hostRef.current?.removeEventListener("focusin", handleFocus);
       hostRef.current?.removeEventListener("contextmenu", handleContextMenu);
       releaseLegacy();
