@@ -7,7 +7,6 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use crate::terminal::{is_key_hint, is_rule};
 
 mod allow;
-mod edit;
 mod points;
 pub use allow::{choice_refusal, refusal};
 pub use points::touched;
@@ -44,9 +43,9 @@ pub struct Menu {
     pub body: String,
     /// The number of the choice the marker is on.
     pub marked: u8,
-    /// The rows of the screen above the first choice, and the key hint.
+    /// The rows of the screen above the first choice, and from it to the end.
     above: Vec<String>,
-    hint: String,
+    rest: Vec<String>,
 }
 
 /// Where a row of the table looks.
@@ -133,6 +132,10 @@ const HEADERS: [&str; 2] = [
 ];
 /// The menu shows only a part of what it asks about.
 const CUT: [&str; 3] = ["to expand", "… +", "more lines"];
+
+fn indent(row: &str) -> usize {
+    row.len() - row.trim_start_matches(' ').len()
+}
 
 fn unframe(row: &str) -> &str {
     let row = row.trim();
@@ -235,7 +238,7 @@ pub fn read_menu(rows: &[String]) -> Option<Menu> {
         body: body.join("\n"),
         marked,
         above: above[..first].to_vec(),
-        hint: rows[hint].clone(),
+        rest: rows[first..].to_vec(),
     };
     // A permission prompt shows what it asks about besides its question.
     let subject = header.is_some()

@@ -11,12 +11,16 @@ use serde_json::{json, Value};
 use super::answer;
 use super::defaults::Answers;
 use super::host::AgentHost;
+use super::menus;
 use super::registry::{AgentRecord, AgentRegistry};
 use super::stops::{stop_key, NO_TOOL_NOTE};
 use super::typed::typed_name;
 
-/// A token, the menu it was handed out for and when the user had last typed into that terminal.
-type ReadMenu = (String, u64, Option<std::time::Instant>);
+/// When a terminal had last been typed into and had last printed.
+pub(super) type Seen = (Option<std::time::Instant>, Option<std::time::Instant>);
+
+/// A token, the menu it was handed out for and what its terminal had seen by then.
+type ReadMenu = (String, u64, Seen);
 
 /// Opened sub-agents their top terminal was not told of yet: terminal -> ids, oldest first.
 #[derive(Default)]
@@ -100,7 +104,7 @@ fn answerable<H: AgentHost>(host: &H, agent: &AgentRecord) -> Option<Option<u64>
         return Some(None);
     }
     let menu = answer::menu_of(&host.screen(&agent.id)?)?;
-    Some(answer::kept(host, agent, &menu).is_none().then(|| menu.fingerprint()))
+    Some(menus::refusal(&menu, &agent.tool, &defaults.asks, &agent.cwd).is_none().then(|| menu.fingerprint()))
 }
 
 /// Notes whether the sub-agent `id` waits for a confirmation in its terminal. The parent is told
