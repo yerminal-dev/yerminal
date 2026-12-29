@@ -46,8 +46,7 @@
   background: var(--theme-surface);
 }
 .app-shell[data-theme] .code-workspace .editor-file-tab {
-  flex: 0 0 auto;
-  min-width: 168px;
+  min-width: 100px;
   max-width: 220px;
   height: 30px;
   align-items: center;
@@ -66,12 +65,18 @@
 }
 /* Linux: hide the native overlay scrollbar and draw a slim, draggable bar in its own reserved row under the tabs. */
 html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs {
+  height: 30px;
+  flex: 0 0 30px;
   border-bottom: 0;
   padding-bottom: 0;
   scrollbar-width: none;
 }
 html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs::-webkit-scrollbar { display: none; width: 0; height: 0; }
-html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tab { margin-bottom: 0; }
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tab {
+  flex: 0 0 auto;
+  min-width: 168px;
+  margin-bottom: 0;
+}
 html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tab-select { align-self: stretch; }
 .editor-file-tabs-scrollbar { display: none; }
 html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar {
@@ -86,7 +91,12 @@ html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-
   touch-action: none;
   user-select: none;
 }
-html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar[data-overflow="false"] { pointer-events: none; }
+/* Without overflow the row keeps its height but draws no track and takes no pointer events. */
+html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar[data-overflow="false"] {
+  pointer-events: none;
+  background: transparent;
+  border-bottom-color: transparent;
+}
 html[data-platform="linux"] .app-shell[data-theme] .code-workspace .editor-file-tabs-scrollbar[data-overflow="true"] {
   background: color-mix(in srgb, var(--theme-text) 10%, var(--theme-surface));
 }
