@@ -161,16 +161,16 @@ fn leaves_folder(text: &str, folder: &str) -> bool {
             .any(|part| part == "..")
 }
 
-/// Lower case, with the Turkish letters as their nearest ASCII ones (`SİL` and `sil` alike).
+/// Lower case, with the Turkish letters as their nearest ASCII ones (upper and lower case alike).
 fn fold(text: &str) -> String {
     text.chars()
         .map(|c| match c {
-            'İ' | 'I' | 'ı' => 'i',
-            'Ş' | 'ş' => 's',
-            'Ç' | 'ç' => 'c',
-            'Ğ' | 'ğ' => 'g',
-            'Ö' | 'ö' => 'o',
-            'Ü' | 'ü' => 'u',
+            '\u{130}' | 'I' | '\u{131}' => 'i',
+            '\u{15E}' | '\u{15F}' => 's',
+            '\u{C7}' | '\u{E7}' => 'c',
+            '\u{11E}' | '\u{11F}' => 'g',
+            '\u{D6}' | '\u{F6}' => 'o',
+            '\u{DC}' | '\u{FC}' => 'u',
             c => c,
         })
         .flat_map(char::to_lowercase)
