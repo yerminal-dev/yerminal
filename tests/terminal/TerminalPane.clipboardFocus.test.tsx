@@ -193,9 +193,9 @@ describe("terminal clipboard shortcuts", () => {
     input.remove(); textarea.remove(); editor.remove(); modal.remove();
   });
 
-  it("only handles the active, visible, interactive near terminal", async () => {
+  it("only handles the active, visible, interactive near terminal when focus is outside every terminal", async () => {
     for (const props of [{ active: false }, { visible: false }, { interactive: false }, { detail: "far" as const }]) {
-      const { view, onNotice } = mount(props);
+      const { onNotice } = mount(props);
       const event = shortcut("V");
       expect(event.defaultPrevented, JSON.stringify(props)).toBe(false);
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -203,5 +203,49 @@ describe("terminal clipboard shortcuts", () => {
       expect(onNotice).not.toHaveBeenCalled();
       cleanup();
     }
+  });
+
+  it("lets the focused terminal win even when active is false", async () => {
+    const { host } = mount({ active: false });
+    const event = shortcut("V", host);
+    expect(event.defaultPrevented).toBe(true);
+    await waitFor(() => expect(xterm.instance!.paste).toHaveBeenCalledWith("pasted text"));
+  });
+
+  it("routes a button of the dialog that contains the terminal to that terminal", async () => {
+    const view = render(
+      <article role="dialog" aria-modal="true">
+        <button id="dialog-button" type="button">button</button>
+        <TerminalPane sessionId="s1" shell="bash" workingDirectory={null} active visible onFocus={() => {}} onExit={() => {}} />
+      </article>,
+    );
+    const button = view.getByRole("button");
+    const event = shortcut("V", button);
+    expect(event.defaultPrevented).toBe(true);
+    await waitFor(() => expect(xterm.instance!.paste).toHaveBeenCalledWith("pasted text"));
+    expect(xterm.instance!.focus).toHaveBeenCalled();
+  });
+
+  it("a second modal above the terminal dialog blocks the shortcut", async () => {
+    const view = render(
+      <>
+        <article role="dialog" aria-modal="true">
+          <button id="dialog-button" type="button">button</button>
+          <TerminalPane sessionId="s1" shell="bash" workingDirectory={null} active visible onFocus={() => {}} onExit={() => {}} />
+        </article>
+        <section role="alertdialog" aria-modal="true">
+          <button id="confirm" type="button">confirm</button>
+        </section>
+      </>,
+    );
+    const confirm = view.getByRole("button", { name: "confirm" });
+    const outside = shortcut("V", confirm);
+    expect(outside.defaultPrevented).toBe(false);
+    const host = view.container.querySelector(".terminal-fit") as HTMLElement;
+    const inside = shortcut("V", host);
+    // Focus in the terminal still consumes the key, but the modal above blocks paste.
+    expect(inside.defaultPrevented).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(xterm.instance!.paste).not.toHaveBeenCalled();
   });
 });

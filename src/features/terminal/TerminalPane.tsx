@@ -4,8 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { rendererQueue } from "./rendererQueue";
-import { readClipboard, writeClipboard } from "./terminalClipboard";
-import { clipboardShortcutAction, clipboardShortcutTargetAllowed, eligibleClipboardTerminalCount, registerClipboardTerminal } from "./terminalClipboardShortcut";
+import { createTerminalClipboardController } from "./terminalClipboardController";
 import { createTerminalInputQueue } from "./terminalInput";
 import { registerUrlLinks } from "./terminalLinks";
 import { openTerminalOutput, type TerminalOutputAttachment } from "./terminalOutput";
@@ -144,104 +143,15 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       },
     });
     let disposed = false;
-    let inputReady = false;
-    let terminalExited = false;
-    const pendingPastes: string[] = [];
-    let pasteChain: Promise<void> = Promise.resolve();
-    const handledShortcutEvents = new WeakSet<KeyboardEvent>();
-    const notifyClipboard = (message: string) => {
-      (onNoticeRef.current ?? onLinkHintRef.current)?.(message);
-    };
-    const mouseReportingActive = () => {
-      const mode = (terminal as unknown as { modes?: { mouseTrackingMode?: string } }).modes?.mouseTrackingMode;
-      return Boolean(mode && mode !== "none");
-    };
-    const copySelection = async () => {
-      if (disposed) return;
-      if (!terminal.hasSelection()) {
-        notifyClipboard(mouseReportingActive() ? "Nothing selected to copy. Hold Shift while selecting to copy from this program." : "Nothing selected to copy");
-        return;
-      }
-      const selection = terminal.getSelection();
-      if (!selection) {
-        notifyClipboard("Nothing selected to copy");
-        return;
-      }
-      if (!(await writeClipboard(selection)) && !disposed) notifyClipboard("Could not copy to the clipboard");
-    };
-    const pasteIntoTerminal = (text: string) => {
-      terminal.paste(text);
-      terminal.focus();
-    };
-    const flushPendingPastes = () => {
-      if (!inputReady || disposed) return;
-      while (pendingPastes.length > 0) {
-        const text = pendingPastes.shift()!;
-        if (!shortcutAllowed()) {
-          notifyClipboard("Click a terminal first");
-          continue;
-        }
-        if (terminalExited) {
-          notifyClipboard("The terminal has exited");
-          continue;
-        }
-        pasteIntoTerminal(text);
-      }
-    };
-    const enqueuePaste = (text: string) => {
-      if (!text || disposed) return;
-      if (!inputReady) {
-        pendingPastes.push(text);
-        return;
-      }
-      if (!shortcutAllowed()) {
-        notifyClipboard("Click a terminal first");
-        return;
-      }
-      if (terminalExited) {
-        notifyClipboard("The terminal has exited");
-        return;
-      }
-      pasteIntoTerminal(text);
-    };
-    const pasteFromClipboard = () => {
-      pasteChain = pasteChain.then(async () => {
-        if (disposed) return;
-        if (terminalExited) {
-          notifyClipboard("The terminal has exited");
-          return;
-        }
-        const result = await readClipboard();
-        if (disposed) return;
-        if (!result.ok) {
-          notifyClipboard("The clipboard has no text");
-          return;
-        }
-        enqueuePaste(result.text);
-      }).catch(() => {});
-    };
-    const shortcutAllowed = () => !disposed && visibleRef.current && activeRef.current && interactiveRef.current
-      && (detailRef.current === undefined || detailRef.current === "near");
-    const handleClipboardShortcut = (event: KeyboardEvent) => {
-      const action = clipboardShortcutAction(event);
-      if (!action) return false;
-      if (!shortcutAllowed() || !clipboardShortcutTargetAllowed(event.target, hostRef.current)) return false;
-      if (eligibleClipboardTerminalCount() !== 1) return false;
-      event.preventDefault();
-      if (event.repeat) return true;
-      if (handledShortcutEvents.has(event)) return true;
-      handledShortcutEvents.add(event);
-      if (action === "copy") void copySelection();
-      else pasteFromClipboard();
-      return true;
-    };
-    const handleWindowKeyDown = (event: KeyboardEvent) => {
-      if (handleClipboardShortcut(event)) event.stopPropagation();
-    };
-    // Ctrl+Shift+C / Ctrl+Shift+V: copy / paste. Without this xterm turns Ctrl+Shift+C into ^C and interrupts the running process.
-    terminal.attachCustomKeyEventHandler((event) => (handleClipboardShortcut(event) ? false : true));
-    window.addEventListener("keydown", handleWindowKeyDown, true);
-    const unregisterClipboardTerminal = registerClipboardTerminal(shortcutAllowed);
+    const clipboard = createTerminalClipboardController({
+      terminal,
+      host: hostRef.current,
+      isVisible: () => visibleRef.current,
+      isActive: () => activeRef.current,
+      acceptsInput: () => interactiveRef.current && (detailRef.current === undefined || detailRef.current === "near"),
+      notify: (message) => { (onNoticeRef.current ?? onLinkHintRef.current)?.(message); },
+      isDisposed: () => disposed,
+    });
     const handleFocus = () => onFocusRef.current(sessionId);
     hostRef.current.addEventListener("focusin", handleFocus);
     // Right-click does nothing: copy is Ctrl+Shift+C, paste is Ctrl+Shift+V (agent TUIs also paste on right-click themselves).
@@ -370,8 +280,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       if (!isTauri()) {
         terminal.writeln("Desktop runtime required. Launch this workspace with npm run tauri dev.");
         terminal.writeln("Rust and Cargo must be installed to start the Tauri application.");
-        inputReady = true;
-        flushPendingPastes();
+        clipboard.setInputReady();
         return;
       }
       // A hidden host has no size and the fit would read its "100%" width as 100 px, starting the shell about 11 columns wide.
@@ -398,7 +307,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
         sessionId,
         terminal,
         onExit: () => {
-          terminalExited = true;
+          clipboard.markExited();
           terminal.writeln("\r\n[process exited]");
           onExitRef.current(sessionId);
         },
@@ -426,8 +335,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       terminal.onData((data) => {
         void queueInput(data);
       });
-      inputReady = true;
-      flushPendingPastes();
+      clipboard.setInputReady();
       fitAndSchedulePtyResize();
     };
     void initialize().catch((error: unknown) => {
@@ -513,8 +421,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       clearTerminalPreview(sessionId);
       if (resizeSyncRef.current === fitAndSchedulePtyResize) resizeSyncRef.current = () => {};
       outputAttachment?.dispose();
-      unregisterClipboardTerminal();
-      window.removeEventListener("keydown", handleWindowKeyDown, true);
+      clipboard.dispose();
       hostRef.current?.removeEventListener("focusin", handleFocus);
       hostRef.current?.removeEventListener("contextmenu", handleContextMenu);
       releaseLegacy();

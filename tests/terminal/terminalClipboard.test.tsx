@@ -176,13 +176,31 @@ describe("terminal clipboard shortcuts", () => {
     expect(xterm.instance!.paste).not.toHaveBeenCalled();
   });
 
-  it("tells the user when the clipboard is empty or holds no text (plugin error)", async () => {
+  it("tells the user when the clipboard is empty or holds no text (arboard ContentNotAvailable)", async () => {
     const { onNotice } = mount();
-    pluginClipboard.readText.mockRejectedValue(new Error("no text"));
+    pluginClipboard.readText.mockRejectedValue(new Error("The clipboard contents were not available in the requested format or the clipboard is empty."));
     xtermShortcut("V");
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith("The clipboard has no text"));
     expect(webClipboard.readText).toHaveBeenCalled();
     expect(xterm.instance!.paste).not.toHaveBeenCalled();
+  });
+
+  it("tells the user when the clipboard could not be read", async () => {
+    const { onNotice } = mount();
+    pluginClipboard.readText.mockRejectedValue(new Error("The native clipboard is not accessible due to being held by another party."));
+    xtermShortcut("V");
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Could not read the clipboard"));
+    expect(xterm.instance!.paste).not.toHaveBeenCalled();
+  });
+
+  it("treats a missing navigator.clipboard as a failed write", async () => {
+    const { onNotice } = mount();
+    xterm.instance!.hasSelection.mockReturnValue(true);
+    xterm.instance!.getSelection.mockReturnValue("picked");
+    pluginClipboard.writeText.mockRejectedValue(new Error("busy"));
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    xtermShortcut("C");
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Could not copy to the clipboard"));
   });
 
   it("falls back to navigator.clipboard when the plugin fails", async () => {
@@ -202,6 +220,22 @@ describe("terminal clipboard shortcuts", () => {
     expect(xterm.instance!.keyHandler!(event)).toBe(false);
     expect(event.defaultPrevented).toBe(true);
     await waitFor(() => expect(pluginClipboard.writeText).toHaveBeenCalledWith("code copy"));
+  });
+
+  it("uses event.code for a Cyrillic layout but not for a Dvorak Latin letter", async () => {
+    mount();
+    xterm.instance!.hasSelection.mockReturnValue(true);
+    xterm.instance!.getSelection.mockReturnValue("cyrillic copy");
+    const cyrillic = new KeyboardEvent("keydown", { key: "с", code: "KeyC", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
+    expect(xterm.instance!.keyHandler!(cyrillic)).toBe(false);
+    await waitFor(() => expect(pluginClipboard.writeText).toHaveBeenCalledWith("cyrillic copy"));
+    pluginClipboard.writeText.mockClear();
+    // Dvorak: physical KeyC sends Latin "j"; Ctrl+Shift+J must stay free of clipboard handling.
+    const dvorak = new KeyboardEvent("keydown", { key: "J", code: "KeyC", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
+    expect(xterm.instance!.keyHandler!(dvorak)).toBe(true);
+    expect(dvorak.defaultPrevented).toBe(false);
+    expect(pluginClipboard.writeText).not.toHaveBeenCalled();
+    expect(pluginClipboard.readText).not.toHaveBeenCalled();
   });
 
   it("leaves plain Ctrl+C, Ctrl+V and Ctrl+W to the program", () => {
