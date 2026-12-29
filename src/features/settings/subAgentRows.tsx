@@ -13,7 +13,7 @@ const LEVELS: Record<SubAgentLevel, [string, string]> = {
 };
 const ANSWERS: Record<SubAgentAnswers, [string, string]> = {
   you: ["You", "Its questions wait for you in its own terminal."],
-  main: ["Main agent", "The agent that started it answers. What always asks you still comes to you."],
+  main: ["Main agent", "It answers questions and one-time file edits. Commands, folder trust, sign-in and permission changes always come to you."],
   nobody: ["Nobody", "It decides or reports blocked."],
 };
 const ASKS: Record<SubAgentAsk, string> = { delete: "Delete", push: "Push", outside: "Outside the project folder", secrets: "Secrets", paid: "Paid use" };
@@ -49,7 +49,7 @@ export function useSubAgentRows(stored: SubAgentDefaults | undefined, onChange: 
   return [
     row("permission", "Permission level", LEVELS[value.permission][1], <Segmented label="Permission level" values={SUB_AGENT_LEVELS} names={LEVELS} value={value.permission} onChange={(permission) => set({ permission })} />),
     row("answers", "Who answers its questions", ANSWERS[value.answers][1], <Segmented label="Who answers a sub-agent's questions" values={SUB_AGENT_ANSWERS} names={ANSWERS} value={value.answers} onChange={(answers) => set({ answers })} />),
-    row("asks", "Always asks you", "Yerminal tells every sub-agent to stop and ask for these. At Full the tool itself does not enforce it.",
+    row("asks", "Always asks you", "Yerminal tells every sub-agent to stop and ask for these. At Full the tool itself does not enforce it. Questions are matched by words, so a rare wording can be missed.",
       <div className="settings-checks" role="group" aria-label="Always asks you">{SUB_AGENT_ASKS.map((ask) => <label key={ask}><input type="checkbox" checked={value.asks.includes(ask)} onChange={(event) => set({ asks: SUB_AGENT_ASKS.filter((item) => item === ask ? event.currentTarget.checked : value.asks.includes(item)) })} />{ASKS[ask]}</label>)}</div>, true),
     row("tool", "Default tool", "Used when the main agent names no tool.", <select className="settings-select" aria-label="Default tool" value={value.tool} onChange={(event) => set({ tool: event.currentTarget.value, model: "" })}>{listed.map((tool) => {
       const missing = installed !== null && !installed.includes(tool.id);

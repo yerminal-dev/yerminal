@@ -153,7 +153,7 @@ pub fn spawn<H: AgentHost>(host: &H, parent: &str, request: SpawnRequest) -> Res
         None => base,
     };
     let cwd = host.resolve_directory(&wanted).map_err(AgentError::BadRequest)?;
-    let args = command::arguments(&profile, model.as_deref(), flags, &request.task, &defaults.note())?;
+    let args = command::arguments(&profile, model.as_deref(), flags, &request.task, &[&defaults.note(), &defaults.short_note(), ""])?;
     let mut env = command::permission_env(&profile, level);
     env.push((PARENT_ENV.to_owned(), parent.to_owned()));
     let record = AgentRecord {

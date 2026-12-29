@@ -3,12 +3,14 @@
 //! [`menus`] says which menus stay with the user.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use serde_json::{json, Value};
 
 use super::defaults::Answers;
 use super::host::{AgentHost, AnswerStep};
 use super::menus::{self, Menu};
+use super::permission::Level;
 use super::registry::AgentRecord;
 use super::screen::visible_rows;
 use super::AgentError;
@@ -35,6 +37,23 @@ fn shown<H: AgentHost>(host: &H, id: &str) -> Option<Menu> {
     menu_of(&host.screen(id)?)
 }
 
+/// Why the menu of `record` stays with the user; `None` when its parent may answer it. A parent
+/// that is itself a sub-agent below `edits` may answer questions only.
+pub(super) fn kept<H: AgentHost>(
+    host: &H,
+    record: &AgentRecord,
+    menu: &Menu,
+) -> Option<&'static str> {
+    let asks = host.defaults().asks;
+    if let Some(reason) = menus::refusal(menu, &record.tool, &asks, &record.cwd) {
+        return Some(reason);
+    }
+    let parent = host.registry().find(&record.parent);
+    let below = parent.is_some_and(|parent| parent.permission < Level::Edits);
+    (below && menu.kind == menus::Kind::Edit)
+        .then_some("the agent that started it may not change files without asking itself")
+}
+
 /// What `caller` learns of the menu `record` shows: a token and the choices, or why it is left to
 /// the user. `None` when `caller` does not answer for it or no menu is there. Counts as read.
 pub fn offer<H: AgentHost>(host: &H, caller: &str, record: &AgentRecord) -> Option<Value> {
@@ -43,17 +62,28 @@ pub fn offer<H: AgentHost>(host: &H, caller: &str, record: &AgentRecord) -> Opti
         return None;
     }
     let menu = shown(host, &record.id)?;
-    if let Some(reason) = menus::refusal(&menu, &defaults.asks, &record.cwd) {
+    if let Some(reason) = kept(host, record, &menu) {
         return Some(json!({ "left_to_user": reason }));
     }
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let fingerprint = menu.fingerprint();
     let token = format!("{fingerprint:x}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-    host.registry()
-        .notices
-        .read()
-        .insert(record.id.clone(), (token.clone(), fingerprint));
-    let choices: Vec<&str> = menu.choices.iter().map(|c| c.label.as_str()).collect();
+    host.registry().notices.read().insert(
+        record.id.clone(),
+        (token.clone(), fingerprint, typed_at(host, &record.id)),
+    );
+    let edit = menu.kind == menus::Kind::Edit;
+    let choices: Vec<&str> = menu
+        .choices
+        .iter()
+        .map(|c| {
+            if edit {
+                c.full.as_str()
+            } else {
+                c.label.as_str()
+            }
+        })
+        .collect();
     Some(json!({ "token": token, "question": menu.question, "choices": choices }))
 }
 
@@ -62,6 +92,12 @@ pub enum Reply {
     /// A choice as shown, or its number.
     Choice(String),
     Text(String),
+}
+
+/// When the user last typed into `id`: a token read before that is for an earlier menu, even when
+/// the one shown now looks the same.
+fn typed_at<H: AgentHost>(host: &H, id: &str) -> Option<Instant> {
+    host.activity(id).last_input
 }
 
 fn left(reason: &str) -> AgentError {
@@ -94,12 +130,12 @@ pub fn answer<H: AgentHost>(
         ));
     }
     let menu = shown(host, id).ok_or_else(changed)?;
-    if let Some(reason) = menus::refusal(&menu, &defaults.asks, &record.cwd) {
+    if let Some(reason) = kept(host, &record, &menu) {
         return Err(left(reason));
     }
     let read = registry.notices.read().get(id).cloned();
     let fingerprint = menu.fingerprint();
-    if read != Some((token.to_owned(), fingerprint)) {
+    if read != Some((token.to_owned(), fingerprint, typed_at(host, id))) {
         return Err(changed());
     }
     let (choice, text) = match reply {
@@ -108,11 +144,11 @@ pub fn answer<H: AgentHost>(
             let found = menu
                 .choices
                 .iter()
-                .find(|c| c.label == wanted || c.number.to_string() == wanted);
+                .find(|c| c.label == wanted || c.full == wanted || c.number.to_string() == wanted);
             let choice = found
                 .ok_or_else(|| AgentError::BadRequest("The menu has no such choice".to_owned()))?;
-            if menus::is_lasting(&choice.label) {
-                return Err(left("that choice grants more than this one time"));
+            if let Some(reason) = menus::choice_refusal(&menu, choice) {
+                return Err(left(reason));
             }
             (choice, None)
         }
@@ -145,10 +181,12 @@ pub fn answer<H: AgentHost>(
     };
     let label = choice.label.clone();
     let body = menu.body_fingerprint();
+    let number = choice.number;
     let same = move |source: &ScreenSource, step: AnswerStep| {
         menu_of(source).is_some_and(|now| match step {
             AnswerStep::Key => now.fingerprint() == fingerprint,
-            AnswerStep::Text => now.body_fingerprint() == body,
+            // Enter only while the marker is on the choice that takes the text.
+            AnswerStep::Text => now.body_fingerprint() == body && now.marked == number,
         })
     };
     registry.notices.read().remove(id);

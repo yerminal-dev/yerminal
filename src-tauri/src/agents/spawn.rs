@@ -64,18 +64,21 @@ pub fn command_line_length(executable: &str, args: &[String]) -> usize {
 }
 
 /// The arguments to append to the profile's for `task`: the task argument, checked against the
-/// command-line limit of `executable` together with `profile_args`.
-pub fn task_args(executable: &str, profile_args: &[String], task: &str, note: &str) -> Result<Vec<String>, TaskError> {
+/// command-line limit of `executable` together with `profile_args`. The notes are tried in order
+/// (the last may be empty), so a note never refuses a task that fits without it.
+pub fn task_args(executable: &str, profile_args: &[String], task: &str, notes: &[&str]) -> Result<Vec<String>, TaskError> {
     let batch = is_batch(executable);
-    let argument = task_argument(task, note, batch)?;
-    let mut all = profile_args.to_vec();
-    all.push(argument);
-    let length = command_line_length(executable, &all);
     let limit = if batch { BATCH_LINE_LIMIT } else { PROGRAM_LINE_LIMIT };
-    if length > limit {
-        return Err(TaskError::TooLong { length, limit });
+    let mut longest = 0;
+    for note in notes {
+        let mut all = profile_args.to_vec();
+        all.push(task_argument(task, note, batch)?);
+        longest = command_line_length(executable, &all);
+        if longest <= limit {
+            return Ok(all.split_off(profile_args.len()));
+        }
     }
-    Ok(all.split_off(profile_args.len()))
+    Err(TaskError::TooLong { length: longest, limit })
 }
 
 /// A display name: given one cleaned to a single line, or the first words of the task. At most
@@ -96,6 +99,17 @@ pub fn display_name(name: Option<&str>, task: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_never_refuses_a_task_that_fits_without_it() {
+        let note = "(a note of the user's rules that is long)";
+        let fits = |units: usize, notes: &[&str]| task_args("claude.cmd", &[], &"x".repeat(units), notes).map(|args| args[0].clone());
+        let most = (1..BATCH_LINE_LIMIT).rev().find(|&units| fits(units, &[""]).is_ok()).unwrap();
+        assert!(fits(most, &[note]).is_err());
+        let bare = fits(most, &[note, "(short)", ""]).unwrap();
+        assert!(!bare.contains(note) && !bare.contains("(short)"));
+        assert!(fits(most - 10, &[note, "(short)", ""]).unwrap().contains("(short)"));
+    }
 
     #[test]
     fn the_task_becomes_one_line_with_the_note() {
@@ -143,20 +157,20 @@ mod tests {
 
     #[test]
     fn the_task_is_appended_after_the_profile_arguments() {
-        let args = task_args("claude.exe", &["--model".into(), "x".into()], "do it", "").unwrap();
+        let args = task_args("claude.exe", &["--model".into(), "x".into()], "do it", &[""]).unwrap();
         assert_eq!(args, vec![format!("do it {REPORT_NOTE}")]);
     }
 
     #[test]
     fn the_limit_depends_on_the_program_kind() {
         let task = "a".repeat(9_000);
-        match task_args("claude.cmd", &[], &task, "") {
+        match task_args("claude.cmd", &[], &task, &[""]) {
             Err(TaskError::TooLong { limit, .. }) => assert_eq!(limit, BATCH_LINE_LIMIT),
             other => panic!("{other:?}"),
         }
-        assert!(task_args("claude.exe", &[], &task, "").is_ok());
+        assert!(task_args("claude.exe", &[], &task, &[""]).is_ok());
         let huge = "a".repeat(31_000);
-        assert!(matches!(task_args("claude.exe", &[], &huge, ""), Err(TaskError::TooLong { limit: PROGRAM_LINE_LIMIT, .. })));
+        assert!(matches!(task_args("claude.exe", &[], &huge, &[""]), Err(TaskError::TooLong { limit: PROGRAM_LINE_LIMIT, .. })));
     }
 
     #[test]
@@ -169,7 +183,7 @@ mod tests {
     #[test]
     fn a_prompt_flag_task_keeps_quotes_and_percent_safe_in_a_batch_shim() {
         let flags = vec!["--prompt".to_owned()];
-        let args = task_args(r"C:\npm\opencode.cmd", &flags, r#"print "100%" & run %PATH%"#, "").unwrap();
+        let args = task_args(r"C:\npm\opencode.cmd", &flags, r#"print "100%" & run %PATH%"#, &[""]).unwrap();
         assert_eq!(args, vec![format!("print '100 percent ' & run percent PATH percent {REPORT_NOTE}")]);
         assert!(!args[0].contains('"') && !args[0].contains('%'), "{args:?}");
     }

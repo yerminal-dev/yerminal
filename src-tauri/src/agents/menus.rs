@@ -1,13 +1,15 @@
-//! What a sub-agent's menu is about, to decide whether the agent that started it may answer. One
-//! table ([`KINDS`]) and the word lists of [`points`] say so; whatever they do not know stays with
-//! the user. The words cannot see what a script does: they only read the menu.
+//! What a sub-agent's menu is about, to decide whether the agent that started it may answer. A
+//! table ([`KINDS`]) names the kind; [`allow`] holds the short list of what may be answered and
+//! everything else stays with the user.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use super::defaults::Point;
 use crate::terminal::{is_key_hint, is_rule};
 
+mod allow;
+mod edit;
 mod points;
+pub use allow::{choice_refusal, refusal};
 pub use points::touched;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +29,10 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
     pub number: u8,
+    /// The first line of the choice.
     pub label: String,
+    /// The label with the lines it wraps onto (or its description) joined.
+    pub full: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +42,11 @@ pub struct Menu {
     pub choices: Vec<Choice>,
     /// Everything the menu shows apart from the choices.
     pub body: String,
+    /// The number of the choice the marker is on.
+    pub marked: u8,
+    /// The rows of the screen above the first choice, and the key hint.
+    above: Vec<String>,
+    hint: String,
 }
 
 /// Where a row of the table looks.
@@ -123,31 +133,6 @@ const HEADERS: [&str; 2] = [
 ];
 /// The menu shows only a part of what it asks about.
 const CUT: [&str; 3] = ["to expand", "… +", "more lines"];
-/// Code given in place of a command name cannot be judged by its words.
-const HIDDEN: [&str; 11] = [
-    " -c ",
-    " -e ",
-    "eval ",
-    "base64",
-    "| sh",
-    "| bash",
-    "|sh",
-    "powershell",
-    "xargs",
-    "$(",
-    "`",
-];
-/// Choices that grant more than this one time.
-const LASTING: [&str; 8] = [
-    "don't ask",
-    "don’t ask",
-    "always",
-    "allow all",
-    "this session",
-    "shift+tab",
-    "auto-approve",
-    "remember",
-];
 
 fn unframe(row: &str) -> &str {
     let row = row.trim();
@@ -177,11 +162,11 @@ fn border(row: &str) -> bool {
 }
 
 /// The choices `1..n` that end last above the hint, with exactly one marked, and their rows.
-fn choices(rows: &[String]) -> Option<(Vec<Choice>, Vec<usize>)> {
+fn choices(rows: &[String]) -> Option<(Vec<Choice>, Vec<usize>, u8)> {
     let first = rows
         .iter()
         .rposition(|row| option(row).is_some_and(|(_, n, _)| n == 1))?;
-    let (mut found, mut at, mut marked) = (Vec::new(), Vec::new(), 0);
+    let (mut found, mut at, mut marked, mut on) = (Vec::new(), Vec::new(), 0, 0);
     for (index, row) in rows.iter().enumerate().skip(first) {
         let Some((mark, number, label)) = option(row) else {
             continue;
@@ -189,14 +174,25 @@ fn choices(rows: &[String]) -> Option<(Vec<Choice>, Vec<usize>)> {
         if usize::from(number) != found.len() + 1 {
             return None;
         }
-        marked += usize::from(mark);
+        if mark {
+            (marked, on) = (marked + 1, number);
+        }
+        let mut full = label.to_owned();
+        for row in &rows[index + 1..] {
+            if unframe(row).is_empty() || option(row).is_some() || is_rule(row) {
+                break;
+            }
+            full.push(' ');
+            full.push_str(unframe(row));
+        }
         found.push(Choice {
             number,
             label: label.to_owned(),
+            full,
         });
         at.push(index);
     }
-    (found.len() > 1 && marked == 1).then_some((found, at))
+    (found.len() > 1 && marked == 1).then_some((found, at, on))
 }
 
 /// The menu at the end of the screen `rows`; `None` when no key hint ends it.
@@ -209,14 +205,15 @@ pub fn read_menu(rows: &[String]) -> Option<Menu> {
         .take(3)
         .find(|&row| is_key_hint(&rows[row]))?;
     let above = &rows[..hint];
-    let (choices, chosen) = choices(above).unwrap_or_default();
+    let (choices, chosen, marked) = choices(above).unwrap_or_default();
     let first = chosen.first().copied().unwrap_or(hint);
     let header = above[..first].iter().rposition(|row| {
         let row = unframe(row).to_lowercase();
         HEADERS.iter().any(|header| row.contains(header))
     });
     let rule = above[..first].iter().rposition(|row| border(row));
-    let start = header.or(rule.map(|at| at + 1));
+    // The higher of the two, so neither one inside what is shown hides the text above it.
+    let start = header.into_iter().chain(rule.map(|at| at + 1)).min();
     let body: Vec<&str> = (start.unwrap_or(0)..hint)
         .filter(|row| !chosen.contains(row))
         .map(|row| unframe(&rows[row]))
@@ -236,6 +233,9 @@ pub fn read_menu(rows: &[String]) -> Option<Menu> {
         question,
         choices,
         body: body.join("\n"),
+        marked,
+        above: above[..first].to_vec(),
+        hint: rows[hint].clone(),
     };
     // A permission prompt shows what it asks about besides its question.
     let subject = header.is_some()
@@ -281,40 +281,6 @@ fn kind_of(menu: &Menu, hint: &str, bounded: bool) -> Kind {
         }
     }
     Kind::Unknown
-}
-
-/// Whether choosing `label` grants more than this one time.
-pub fn is_lasting(label: &str) -> bool {
-    let label = label.to_lowercase();
-    LASTING.iter().any(|words| label.contains(words))
-}
-
-/// Why `menu` is left to the user; `None` when the agent that started the sub-agent may answer.
-pub fn refusal(menu: &Menu, asks: &[Point], folder: &str) -> Option<&'static str> {
-    match menu.kind {
-        Kind::Trust => return Some("it asks to trust a folder or repository"),
-        Kind::SignIn => return Some("it is about signing in"),
-        Kind::PermissionMode => return Some("it is about permissions"),
-        Kind::Unknown => return Some("this kind of menu is not recognised"),
-        Kind::Command | Kind::Edit | Kind::Question => {}
-    }
-    let mut text = menu.body.clone();
-    for choice in menu
-        .choices
-        .iter()
-        .filter(|choice| !is_lasting(&choice.label))
-    {
-        text.push('\n');
-        text.push_str(&choice.label);
-    }
-    if touched(&text, asks, folder).is_some() {
-        return Some("it touches something the user always wants to be asked about");
-    }
-    let spaced = format!(" {} ", menu.body.to_lowercase().replace('\n', " "));
-    let hidden = !asks.is_empty()
-        && menu.kind == Kind::Command
-        && HIDDEN.iter().any(|code| spaced.contains(code));
-    hidden.then_some("its command holds code that cannot be judged")
 }
 
 impl Menu {

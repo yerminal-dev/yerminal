@@ -130,6 +130,16 @@ impl SubAgentDefaults {
         }
     }
 
+    /// [`Self::note`] in as few words as say it, for a task near the command-line limit.
+    pub fn short_note(&self) -> String {
+        let points: Vec<&str> = self.asks.iter().map(|p| p.id()).collect();
+        match self.answers {
+            Answers::Nobody => "(No questions; report blocked.)".to_owned(),
+            _ if points.is_empty() => String::new(),
+            _ => format!("(Ask first: {}.)", points.join(", ")),
+        }
+    }
+
     /// The sentence every sub-agent task carries: the checked points and the question rule.
     pub fn note(&self) -> String {
         let acts: Vec<&str> = self.asks.iter().map(|p| p.act()).collect();

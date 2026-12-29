@@ -213,14 +213,23 @@ It may also have `previous_report` (the report from before the newest `agent_sen
   task carries one sentence naming the checked points and who answers questions.
 - When the user set "Main agent", `agent_read` of a direct sub-agent that shows a menu, and the
   `needs_confirmation` entry of it, hold `menu`: `{"token", "question", "choices"}`, or
-  `{"left_to_user"}`. `agent_answer` needs the token of the menu shown now. Menus about folder or
-  repository trust, signing in or permissions, choices that grant more than once, menus that touch a
-  checked point and menus that are not recognised stay with the user. The points are recognised by
-  the words of the menu, so what a script does is not seen.
+  `{"left_to_user"}`. `agent_answer` needs the token of the menu shown now; a token read before
+  the user last typed into that terminal is no longer good. Only two kinds of menu can be
+  answered; everything else, commands above all, stays with the user:
+  - A file edit of Claude Code or Codex, with the one-time choice as that tool labels it (`Yes` or
+    `No`; `Yes, proceed (y)` or `No, and tell Codex what to do differently (esc)`). The path, the
+    changed lines and the question must all be on the screen. The file must be inside the
+    sub-agent's folder and outside the settings folders of agents and git. With deleting checked,
+    an edit that may remove or empty a file is refused. A parent that is itself a sub-agent below
+    the level `edits` cannot answer edits.
+  - The question menu of Claude Code's own question to the user. One that mentions a checked point
+    (by English and some Turkish words) is refused. This is a help, not a guarantee: a rare wording
+    can be missed. Text is entered only while the marker is on the text choice.
 - `agent_spawn` starts the agent profile in a new terminal with the task as its first prompt, as
-  one line, followed by a note to call `agent_report` when done. A task that would make the command
-  line too long (8000 characters for a `.cmd`/`.bat` shim, 30000 otherwise) fails with
-  `task_too_long`; an unknown profile with `unknown_profile`; a terminal that already runs
+  one line, followed by the user's rules for sub-agents and a note to call `agent_report` when
+  done. The rules are shortened, or left out, for a task that would not fit with them. A task that
+  would still make the command line too long (8000 characters for a `.cmd`/`.bat` shim, 30000
+  otherwise) fails with `task_too_long`; an unknown profile with `unknown_profile`; a terminal that already runs
   `max_live_per_parent` sub-agents (`[limits]`, default 16) with `limit_reached` (exited ones do not
   count).
 - On Linux and macOS the sub-agent starts without a shell, so the app asks the user's shell for its

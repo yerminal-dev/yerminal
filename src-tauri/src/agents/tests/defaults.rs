@@ -204,14 +204,18 @@ fn the_task_note_names_the_checked_points_and_the_question_rule() {
 }
 
 #[test]
-fn the_note_counts_toward_the_command_line_limit() {
+fn the_note_gives_way_to_a_task_near_the_command_line_limit() {
     let host = with_defaults(json!({}));
-    let request = SpawnRequest {
+    let request = |length: usize| SpawnRequest {
         tool: Some("cmdtool".into()),
-        ..task(&"a".repeat(7_800))
+        ..task(&"a".repeat(length))
     };
+    // Room for the short note, then for none.
+    for length in [7_700, 7_820] {
+        service::spawn(&host, PARENT, request(length)).unwrap();
+    }
     assert!(matches!(
-        service::spawn(&host, PARENT, request),
+        service::spawn(&host, PARENT, request(7_990)),
         Err(AgentError::TaskTooLong(_))
     ));
     assert!(matches!(

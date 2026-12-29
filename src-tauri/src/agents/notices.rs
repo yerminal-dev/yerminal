@@ -11,10 +11,12 @@ use serde_json::{json, Value};
 use super::answer;
 use super::defaults::Answers;
 use super::host::AgentHost;
-use super::menus;
 use super::registry::{AgentRecord, AgentRegistry};
 use super::stops::{stop_key, NO_TOOL_NOTE};
 use super::typed::typed_name;
+
+/// A token, the menu it was handed out for and when the user had last typed into that terminal.
+type ReadMenu = (String, u64, Option<std::time::Instant>);
 
 /// Opened sub-agents their top terminal was not told of yet: terminal -> ids, oldest first.
 #[derive(Default)]
@@ -24,7 +26,7 @@ pub struct Notices {
     /// menu it was told of when the parent may answer it.
     confirming: Mutex<HashMap<String, (bool, Option<u64>)>>,
     /// The token and menu each parent last read, to answer it with.
-    read: Mutex<HashMap<String, (String, u64)>>,
+    read: Mutex<HashMap<String, ReadMenu>>,
 }
 
 impl Notices {
@@ -36,7 +38,7 @@ impl Notices {
         self.confirming.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn read(&self) -> MutexGuard<'_, HashMap<String, (String, u64)>> {
+    pub(super) fn read(&self) -> MutexGuard<'_, HashMap<String, ReadMenu>> {
         self.read.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -98,7 +100,7 @@ fn answerable<H: AgentHost>(host: &H, agent: &AgentRecord) -> Option<Option<u64>
         return Some(None);
     }
     let menu = answer::menu_of(&host.screen(&agent.id)?)?;
-    Some(menus::refusal(&menu, &defaults.asks, &agent.cwd).is_none().then(|| menu.fingerprint()))
+    Some(answer::kept(host, agent, &menu).is_none().then(|| menu.fingerprint()))
 }
 
 /// Notes whether the sub-agent `id` waits for a confirmation in its terminal. The parent is told
