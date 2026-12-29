@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -380,6 +380,38 @@ describe("clicking a terminal group name in the sidebar renames it", () => {
     expect(nameButton("Alpha")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Rename terminal group Beta" })).not.toBeInTheDocument();
     expect(onRenameTerminalGroup).not.toHaveBeenCalled();
+  });
+
+  it("saves once on an outside pointerdown that takes no focus while the click still does its job", async () => {
+    const onRenameTerminalGroup = vi.fn();
+    const alpha = terminalGroup("group-alpha", "Alpha");
+    const beta = terminalGroup("group-beta", "Beta");
+    render(<TerminalsSidebar {...sidebarProps([alpha, beta], "group-alpha", onRenameTerminalGroup)} />);
+    const user = userEvent.setup();
+
+    await user.click(nameButton("Alpha"));
+    await user.clear(groupInput("Alpha"));
+    await user.type(groupInput("Alpha"), "Alpha outside");
+    const outside = document.createElement("button");
+    const outsideClick = vi.fn();
+    outside.addEventListener("click", outsideClick);
+    document.body.appendChild(outside);
+    try {
+      let callsAfterPointerDown = 0;
+      act(() => {
+        outside.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        callsAfterPointerDown = onRenameTerminalGroup.mock.calls.length;
+      });
+      expect(callsAfterPointerDown).toBe(1);
+      expect(onRenameTerminalGroup).toHaveBeenCalledTimes(1);
+      expect(onRenameTerminalGroup).toHaveBeenCalledWith("workspace-1", "group-alpha", "Alpha outside");
+      expect(screen.queryByRole("textbox", { name: /^New name for terminal group / })).not.toBeInTheDocument();
+      fireEvent.click(outside);
+      expect(outsideClick).toHaveBeenCalledTimes(1);
+      expect(onRenameTerminalGroup).toHaveBeenCalledTimes(1);
+    } finally {
+      outside.remove();
+    }
   });
 
   it("closing a group from its menu while the field is open leaves the remaining group usable", async () => {
