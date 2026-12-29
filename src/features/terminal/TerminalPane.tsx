@@ -294,6 +294,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
           await invoke("create_terminal", { sessionId, shell, workingDirectory, cols: initialSize.cols, rows: initialSize.rows });
         }
       } catch (error) {
+        clipboard.markFailedToStart();
         terminal.writeln(`\r\n[terminal start error: ${String(error)}]`);
         onExitRef.current(sessionId);
         return;
@@ -339,6 +340,7 @@ export function TerminalPane({ sessionId, shell, profileId, workingDirectory, ac
       fitAndSchedulePtyResize();
     };
     void initialize().catch((error: unknown) => {
+      clipboard.markFailedToStart();
       terminal.writeln(`\r\n[terminal initialization error: ${String(error)}]`);
     });
 
