@@ -312,3 +312,50 @@ fn a_menu_that_looks_the_same_after_the_user_typed_needs_a_new_token() {
     assert!(reply.is_err(), "{reply:?}");
     assert!(answer::answer(&host, PARENT, &id, &token(), Reply::Choice("1".into())).is_ok());
 }
+
+#[test]
+fn two_answers_at_once_with_one_token_type_once() {
+    for _ in 0..500 {
+        let host = host();
+        let id = spawn(&host, "t");
+        host.set_screen(
+            &id,
+            &QUESTION.replace("RULE", RULE).replace('\n', "\r\n"),
+            120,
+            40,
+        );
+        let menu = service::read(&host, PARENT, &id, None).unwrap()["menu"].clone();
+        let token = menu["token"].as_str().unwrap();
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    start.wait();
+                    let _ = answer::answer(&host, PARENT, &id, token, Reply::Choice("1".into()));
+                });
+            }
+        });
+        assert_eq!(host.state().answers.len(), 1);
+    }
+}
+
+#[test]
+fn a_phrase_wrapped_over_lines_is_still_recognised() {
+    for wrapped in [
+        "git reset\n --hard",
+        "git\n clean",
+        "satın\n al",
+        "yok\n   ed",
+    ] {
+        let question = QUESTION.replace("Tea or coffee?", &format!("Shall I {wrapped}?"));
+        let under = QUESTION.replace("Go with tea.", &format!("Then {wrapped}."));
+        let choice = QUESTION.replace(
+            "2. Coffee",
+            &format!("2. {}", wrapped.replace('\n', "\n    ")),
+        );
+        let title = QUESTION.replace("☐ Drink", &format!("☐ {wrapped}"));
+        for screen in [question, under, choice, title] {
+            assert!(!attack(&screen, "1"), "{screen}");
+        }
+    }
+}

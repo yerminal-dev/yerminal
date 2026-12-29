@@ -181,13 +181,17 @@ fn fold(text: &str) -> String {
 /// The first of the checked points `text` touches.
 pub fn touched(text: &str, asks: &[Point], folder: &str) -> Option<Point> {
     let folded = fold(text);
+    // A phrase may be wrapped over two lines: also read with every run of blanks as one space.
+    let joined = folded.split_whitespace().collect::<Vec<_>>().join(" ");
     let lower = text.to_lowercase();
     asks.iter().copied().find(|point| {
         let words = POINT_WORDS
             .iter()
             .filter(|(p, _)| p == point)
             .flat_map(|(_, words)| words.iter());
-        words.into_iter().any(|word| word_start(&folded, word))
+        words
+            .into_iter()
+            .any(|word| word_start(&folded, word) || word_start(&joined, word))
             || (*point == Point::Outside && leaves_folder(&lower, folder))
     })
 }
