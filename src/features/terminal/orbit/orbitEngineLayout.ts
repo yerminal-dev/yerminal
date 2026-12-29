@@ -1,6 +1,7 @@
 import type { OrbitNode, OrbitSize } from "./orbitTypes";
-import { gapAngle, RING_CAP } from "./orbitEngineGeom";
-import { collectGroups, type HubGroup } from "./orbitEngineHub";
+import { gapAngle, GAP, RING_CAP } from "./orbitEngineGeom";
+import { collectGroups, layoutGroupCards, type HubGroup } from "./orbitEngineHub";
+import { satOutwardAngle } from "./orbitEngineFit";
 
 export type NodeState = {
   node: OrbitNode;
@@ -12,6 +13,9 @@ export type NodeState = {
   satParentId?: string;
   satAngle: number;
   returning: boolean;
+  transit?: boolean;
+  stall?: number;
+  stallDist?: number;
   x?: number;
   y?: number;
   prevTx?: number;
@@ -57,8 +61,15 @@ export function computeLayout(states: Map<string, NodeState>, runtime: LayoutRun
   const grouped = collectGroups([...states.values()].map((st) => ({ id: st.node.id, satellite: satellite.get(st.node.id) ?? false, groupId: st.node.groupId })));
   if (grouped.hubsActive) {
     const present = new Set(grouped.groups.map((group) => group.id));
-    runtime.groupOrder = runtime.groupOrder.filter((id) => present.has(id));
-    for (const group of grouped.groups) if (!runtime.groupOrder.includes(group.id)) runtime.groupOrder.push(group.id);
+    const added = grouped.groups.map((g) => g.id).filter((id) => !runtime.groupOrder.includes(id));
+    let addIdx = 0;
+    const nextOrder: string[] = [];
+    for (const id of runtime.groupOrder) {
+      if (present.has(id)) nextOrder.push(id);
+      else if (addIdx < added.length) nextOrder.push(added[addIdx++]!);
+    }
+    while (addIdx < added.length) nextOrder.push(added[addIdx++]!);
+    runtime.groupOrder = nextOrder;
     const byId = new Map(grouped.groups.map((group) => [group.id, group]));
     grouped.groups = runtime.groupOrder.map((id) => byId.get(id)!).filter(Boolean);
   } else runtime.groupOrder = [];
@@ -95,6 +106,34 @@ export function assignLayout(states: Map<string, NodeState>, orbitPhase: number,
           if (other?.ring === ring && other.hasAngle) angles.push(other.angle);
         }
         st.angle = gapAngle(angles, orbitPhase + 0.15 + ring * 0.2); st.hasAngle = true;
+      }
+    }
+  }
+  if (info.hubsActive) {
+    const byParent = new Map<string, string[]>();
+    for (const [id, sat] of info.satellite) {
+      if (!sat) continue;
+      const p = info.parent.get(id);
+      if (!p) continue;
+      let list = byParent.get(p);
+      if (!list) { list = []; byParent.set(p, list); }
+      list.push(id);
+    }
+    for (const group of info.groups) {
+      const cards = group.mainIds.map((id) => { const st = states.get(id)!; return { id, width: st.size.width, height: st.size.height }; });
+      const layout = layoutGroupCards(cards, GAP + 0.25, undefined, 0);
+      for (const mainId of group.mainIds) {
+        const kids = byParent.get(mainId);
+        if (!kids) continue;
+        kids.sort();
+        const off = layout.offsets.get(mainId);
+        const outAngle = off ? Math.atan2(off.y, off.x) : 0;
+        for (let i = 0; i < kids.length; i += 1) {
+          const st = states.get(kids[i]!);
+          if (!st || st.satParentId === mainId) continue;
+          st.satParentId = mainId;
+          st.satAngle = satOutwardAngle(outAngle, i, kids.length);
+        }
       }
     }
   }

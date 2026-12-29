@@ -1,10 +1,10 @@
 import type { OrbitDrag, OrbitEngine, OrbitFrame, OrbitNode, OrbitPoint, OrbitSize, OrbitSpeed } from "./orbitTypes";
 import { ORBIT_HUB_SIZE } from "./orbitTypes";
-import { alphaFor, clampToBounds, CORE, CTRL_H, CTRL_W, Entry, freeAt, freeSpot, GAP, hasConflict, MAX_STEP, MARGIN, MIN_SCALE, ringRadii, solveEntries, SPEED } from "./orbitEngineGeom";
-import { GroupLayout, controlsClear, hubOrbit, layoutGroupCards, nearestGapAngle, ownershipConflict, placeHubOnOrbit, resolveHubCollisions, shortestAngle, type GroupCard, type HubBox } from "./orbitEngineHub";
+import { alphaFor, clampToBounds, CORE, CTRL_H, CTRL_W, Entry, freeAt, freeSpot, GAP, gapAngle, hasConflict, MAX_STEP, MARGIN, MIN_SCALE, ringRadii, solveEntries, SPEED } from "./orbitEngineGeom";
+import { GroupLayout, controlsClear, hubOrbit, layoutGroupCards, ownershipConflict, placeHubOnOrbit, resolveHubCollisions, shortestAngle, steerAround, type GroupCard, type HubBox } from "./orbitEngineHub";
 import { assignLayout as assignLayoutInfo, type LayoutInfo, type LayoutRuntime, type NodeState } from "./orbitEngineLayout";
+import { buildSatBoxes, computeHubFitSearch, controlPenalty, groupRects, growFitSearch, limitMove, markTransitCards, shouldBreakStall, stepHubCard, updateHubSettle, type Fit } from "./orbitEngineFit";
 type HubState = { offset: number; x?: number; y?: number };
-type Fit = { compact: boolean; scale: number; content: OrbitSize };
 export function createOrbitEngine(): OrbitEngine {
   let stage: OrbitSize = { width: 1200, height: 760 };
   let states = new Map<string, NodeState>(), hubStates = new Map<string, HubState>();
@@ -12,7 +12,7 @@ export function createOrbitEngine(): OrbitEngine {
   let content: OrbitSize = { ...stage };
   const layoutCache = new Map<string, GroupLayout>(), orbitCache = new Map<string, { rx: number; ry: number }>();
   const layoutRuntime: LayoutRuntime = { groupOrder: [] };
-  let hubsNeedSettle = false, hubResidual = Infinity, hubStable = 0, hubsLag = false;
+  let hubsNeedSettle = false, hubResidual = Infinity, hubStable = 0, hubsLag = false, needsTransitCheck = false, forceTransit = false;
   function satRef(): OrbitSize | null { for (const st of states.values()) if (st.node.satellite) return st.size; return null; }
   function effSize(st: NodeState, compact: boolean, ref: OrbitSize | null): OrbitSize { return !compact || st.node.satellite ? st.size : (ref ?? { width: 164, height: 103 }); }
   function groupCards(group: { id: string; mainIds: string[] }, compact: boolean, ref: OrbitSize | null): { cards: GroupCard[]; sig: string } {
@@ -30,16 +30,20 @@ export function createOrbitEngine(): OrbitEngine {
   function layoutFor(group: { id: string; mainIds: string[] }, compact: boolean, ref: OrbitSize | null, angle: number): GroupLayout {
     const { cards, sig } = groupCards(group, compact, ref); return layoutForCards(group.id, cards, sig, angle);
   }
-  function hubRects(layout: GroupLayout, scaleValue: number): { left: number; top: number }[] {
-    const rects = [{ left: (-ORBIT_HUB_SIZE.width * scaleValue) / 2, top: (-ORBIT_HUB_SIZE.height * scaleValue) / 2 }];
-    for (const p of layout.placed) rects.push({ left: (p.x - p.hw) * scaleValue, top: (p.y - p.hh) * scaleValue });
-    return rects;
+  function satBoxesFor(group: { id: string; mainIds: string[] }, layout: GroupLayout, info: LayoutInfo, compact: boolean, ref: OrbitSize | null, angle: number) {
+    return buildSatBoxes(group, layout, info, states, compact, ref, angle, effSize, offsetFor);
+  }
+  function hubRects(group: { id: string; mainIds: string[] }, layout: GroupLayout, info: LayoutInfo, compact: boolean, ref: OrbitSize | null, angle: number, scaleValue: number): { left: number; top: number }[] {
+    return groupRects(layout, satBoxesFor(group, layout, info, compact, ref, angle), scaleValue);
   }
   function orbitFor(info: LayoutInfo, compact: boolean, scaleValue: number, area: OrbitSize, ref: OrbitSize | null): { rx: number; ry: number } {
     const prepared = info.groups.map((group) => ({ group, ...groupCards(group, compact, ref) }));
     const key = `${compact ? 1 : 0}|${Math.round(scaleValue * 1e4)}|${Math.round(area.width * 10)}x${Math.round(area.height * 10)}|${prepared.map((p) => `${p.group.id}:${p.sig}`).join("\u0002")}`;
     const hit = orbitCache.get(key); if (hit) return hit;
-    const orbit = hubOrbit(area, prepared.map((p) => ({ layoutAt: (angle: number) => layoutForCards(p.group.id, p.cards, p.sig, angle) })), scaleValue, MARGIN);
+    const orbit = hubOrbit(area, prepared.map((p) => ({
+      layoutAt: (angle: number) => layoutForCards(p.group.id, p.cards, p.sig, angle),
+      extraAt: (angle: number) => satBoxesFor(p.group, layoutForCards(p.group.id, p.cards, p.sig, angle), info, compact, ref, angle),
+    })), scaleValue, MARGIN);
     if (orbitCache.size > 128) orbitCache.clear();
     orbitCache.set(key, orbit); return orbit;
   }
@@ -67,11 +71,11 @@ export function createOrbitEngine(): OrbitEngine {
         const group = info.groups[i]!, id = group.id, given = actualHubs?.get(id);
         const angle = hubAngles?.get(id) ?? (given ? Math.atan2(given.y - center.y, given.x - center.x) : phase + (Math.PI * 2 * i) / Math.max(1, count));
         const layout = layoutFor(group, compact, ref, angle);
-        const point = given ?? placeHubOnOrbit(angle, orbit.rx, orbit.ry, center, hubHw, hubHh, area, hubGap, false, hubRects(layout, scaleValue));
+        const point = given ?? placeHubOnOrbit(angle, orbit.rx, orbit.ry, center, hubHw, hubHh, area, hubGap, false, hubRects(group, layout, info, compact, ref, angle, scaleValue));
         hubs.set(id, point); layouts.set(id, layout); groupAngles.set(id, angle);
       }
       if (!actualHubs) {
-        const boxes: HubBox[] = info.groups.map((group) => { const p = hubs.get(group.id)!, rects = hubRects(layouts!.get(group.id)!, scaleValue); return { id: group.id, x: p.x, y: p.y, hw: hubHw, hh: hubHh, rects }; });
+        const boxes: HubBox[] = info.groups.map((group) => { const p = hubs.get(group.id)!, angle = groupAngles.get(group.id) ?? 0, rects = hubRects(group, layouts!.get(group.id)!, info, compact, ref, angle, scaleValue); return { id: group.id, x: p.x, y: p.y, hw: hubHw, hh: hubHh, rects }; });
         resolveHubCollisions(boxes, area, area, hubGap);
         for (const box of boxes) hubs.set(box.id, { x: box.x, y: box.y });
       }
@@ -127,7 +131,7 @@ export function createOrbitEngine(): OrbitEngine {
       const entries = solveAtScale(result.targets, scaleValue, target, target, compact, ref, false, maxIter, hubEntries);
       if (hasConflict(entries, target, target)) return false;
       if (info.hubsActive) {
-        const limit = compact ? 12 : 5;
+        const limit = compact ? 6.5 : 1.5;
         for (const e of entries) { const t = result.targets.get(e.id); if (t && Math.hypot(e.x - t.x, e.y - t.y) > limit) return false; }
         if (ownershipConflict(info.groups, result.hubs, entries)) return false;
       }
@@ -135,36 +139,11 @@ export function createOrbitEngine(): OrbitEngine {
     return true;
   }
   function growFit(info: LayoutInfo, ref: OrbitSize | null): Fit {
-    let total = 0;
-    for (const st of states.values()) { const sz = effSize(st, true, ref); total += (sz.width * MIN_SCALE + GAP) * (sz.height * MIN_SCALE + GAP); }
-    const fitW = stage.width > 0 ? stage.width : 1200, fitH = stage.height > 0 ? stage.height : 760;
-    let k = Math.max(1.05, Math.sqrt((total + 4 * 66 * 66) / 0.45 / Math.max(1, fitW * fitH)));
-    for (let attempt = 0; attempt < 14; attempt++) {
-      const c = { width: fitW * k, height: fitH * k };
-      if (probe(true, MIN_SCALE, c, info, ref)) return { compact: true, scale: MIN_SCALE, content: c };
-      k *= 1.12;
-    }
-    return { compact: true, scale: MIN_SCALE, content: { width: fitW * k, height: fitH * k } };
-  }
-  function computeHubFit(info: LayoutInfo, ref: OrbitSize | null): Fit {
-    let s = baseScale(false, ref, stage);
-    while (s >= 0.72 - 1e-6) {
-      const clamped = Math.max(0.72, s);
-      if (probe(false, clamped, stage, info, ref)) return { compact: false, scale: clamped, content: { ...stage } };
-      const next = Math.max(0.72, s * 0.96); if (Math.abs(next - s) < 1e-6) break; s = next;
-    }
-    if (!probe(true, MIN_SCALE, stage, info, ref)) return growFit(info, ref);
-    let c = 1;
-    while (c >= MIN_SCALE - 1e-6) {
-      const clamped = Math.max(MIN_SCALE, c);
-      if (clamped <= MIN_SCALE + 1e-6 || probe(true, clamped, stage, info, ref)) return { compact: true, scale: clamped, content: { ...stage } };
-      const next = Math.max(MIN_SCALE, c * 0.96); if (Math.abs(next - c) < 1e-6) break; c = next;
-    }
-    return growFit(info, ref);
+    return growFitSearch(stage, states, ref, effSize, (c, s, t) => probe(c, s, t, info, ref));
   }
   function computeFit(info: LayoutInfo): Fit {
     const ref = satRef();
-    if (info.hubsActive) return computeHubFit(info, ref);
+    if (info.hubsActive) return computeHubFitSearch(stage, baseScale(false, ref, stage), (c, s, t) => probe(c, s, t, info, ref), () => growFit(info, ref));
     let s = baseScale(false, ref, stage);
     while (s >= MIN_SCALE - 1e-6) {
       const clamped = Math.max(MIN_SCALE, s);
@@ -181,7 +160,7 @@ export function createOrbitEngine(): OrbitEngine {
     const hw = (size.width * scale) / 2, hh = (size.height * scale) / 2, point = clampToBounds(released.point.x, released.point.y, hw, hh, content), gap = GAP * scale;
     st.x = point.x; st.y = point.y;
     if (info.hubsActive) {
-      st.restTarget = undefined; st.prevTx = undefined; st.prevTy = undefined; st.returning = true; return;
+      st.restTarget = undefined; st.prevTx = undefined; st.prevTy = undefined; st.transit = false; st.returning = true; return;
     }
     const satellite = info.satellite.get(released.id), parent = satellite ? states.get(info.parent.get(released.id) ?? "") : undefined;
     const radii = ringRadii(st.ring ?? 0, content, scale);
@@ -212,25 +191,31 @@ export function createOrbitEngine(): OrbitEngine {
     for (const id of incoming.keys()) if (!states.has(id)) changed = true;
     for (const [id, st] of states) { const next = incoming.get(id); if (!next) { changed = true; continue; } if (st.node.parentId !== next.parentId || st.node.satellite !== next.satellite || st.node.groupId !== next.groupId || st.size.width !== next.size.width || st.size.height !== next.size.height) changed = true; }
     const nextStates = new Map<string, NodeState>();
-    for (const [id, st] of states) { const next = incoming.get(id); if (!next) continue; st.node = next; st.size = next.size; nextStates.set(id, st); }
-    for (const id of order) { const node = incoming.get(id); if (!nextStates.has(id) && node) nextStates.set(id, { node, size: node.size, angle: 0, hasAngle: false, satAngle: 0, returning: false }); }
+    for (const [id, st] of states) { const next = incoming.get(id); if (!next) continue; const regrouped = st.node.groupId !== next.groupId || st.node.parentId !== next.parentId || st.node.satellite !== next.satellite; if (hasHub && regrouped) { st.returning = false; st.transit = true; } st.node = next; st.size = next.size; nextStates.set(id, st); }
+    for (const id of order) { const node = incoming.get(id); if (!nextStates.has(id) && node) nextStates.set(id, { node, size: node.size, angle: 0, hasAngle: false, satAngle: 0, returning: false, transit: false }); }
     states = nextStates; if (drag && !states.has(drag.id)) drag = null; if (states.size === 0) scale = 1;
     if (changed) {
       fit = null; layoutCache.clear(); orbitCache.clear();
-      for (const st of states.values()) { st.restTarget = undefined; if (hadHub || hasHub) { st.prevTx = undefined; st.prevTy = undefined; } }
-      if (hadHub || hasHub) { hubsNeedSettle = true; hubsLag = true; hubResidual = Infinity; hubStable = 0; }
+      for (const st of states.values()) { st.restTarget = undefined; if (hadHub || hasHub) { st.prevTx = undefined; st.prevTy = undefined; } if (!hasHub) st.transit = false; }
+      if (hadHub || hasHub) { hubsNeedSettle = true; hubsLag = true; hubResidual = Infinity; hubStable = 0; needsTransitCheck = hasHub; forceTransit = forceTransit || (!hadHub && hasHub); }
     }
   }
-  function setStage(size: OrbitSize): void { const width = Number.isFinite(size.width) ? Math.max(0, size.width) : 1200, height = Number.isFinite(size.height) ? Math.max(0, size.height) : 760; if (width !== stage.width || height !== stage.height) { stage = { width, height }; content = { width, height }; fit = null; orbitCache.clear(); for (const st of states.values()) if (st.returning) { st.prevTx = undefined; st.prevTy = undefined; } } }
+  function setStage(size: OrbitSize): void {
+    const width = Number.isFinite(size.width) ? Math.max(0, size.width) : 1200, height = Number.isFinite(size.height) ? Math.max(0, size.height) : 760;
+    if (width !== stage.width || height !== stage.height) {
+      stage = { width, height }; content = { width, height }; fit = null; orbitCache.clear();
+      for (const st of states.values()) if (st.returning || st.transit) { st.prevTx = undefined; st.prevTy = undefined; }
+      if (hubStates.size > 0) {
+        for (const hs of hubStates.values()) { hs.x = undefined; hs.y = undefined; }
+        needsTransitCheck = true; forceTransit = true; hubsNeedSettle = true; hubResidual = Infinity; hubStable = 0;
+      }
+    }
+  }
   function setDrag(next: OrbitDrag): void {
     if (drag && (!next || next.id !== drag.id)) { const released = drag; drag = null; releaseDrag(released); }
     if (!next || !states.has(next.id)) { drag = null; return; }
-    const st = states.get(next.id); if (st) { st.returning = false; st.restTarget = undefined; }
+    const st = states.get(next.id); if (st) { st.returning = false; st.transit = false; st.restTarget = undefined; }
     drag = { id: next.id, point: { x: next.point.x, y: next.point.y } };
-  }
-  function limitMove(oldX: number, oldY: number, x: number, y: number, maxMove: number): OrbitPoint {
-    const dx = x - oldX, dy = y - oldY, dist = Math.hypot(dx, dy);
-    return dist <= maxMove || dist < 1e-6 ? { x, y } : { x: oldX + (dx / dist) * maxMove, y: oldY + (dy / dist) * maxMove };
   }
   function step(dt: number, options: { moving: boolean; speed: OrbitSpeed }): OrbitFrame {
     const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0, info = assignLayout();
@@ -259,7 +244,7 @@ export function createOrbitEngine(): OrbitEngine {
       for (let i = 0; i < count; i++) {
         const group = info.groups[i]!, target = (Math.PI * 2 * i) / Math.max(1, count);
         let hs = hubStates.get(group.id);
-        if (!hs) { const existing = [...hubStates.values()].map((state) => state.offset); hs = { offset: fresh || existing.length === 0 ? target : nearestGapAngle(existing, target) }; hubStates.set(group.id, hs); }
+        if (!hs) { const existing = [...hubStates.values()].map((state) => state.offset); hs = { offset: fresh || existing.length === 0 ? target : gapAngle(existing, target) }; hubStates.set(group.id, hs); }
         if (safeDt > 0) {
           const delta = shortestAngle(target - hs.offset);
           if (Math.abs(delta) < 1e-4) hs.offset = target; else hs.offset += delta * alphaFor(0.12, safeDt);
@@ -271,7 +256,7 @@ export function createOrbitEngine(): OrbitEngine {
       for (let i = 0; i < count; i++) {
         const group = info.groups[i]!, hs = hubStates.get(group.id)!, angle = orbitPhase + hs.offset;
         hubAngles.set(group.id, angle);
-        const rects = hubRects(layoutFor(group, active.compact, ref, angle), scale);
+        const rects = hubRects(group, layoutFor(group, active.compact, ref, angle), info, active.compact, ref, angle, scale);
         const desired = placeHubOnOrbit(angle, hubOrbitRadii.rx, hubOrbitRadii.ry, center, hubHw, hubHh, bounds, hubGap, true, rects);
         const needsLimit = hs.x !== undefined && hs.y !== undefined && safeDt > 0 && Math.hypot(desired.x - hs.x, desired.y - hs.y) > maxMove + 1e-6;
         if (needsLimit) lagNow = true;
@@ -286,8 +271,9 @@ export function createOrbitEngine(): OrbitEngine {
           if (dist > maxMove + 1e-6 || !controlsClear(cx, cy, rects)) {
             const mcx = layoutArea.width / 2, mcy = layoutArea.height / 2;
             const coreClear = (x: number, y: number) => Math.abs(x - mcx) >= box.hw + CORE || Math.abs(y - mcy) >= box.hh + CORE;
-            const wasInCore = !coreClear(ox, oy);
-            const moveTo = (x: number, y: number) => controlsClear(x, y, rects) && (coreClear(x, y) || (wasInCore && Math.hypot(x - mcx, y - mcy) > Math.hypot(ox - mcx, oy - mcy))) && Math.hypot(x - ox, y - oy) <= maxMove + 1e-6;
+            const wasInCore = !coreClear(ox, oy), oldPen = controlPenalty(ox, oy, rects);
+            const okCtrl = (x: number, y: number) => controlsClear(x, y, rects) || (oldPen > 0 && controlPenalty(x, y, rects) < oldPen - 1e-6);
+            const moveTo = (x: number, y: number) => okCtrl(x, y) && (coreClear(x, y) || (wasInCore && Math.hypot(x - mcx, y - mcy) > Math.hypot(ox - mcx, oy - mcy))) && Math.hypot(x - ox, y - oy) <= maxMove + 1e-6;
             const capped = limitMove(ox, oy, cx, cy, maxMove), dx = Math.max(-maxMove, Math.min(maxMove, cx - ox)), dy = Math.max(-maxMove, Math.min(maxMove, cy - oy));
             if (moveTo(capped.x, capped.y)) { cx = capped.x; cy = capped.y; } else if (moveTo(ox + dx, oy)) { cx = ox + dx; cy = oy; } else if (moveTo(ox, oy + dy)) { cx = ox; cy = oy + dy; } else { cx = ox; cy = oy; }
           }
@@ -298,6 +284,10 @@ export function createOrbitEngine(): OrbitEngine {
     } else { hubStates.clear(); hubsLag = false; }
     const targetResult = info.hubsActive ? targetsFor(info, active.compact, scale, layoutArea, ref, 0, hubs, hubOrbitRadii, hubAngles) : targetsFor(info, active.compact, scale, layoutArea, ref);
     const targets = targetResult.targets;
+    if (info.hubsActive && needsTransitCheck) {
+      markTransitCards(info, states, targets, hubs, drag?.id, active.compact, scale, ref, bounds, effSize, forceTransit);
+      needsTransitCheck = false; forceTransit = false;
+    }
     const proposed = new Map<string, OrbitPoint>(), placed: Entry[] = [], skipSolve = new Set<string>();
     const maxMove = MAX_STEP * Math.max(1, safeDt * 60);
     for (const id of info.ordered) {
@@ -306,17 +296,19 @@ export function createOrbitEngine(): OrbitEngine {
       const target = targets.get(id) ?? { x: layoutArea.width / 2, y: layoutArea.height / 2 }, corr = alphaFor(0.12, safeDt);
       let point: OrbitPoint;
       if (drag?.id === id) point = clampToBounds(drag.point.x, drag.point.y, hw, hh, bounds);
-      else if (st.x === undefined || st.y === undefined) point = freeSpot(target.x, target.y, hw, hh, placed, GAP * scale, layoutArea, bounds);
-      else if (st.returning) {
-        if (info.hubsActive) {
-          if (safeDt > 0) {
-            const follow = st.prevTx !== undefined && st.prevTy !== undefined ? limitMove(0, 0, target.x - st.prevTx, target.y - st.prevTy, maxMove) : { x: 0, y: 0 };
-            const bx = st.x + follow.x, by = st.y + follow.y, alpha = alphaFor(info.satellite.get(id) ? 0.16 : 0.14, safeDt);
-            const nx = bx + (target.x - bx) * alpha, ny = by + (target.y - by) * alpha;
-            point = clampToBounds(Math.hypot(target.x - nx, target.y - ny) < 1.5 ? target.x : nx, Math.hypot(target.x - nx, target.y - ny) < 1.5 ? target.y : ny, hw, hh, bounds);
-          } else point = { x: st.x, y: st.y };
-          if (Math.hypot(target.x - point.x, target.y - point.y) >= 1.5) skipSolve.add(id);
-        } else if (safeDt > 0) {
+      else if (st.x === undefined || st.y === undefined) point = info.hubsActive ? clampToBounds(target.x, target.y, hw, hh, bounds) : freeSpot(target.x, target.y, hw, hh, placed, GAP * scale, layoutArea, bounds);
+      else if (info.hubsActive) {
+        if (!st.returning && !st.transit && !hubsLag && shouldBreakStall(st, id, info, hubs, target, hw, hh, bounds, safeDt, maxMove)) {
+          st.transit = true; st.prevTx = undefined; st.prevTy = undefined;
+        } else if (st.returning || st.transit || hubsLag) { st.stall = 0; st.stallDist = undefined; }
+        const ownHub = st.transit && !info.satellite.get(id) ? hubs.get(st.node.groupId ?? "") : undefined;
+        const aim = ownHub && safeDt <= 0.25 && st.x !== undefined && st.y !== undefined
+          ? steerAround({ x: st.x, y: st.y }, target, [{ minX: ownHub.x - (ORBIT_HUB_SIZE.width * scale) / 2 - hw - 1, maxX: ownHub.x + (ORBIT_HUB_SIZE.width * scale) / 2 + hw + 1, minY: ownHub.y - (ORBIT_HUB_SIZE.height * scale) / 2 - hh - 1, maxY: ownHub.y + (ORBIT_HUB_SIZE.height * scale) / 2 + hh + 1 }])
+          : target;
+        const res = stepHubCard(st, Boolean(info.satellite.get(id)), aim, hw, hh, bounds, safeDt, maxMove);
+        point = res.point; if (res.skipSolve) skipSolve.add(id);
+      } else if (st.returning) {
+        if (safeDt > 0) {
           const alpha = alphaFor(info.satellite.get(id) ? 0.16 : 0.14, safeDt), x = st.x + (target.x - st.x) * alpha, y = st.y + (target.y - st.y) * alpha;
           point = limitMove(st.x, st.y, Math.hypot(target.x - x, target.y - y) < 1.5 ? target.x : x, Math.hypot(target.x - x, target.y - y) < 1.5 ? target.y : y, maxMove);
         } else point = { x: st.x, y: st.y };
@@ -341,7 +333,12 @@ export function createOrbitEngine(): OrbitEngine {
     for (const e of entries) {
       const st = states.get(e.id); if (!st) continue;
       const target = targets.get(e.id); let x = e.x, y = e.y;
-      if (hasReturning && drag?.id !== e.id && !st.returning && st.x !== undefined && st.y !== undefined && safeDt > 0) { const limited = limitMove(st.x, st.y, x, y, maxMove); x = limited.x; y = limited.y; }
+      if ((info.hubsActive || hasReturning) && drag?.id !== e.id && !st.returning && !st.transit && st.x !== undefined && st.y !== undefined && safeDt > 0) {
+        const limited = limitMove(st.x, st.y, x, y, maxMove);
+        const hitsEdge = limited.x - e.hw < -0.4 || limited.x + e.hw > bounds.width + 0.4 || limited.y - e.hh < -0.4 || limited.y + e.hh > bounds.height + 0.4;
+        const hitsHub = !hasReturning && hubEntries.some((h) => Math.abs(limited.x - h.x) < e.hw + h.hw - 0.4 && Math.abs(limited.y - h.y) < e.hh + h.hh - 0.4);
+        if (!hitsHub && !hitsEdge) { x = limited.x; y = limited.y; }
+      }
       st.x = x; st.y = y; if (target) { st.prevTx = target.x; st.prevTy = target.y; } points[e.id] = { x, y };
     }
     for (const id of skipSolve) {
@@ -350,15 +347,8 @@ export function createOrbitEngine(): OrbitEngine {
     }
     if (!info.hubsActive) hubsNeedSettle = false;
     else if (hubsNeedSettle) {
-      let residual = 0;
-      for (const st of states.values()) {
-        if (st.x === undefined || st.y === undefined || st.prevTx === undefined || st.prevTy === undefined) { residual = Infinity; break; }
-        residual = Math.max(residual, Math.hypot(st.x - st.prevTx, st.y - st.prevTy));
-      }
-      if (!Number.isFinite(residual)) { hubResidual = Infinity; hubStable = 0; }
-      else if (residual < 0.05 && safeDt > 0) { hubResidual = residual; hubsNeedSettle = false; }
-      else if (Math.abs(residual - hubResidual) < 0.05) { hubResidual = residual; hubStable += 1; if (hubStable >= 6) hubsNeedSettle = false; }
-      else { hubResidual = residual; hubStable = 0; }
+      const nextSettle = updateHubSettle(states, skipSolve, hubResidual, hubStable, safeDt);
+      hubsNeedSettle = nextSettle.hubsNeedSettle; hubResidual = nextSettle.hubResidual; hubStable = nextSettle.hubStable;
     }
     let anyConflict = false;
     const conflictTol = info.hubsActive ? 0.5 : 0.01;
@@ -369,7 +359,14 @@ export function createOrbitEngine(): OrbitEngine {
       const pa = a.hub ? { x: a.x, y: a.y } : points[a.id], pb = b.hub ? { x: b.x, y: b.y } : points[b.id];
       if (pa && pb && Math.abs(pa.x - pb.x) < a.hw + b.hw - conflictTol && Math.abs(pa.y - pb.y) < a.hh + b.hh - conflictTol) { anyConflict = true; break; }
     }
-    for (const e of entries) { const st = states.get(e.id); if (!st || !st.returning) continue; const target = targets.get(e.id), p = points[e.id]; if (!anyConflict && (!target || (p && Math.hypot(target.x - p.x, target.y - p.y) < 1.5))) st.returning = false; }
+    for (const e of entries) {
+      const st = states.get(e.id); if (!st || (!st.returning && !st.transit)) continue;
+      const target = targets.get(e.id), p = points[e.id];
+      if (info.hubsActive) {
+        const size = effSize(st, active.compact, ref), ct = target ? clampToBounds(target.x, target.y, (size.width * scale) / 2, (size.height * scale) / 2, bounds) : undefined;
+        if (!anyConflict && (!ct || (p && Math.hypot(ct.x - p.x, ct.y - p.y) < 1.5))) { st.returning = false; st.transit = false; }
+      } else if (!anyConflict && (!target || (p && Math.hypot(target.x - p.x, target.y - p.y) < 1.5))) st.returning = false;
+    }
     if (layoutArea.width < content.width || layoutArea.height < content.height) {
       let inside = true;
       for (const e of entries) {
@@ -385,7 +382,7 @@ export function createOrbitEngine(): OrbitEngine {
     return { points, scale, core: { x: layoutArea.width / 2, y: layoutArea.height / 2 }, rings, hubs: hubOut, compact: active.compact, content: { ...content } };
   }
   function settling(): boolean {
-    if ([...states.values()].some((st) => st.returning)) return true;
+    if ([...states.values()].some((st) => st.returning || st.transit)) return true;
     const active = fit ?? (fit = computeFit(assignLayout()));
     if (Math.abs(scale - active.scale) > 0.002 || content.width > active.content.width + 0.5 || content.height > active.content.height + 0.5) return true;
     const info = assignLayout(); if (hubsNeedSettle || hubsLag) return true;
