@@ -17,19 +17,39 @@ export function TerminalSidebarName({ name, onEdit }: { name: string; onEdit: ()
 export function TerminalSidebarNameEditor({ name, onRename, onDone }: { name: string; onRename: (name: string) => void; onDone: () => void }) {
   const [draft, setDraft] = useState(name);
   const inputRef = useRef<HTMLInputElement>(null);
+  const wrapperRef = useRef<HTMLSpanElement>(null);
+  const draftRef = useRef(draft);
+  const nameRef = useRef(name);
+  const onRenameRef = useRef(onRename);
+  const onDoneRef = useRef(onDone);
+  const finishedRef = useRef(false);
+  draftRef.current = draft;
+  nameRef.current = name;
+  onRenameRef.current = onRename;
+  onDoneRef.current = onDone;
+
+  const finish = (cancel: boolean) => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onDoneRef.current();
+    if (cancel) return;
+    const next = draftRef.current.trim();
+    if (next && next !== nameRef.current) onRenameRef.current(next);
+  };
 
   useEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
+    const onDocumentPointerDown = (event: PointerEvent) => {
+      const wrapper = wrapperRef.current;
+      if (wrapper && event.target instanceof Node && wrapper.contains(event.target)) return;
+      finish(false);
+    };
+    document.addEventListener("pointerdown", onDocumentPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onDocumentPointerDown, true);
   }, []);
 
-  const save = () => {
-    onDone();
-    const next = draft.trim();
-    if (next && next !== name) onRename(next);
-  };
-
-  return <span className="workspace-terminal-name-editor" onPointerDown={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-    <PaneRenameInput terminalName={name} value={draft} inputRef={inputRef} onChange={setDraft} onSave={save} onCancel={onDone} />
+  return <span ref={wrapperRef} className="workspace-terminal-name-editor" onPointerDown={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+    <PaneRenameInput terminalName={name} value={draft} inputRef={inputRef} onChange={setDraft} onSave={() => finish(false)} onCancel={() => finish(true)} />
   </span>;
 }

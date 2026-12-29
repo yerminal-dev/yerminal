@@ -102,6 +102,18 @@ export function TerminalsSidebar(props: Props) {
     setRenamingGroupId(null);
   };
 
+  useEffect(() => {
+    if (!renamingGroupId) return;
+    const onDocumentPointerDown = (event: PointerEvent) => {
+      const form = groupInputRef.current?.closest("form");
+      if (form && event.target instanceof Node && form.contains(event.target)) return;
+      const item = terminalGroups.find((group) => group.id === renamingGroupId);
+      if (item) finishGroupRename(item, false);
+    };
+    document.addEventListener("pointerdown", onDocumentPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onDocumentPointerDown, true);
+  }, [renamingGroupId, terminalGroups, groupDraft, activeWorkspaceId, props.onRenameTerminalGroup]);
+
   const selectTerminalGroup = (item: TerminalGroup) => {
     if (renamingGroupId && renamingGroupId !== item.id) {
       const renaming = terminalGroups.find((group) => group.id === renamingGroupId);
