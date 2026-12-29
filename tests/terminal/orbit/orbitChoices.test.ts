@@ -210,7 +210,7 @@ describe("orbit prompt parser", () => {
       "old output", "", "──────────", "rm -rf build", "Remove build folder", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
     ])?.context).toBe("rm -rf build\nRemove build folder");
     expect(parseOrbitPrompt([
-      "I will check.", "", "yusuf@host:~/proj$ ls", "rm -rf build", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+      "I will check.", "", "user@host:~/proj$ ls", "rm -rf build", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
     ])?.context).toBe("rm -rf build");
     expect(parseOrbitPrompt([
       "old output", "╭────────────╮", "│ Bash command │", "│ rm -rf build │", "│ Do you want to proceed? │", "│ ❯ 1. Yes │", "│ 2. No │", "╰────────────╯",
