@@ -164,8 +164,7 @@ export function stepHubScene(params: {
         const capAtMaxStep = distToTarget <= (hubCap - 0.1) * rem;
         let angStep = 0;
         if (Math.abs(dAngle) > ANGLE_EPS) {
-          const gentleAng = (hubCap * 0.96) / outerR;
-          const maxAngPerFrame = Math.max(gentleAng, Math.abs(dAngle) / rem);
+          const maxAngPerFrame = capAtMaxStep ? (hubCap * 0.96) / tangentR : Math.max(hubCap / tangentR, Math.abs(dAngle) / rem);
           angStep = Math.min(Math.abs(dAngle), maxAngPerFrame * framesScale);
           hs.angle = oldAngle + Math.sign(dAngle) * angStep;
         } else {
@@ -176,7 +175,7 @@ export function stepHubScene(params: {
         const dPos = Math.hypot(desiredPos.x - hs.x, desiredPos.y - hs.y);
         const maxPosPerFrame = capAtMaxStep ? Math.max(hubCap, dPos / rem) : Math.max(hubCap, dPos / rem);
         let moved = advanceToward(hs, desiredPos, (capAtMaxStep ? hubCap : maxPosPerFrame) * framesScale);
-        if (capAtMaxStep && angStep > 1e-6) {
+        if (capAtMaxStep && angStep > 1e-6 && Math.abs(dAngle) * outerR <= (hubCap - 0.25) * rem) {
           const prevCluster = runtime.cache.get(group, oldAngle, active.compact, ref, states, childrenByParent, effSize);
           let curAngStep = angStep;
           const limit = hubCap * framesScale;
