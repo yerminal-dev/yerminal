@@ -128,7 +128,9 @@
 .orbit-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .orbit-stage:focus { outline: none; }
 .orbit-stage-scroll { position: absolute; inset: 0; overflow: auto; scrollbar-color: var(--orbit-outline-variant) var(--orbit-surface); scrollbar-width: thin; }
-.orbit-stage-content { position: relative; width: 100%; height: 100%; min-width: 100%; min-height: 100%; }
+.orbit-stage[data-panning="true"] .orbit-stage-scroll { cursor: grabbing; }
+.orbit-stage-viewport { position: relative; min-width: 100%; min-height: 100%; }
+.orbit-stage-content { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; }
 .orbit-stage-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .orbit-ring { fill: none; stroke: var(--orbit-ring); stroke-width: 1.2; stroke-dasharray: 6 8; }
 .orbit-arrow { fill: var(--orbit-link); fill-opacity: 0.78; }
@@ -185,7 +187,9 @@ button.orbit-hub-label { appearance: none; cursor: pointer; }
 .orbit-control-pill { display: inline-flex; align-items: center; padding: 2px; border-radius: 9999px; background: var(--orbit-pill-bg); border: 1px solid var(--orbit-outline-variant); }
 .orbit-orbit-toggle { min-height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 9999px; color: var(--orbit-primary); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; }
 .orbit-orbit-toggle:hover, .orbit-speed:hover { background: var(--orbit-hover); }
-.orbit-speed { min-height: 24px; padding: 4px 8px; border-radius: 9999px; font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); font-variant-numeric: tabular-nums; }
+.orbit-speed, .orbit-zoom-step, .orbit-zoom-percent { min-height: 24px; padding: 4px 8px; border-radius: 9999px; font-family: var(--orbit-font-mono); font-size: 12px; line-height: 14px; letter-spacing: 0.2px; font-weight: 500; color: var(--orbit-on-surface-variant); font-variant-numeric: tabular-nums; }
+.orbit-zoom-percent { min-width: 46px; text-align: center; color: var(--orbit-on-surface); }
+.orbit-zoom-step:hover, .orbit-zoom-percent:hover { background: var(--orbit-hover); }
 
 /* Orbit cards. */
 .orbit-card { --orbit-scale: 1; position: absolute; left: 0; top: 0; z-index: 20; display: flex; flex-direction: column; width: 224px; overflow: hidden; border-radius: 10px; border: 1px solid var(--orbit-outline-variant); background: var(--orbit-surface-container-low); color: var(--orbit-on-surface); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; will-change: transform; transform: translate3d(-9999px, -9999px, 0) translate(-50%, -50%); transition: opacity 150ms ease-out, border-color 150ms ease-out; }

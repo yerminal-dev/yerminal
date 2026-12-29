@@ -1,3 +1,4 @@
+import { clampOrbitZoom } from "./orbitCamera";
 import type { OrbitCardData, OrbitPrefs, OrbitSpeed } from "./orbitTypes";
 
 export const ORBIT_PREFS_STORAGE_PREFIX = "yerminal:orbit-prefs:v1:";
@@ -30,16 +31,24 @@ function sanitizeSpeed(value: unknown): OrbitSpeed {
   return value === 2 || value === 4 ? value : 1;
 }
 
+function sanitizeZoom(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  if (value < 0.5 || value > 2.5) return undefined;
+  return clampOrbitZoom(value);
+}
+
 export function readOrbitPrefs(workspaceId: string, storage: Storage = localStorage): OrbitPrefs {
   try {
     const raw = storage.getItem(orbitPrefsStorageKey(workspaceId));
     if (raw === null) return defaultOrbitPrefs();
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return defaultOrbitPrefs();
+    const zoom = sanitizeZoom(parsed.zoom);
     return {
       minimizedIds: sanitizeMinimizedIds(parsed.minimizedIds),
       running: typeof parsed.running === "boolean" ? parsed.running : true,
       speed: sanitizeSpeed(parsed.speed),
+      ...(zoom !== undefined && zoom !== 1 ? { zoom } : {}),
     };
   } catch {
     return defaultOrbitPrefs();
@@ -49,10 +58,12 @@ export function readOrbitPrefs(workspaceId: string, storage: Storage = localStor
 export function writeOrbitPrefs(workspaceId: string, prefs: OrbitPrefs, storage: Storage = localStorage): void {
   try {
     if (!storage.setItem) return;
+    const zoom = sanitizeZoom(prefs.zoom);
     const sanitized: OrbitPrefs = {
       minimizedIds: sanitizeMinimizedIds(prefs.minimizedIds),
       running: typeof prefs.running === "boolean" ? prefs.running : true,
       speed: sanitizeSpeed(prefs.speed),
+      ...(zoom !== undefined && zoom !== 1 ? { zoom } : {}),
     };
     storage.setItem(orbitPrefsStorageKey(workspaceId), JSON.stringify(sanitized));
   } catch {

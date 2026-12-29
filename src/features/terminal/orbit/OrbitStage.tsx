@@ -3,12 +3,12 @@ import type { OrbitCardData, OrbitChoice, OrbitEngine, OrbitFrame, OrbitNode, Or
 import { OrbitCard } from "./OrbitCard";
 import { ORBIT_UNGROUPED_ID } from "./orbitCards";
 import { computeHubRenameRect, OrbitHubLabel, OrbitHubRenameOverlay } from "./OrbitHubLabel";
-import { linkPath } from "./orbitLinks";
+import { clampOrbitZoom } from "./orbitCamera";
+import { writeOrbitFrame, type OrbitFrameView } from "./orbitFrameWriter";
 import { useOrbitDrag } from "./useOrbitDrag";
+import { useOrbitCamera } from "./useOrbitCamera";
 const MAIN_SIZE: OrbitSize = { width: 224, height: 140 };
 const SAT_SIZE: OrbitSize = { width: 164, height: 70 };
-/** Vertical offset from hub box centre (84px tall) to the 46px orb centre at scale 1. */
-const HUB_ORB_OFFSET_Y = 13;
 type Props = {
   cards: readonly OrbitCardData[];
   groupNames?: Readonly<Record<string, string>>;
@@ -22,21 +22,29 @@ type Props = {
   onMinimize(id: string): void;
   onRenameGroup?(groupId: string, name: string): void;
   onStageSize?(size: OrbitSize): void;
+  zoom?: number;
+  onZoomChange?(zoom: number): void;
+  zoomResetToken?: number;
   controls?: ReactNode;
 };
 function hubToneFor(index: number, total: number): number {
   const tone = index % 4;
   return total > 4 && index === total - 1 && tone === 0 ? 2 : tone;
 }
-export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs, openId, onOpen, onChoice, onCardMenu, onMinimize, onRenameGroup, onStageSize, controls }: Props) {
+export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs, openId, onOpen, onChoice, onCardMenu, onMinimize, onRenameGroup, onStageSize, zoom: zoomProp, onZoomChange, zoomResetToken, controls }: Props) {
   const [hoveredId, setHoveredId] = useState<string | null>(null), [focusedId, setFocusedId] = useState<string | null>(null);
   const [editingGroup, setEditingGroup] = useState<{ id: string; initialName: string; left: number; top: number; width: number } | null>(null);
   const editingGroupRef = useRef<string | null>(null);
   const returnFocusGroupIdRef = useRef<string | null>(null);
   const onRenameGroupRef = useRef(onRenameGroup);
+  const onZoomChangeRef = useRef(onZoomChange);
   onRenameGroupRef.current = onRenameGroup;
+  onZoomChangeRef.current = onZoomChange;
   editingGroupRef.current = editingGroup?.id ?? null;
-  const [frameView, setFrameView] = useState<{ compact: boolean; content: OrbitSize }>({ compact: false, content: { width: 0, height: 0 } });
+  const [localZoom, setLocalZoom] = useState(() => clampOrbitZoom(prefs.zoom ?? 1));
+  const zoom = zoomProp === undefined ? localZoom : clampOrbitZoom(zoomProp);
+  const changeZoom = useCallback((next: number) => { const clamped = clampOrbitZoom(next); if (zoomProp === undefined) setLocalZoom(clamped); onZoomChangeRef.current?.(clamped); }, [zoomProp]);
+  const [frameView, setFrameView] = useState<OrbitFrameView>({ compact: false, content: { width: 0, height: 0 } });
   const viewRef = useRef(frameView);
   const stageRef = useRef<HTMLDivElement>(null), ringsRef = useRef<SVGGElement>(null), coreRef = useRef<HTMLDivElement>(null);
   const cardElsRef = useRef(new Map<string, HTMLElement>()), tetherElsRef = useRef(new Map<string, SVGLineElement>()), linkElsRef = useRef(new Map<string, SVGPathElement>());
@@ -70,83 +78,14 @@ export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs,
     : [];
   const links = visibleCards.flatMap((card) => card.parentId && card.parentId !== card.id && visibleIds.has(card.parentId) ? [{ childId: card.id, parentId: card.parentId }] : []);
   const cardsById = new Map(cards.map((card) => [card.id, card]));
-  const writeFrame = useCallback((frame: OrbitFrame) => {
-    frameRef.current = frame;
-    const view = viewRef.current;
-    if (frame.compact !== view.compact || frame.content.width !== view.content.width || frame.content.height !== view.content.height) {
-      const next = { compact: frame.compact, content: frame.content };
-      viewRef.current = next;
-      setFrameView(next);
-    }
-    const scale = frame.scale.toFixed(3);
-    const hubs = frame.hubs;
-    for (const [id, element] of cardElsRef.current) {
-      const point = frame.points[id];
-      if (point) {
-        element.style.transform = `translate3d(${point.x.toFixed(2)}px, ${point.y.toFixed(2)}px, 0) translate(-50%, -50%) scale(${scale})`;
-        if (element.style.getPropertyValue("--orbit-scale") !== scale) {
-          element.style.setProperty("--orbit-scale", scale);
-          element.style.setProperty("--orbit-hit", `${(24 / frame.scale).toFixed(2)}px`);
-        }
-      }
-    }
-    if (coreRef.current) coreRef.current.style.transform = `translate3d(${frame.core.x.toFixed(2)}px, ${frame.core.y.toFixed(2)}px, 0) translate(-50%, -50%)`;
-    for (const [groupId, element] of hubElsRef.current) {
-      const point = hubs?.[groupId];
-      if (point) {
-        element.style.visibility = "";
-        element.style.transform = `translate3d(${point.x.toFixed(2)}px, ${point.y.toFixed(2)}px, 0) translate(-50%, -50%) scale(${scale})`;
-      } else {
-        element.style.visibility = "hidden";
-        element.style.transform = "translate3d(-9999px, -9999px, 0) translate(-50%, -50%)";
-      }
-    }
-    for (const [groupId, line] of hubTetherElsRef.current) {
-      const point = hubs?.[groupId];
-      if (point) {
-        line.style.visibility = "";
-        line.setAttribute("x1", frame.core.x.toFixed(2));
-        line.setAttribute("y1", frame.core.y.toFixed(2));
-        line.setAttribute("x2", point.x.toFixed(2));
-        line.setAttribute("y2", (point.y - HUB_ORB_OFFSET_Y * frame.scale).toFixed(2));
-      } else {
-        line.style.visibility = "hidden";
-      }
-    }
-    for (const [id, line] of tetherElsRef.current) {
-      const point = frame.points[id];
-      if (!point) continue;
-      const groupId = tetherGroupRef.current.get(id);
-      const hub = groupId ? hubs?.[groupId] : undefined;
-      const anchor = hub ? { x: hub.x, y: hub.y - HUB_ORB_OFFSET_Y * frame.scale } : frame.core;
-      line.setAttribute("x1", anchor.x.toFixed(2));
-      line.setAttribute("y1", anchor.y.toFixed(2));
-      line.setAttribute("x2", point.x.toFixed(2));
-      line.setAttribute("y2", point.y.toFixed(2));
-    }
-    for (const [childId, path] of linkElsRef.current) {
-      const parentId = linkParentsRef.current.get(childId);
-      const from = frame.points[childId];
-      const to = parentId ? frame.points[parentId] : undefined;
-      if (from && to) path.setAttribute("d", linkPath(from, to));
-    }
-    const rings = ringsRef.current;
-    if (!rings) return;
-    while (rings.childElementCount < frame.rings.length) {
-      const ellipse = document.createElementNS("http://www.w3.org/2000/svg", "ellipse");
-      ellipse.setAttribute("class", "orbit-ring");
-      rings.appendChild(ellipse);
-    }
-    while (rings.childElementCount > frame.rings.length) rings.lastElementChild?.remove();
-    frame.rings.forEach((ring, index) => {
-      const ellipse = rings.children[index] as SVGEllipseElement | undefined;
-      if (!ellipse) return;
-      ellipse.setAttribute("cx", frame.core.x.toFixed(2));
-      ellipse.setAttribute("cy", frame.core.y.toFixed(2));
-      ellipse.setAttribute("rx", ring.rx.toFixed(2));
-      ellipse.setAttribute("ry", ring.ry.toFixed(2));
-    });
-  }, []);
+  const camera = useOrbitCamera({
+    stageRef, contentSize: frameView.content, zoom,
+    onZoomChange: changeZoom, modalOpen: openId !== null, resetToken: zoomResetToken,
+  });
+  const writeFrame = useCallback((frame: OrbitFrame) => writeOrbitFrame({
+    frame, view: viewRef.current, frameRef, viewRef, setFrameView, cardElsRef, coreRef, hubElsRef,
+    hubTetherElsRef, tetherElsRef, tetherGroupRef, linkElsRef, linkParentsRef, ringsRef,
+  }), []);
   const syncNodes = useCallback(() => {
     const compact = viewRef.current.compact;
     const visible = cardsRef.current.filter((card) => !card.minimized);
@@ -365,13 +304,20 @@ export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs,
   }, [editingGroup]);
   const handleStartGroupRename = useCallback((groupId: string, initialName: string) => {
     if (!onRenameGroupRef.current || openIdRef.current !== null) return;
+    const frame = frameRef.current, rect = computeHubRenameRect(frame?.hubs?.[groupId], frame, stageRef.current, camera.getOrigin());
+    editingGroupRef.current = groupId; setEditingGroup({ id: groupId, initialName, ...rect }); setPausedAttr(true); wakeRef.current();
+  }, [camera.getOrigin, setPausedAttr]);
+  const editingId = editingGroup?.id ?? null;
+  useLayoutEffect(() => {
+    if (!editingId) return;
     const frame = frameRef.current;
-    const rect = computeHubRenameRect(frame?.hubs?.[groupId], frame, stageRef.current);
-    editingGroupRef.current = groupId;
-    setEditingGroup({ id: groupId, initialName, ...rect });
-    setPausedAttr(true);
-    wakeRef.current();
-  }, [setPausedAttr]);
+    const rect = computeHubRenameRect(frame?.hubs?.[editingId], frame, stageRef.current, camera.getOrigin());
+    setEditingGroup((current) => {
+      if (!current || current.id !== editingId) return current;
+      if (Math.abs(current.left - rect.left) < 0.01 && Math.abs(current.top - rect.top) < 0.01 && Math.abs(current.width - rect.width) < 0.01) return current;
+      return { ...current, ...rect };
+    });
+  }, [editingId, zoom, frameView.content.width, frameView.content.height, camera.getOrigin]);
   const handleSaveGroupRename = useCallback((groupId: string, name: string, returnFocus: boolean) => {
     editingGroupRef.current = null;
     if (returnFocus) returnFocusGroupIdRef.current = groupId;
@@ -394,7 +340,7 @@ export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs,
     wakeRef.current();
   }, []);
   const { draggingId, handleCardPointerDown, handleCardPointerMove, handleCardPointerUp, handleCardPointerCancel, handleOpen } = useOrbitDrag({
-    cards, engineRef, stageRef, frameRef, sizesRef, prefsRef, reducedRef, draggingRef, wakeRef, writeFrame, onOpen, mainSize: MAIN_SIZE, satSize: SAT_SIZE,
+    cards, engineRef, stageRef, frameRef, sizesRef, prefsRef, reducedRef, draggingRef, wakeRef, writeFrame, onOpen, mainSize: MAIN_SIZE, satSize: SAT_SIZE, zoomRef: camera.zoomRef,
   });
   const focusId = draggingId ?? hoveredId ?? focusedId;
   const related = new Set<string>();
@@ -413,9 +359,17 @@ export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs,
     }
   }
   const hasSatellites = visibleCards.some((card) => card.satellite);
+  const contentStyle = {
+    ...(frameView.content.width > 0 ? { width: frameView.content.width, height: frameView.content.height } : {}),
+    transform: `translate(${camera.pan.x.toFixed(3)}px, ${camera.pan.y.toFixed(3)}px) scale(${zoom})`,
+  };
+  const viewportStyle = frameView.content.width > 0
+    ? { width: frameView.content.width * zoom, height: frameView.content.height * zoom }
+    : undefined;
   return <div ref={stageRef} className="orbit-stage" tabIndex={-1}>
-    <div className="orbit-stage-scroll">
-      <div className="orbit-stage-content" style={frameView.content.width > 0 ? { width: frameView.content.width, height: frameView.content.height } : undefined}>
+    <div ref={camera.scrollRef} className="orbit-stage-scroll">
+      <div className="orbit-stage-viewport" style={viewportStyle}>
+      <div className="orbit-stage-content" style={contentStyle}>
     <svg className="orbit-stage-svg" aria-hidden="true">
       <defs>
         <marker id="dep-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path className="orbit-arrow" d="M 0 1.5 L 9 5 L 0 8.5 z" /></marker>
@@ -473,6 +427,13 @@ export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs,
         <OrbitHubLabel id={hub.id} name={hub.name} count={hub.count} label={hub.label} renamable={renamable} editing={editingGroup?.id === hub.id} onStartRename={handleStartGroupRename} />
       </div>;
     })}
+    {visibleCards.map((card) => {
+      const parentName = card.parentName ?? (card.parentId ? cardsById.get(card.parentId)?.name : undefined);
+      return <OrbitCard key={card.id} card={card} parentName={parentName} dimmed={Boolean(focusId && !related.has(card.id))} dragging={draggingId === card.id} compact={frameView.compact} onHoverChange={handleHoverChange} onFocusChange={handleFocusChange} onOpen={handleOpen} onMinimize={onMinimize} onChoice={onChoice} onMenu={onCardMenu} onPointerDown={handleCardPointerDown} onPointerMove={handleCardPointerMove} onPointerUp={handleCardPointerUp} onPointerCancel={handleCardPointerCancel} />;
+    })}
+      </div>
+      </div>
+    </div>
     {editingGroup && <OrbitHubRenameOverlay
       key={editingGroup.id}
       groupId={editingGroup.id}
@@ -483,12 +444,6 @@ export function OrbitStage({ cards, groupNames, ungroupedGroupId, engine, prefs,
       onSave={handleSaveGroupRename}
       onCancel={handleCancelGroupRename}
     />}
-    {visibleCards.map((card) => {
-      const parentName = card.parentName ?? (card.parentId ? cardsById.get(card.parentId)?.name : undefined);
-      return <OrbitCard key={card.id} card={card} parentName={parentName} dimmed={Boolean(focusId && !related.has(card.id))} dragging={draggingId === card.id} compact={frameView.compact} onHoverChange={handleHoverChange} onFocusChange={handleFocusChange} onOpen={handleOpen} onMinimize={onMinimize} onChoice={onChoice} onMenu={onCardMenu} onPointerDown={handleCardPointerDown} onPointerMove={handleCardPointerMove} onPointerUp={handleCardPointerUp} onPointerCancel={handleCardPointerCancel} />;
-    })}
-      </div>
-    </div>
     {controls}
   </div>;
 }

@@ -20,7 +20,7 @@ export type OrbitCardData = {
   groupId?: string;
 };
 export type OrbitSpeed = 1 | 2 | 4;
-export type OrbitPrefs = { minimizedIds: readonly string[]; running: boolean; speed: OrbitSpeed };
+export type OrbitPrefs = { minimizedIds: readonly string[]; running: boolean; speed: OrbitSpeed; zoom?: number };
 export type OrbitPoint = { x: number; y: number };
 export type OrbitSize = { width: number; height: number };
 export const ORBIT_HUB_SIZE: OrbitSize = { width: 132, height: 84 };

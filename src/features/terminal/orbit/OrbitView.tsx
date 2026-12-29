@@ -29,6 +29,13 @@ export function OrbitView({ cards, groupNames, ungroupedGroupId, engine, prefs, 
   const [stageSize, setStageSize] = useState<OrbitSize>({ width: 0, height: 0 });
   const orbiting = cards.filter((card) => !card.minimized);
   const openCard = openId ? cards.find((card) => card.id === openId) ?? null : null;
+  const zoom = prefs.zoom ?? 1;
+  const [zoomResetToken, setZoomResetToken] = useState(0);
+  const onZoomChange = useCallback((next: number) => onPrefsChange({ ...prefs, zoom: next }), [prefs, onPrefsChange]);
+  const onResetZoom = useCallback(() => {
+    setZoomResetToken((value) => value + 1);
+    onPrefsChange({ ...prefs, zoom: 1 });
+  }, [prefs, onPrefsChange]);
 
   const minimize = useCallback((id: string) => {
     if (prefs.minimizedIds.includes(id)) return;
@@ -63,7 +70,10 @@ export function OrbitView({ cards, groupNames, ungroupedGroupId, engine, prefs, 
       onMinimize={minimize}
       onRenameGroup={onRenameGroup}
       onStageSize={setStageSize}
-      controls={<OrbitControls terminalCount={cards.length} orbitCount={orbiting.length} prefs={prefs} onPrefsChange={onPrefsChange} />}
+      zoom={zoom}
+      onZoomChange={onZoomChange}
+      zoomResetToken={zoomResetToken}
+      controls={<OrbitControls terminalCount={cards.length} orbitCount={orbiting.length} prefs={prefs} onPrefsChange={onPrefsChange} zoom={zoom} onZoomChange={onZoomChange} onResetZoom={onResetZoom} />}
     />
     {openCard && <OrbitTerminalDialog
       card={openCard}

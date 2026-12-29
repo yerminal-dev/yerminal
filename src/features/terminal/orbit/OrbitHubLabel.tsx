@@ -9,18 +9,19 @@ export function computeHubRenameRect(
   hub: OrbitPoint | undefined,
   frame: OrbitFrame | null,
   stage: HTMLElement | null,
+  camera?: { zoom: number; originX: number; originY: number },
 ): { left: number; top: number; width: number } {
   const scale = frame?.scale ?? 1;
-  const scroll = stage?.querySelector<HTMLElement>(".orbit-stage-scroll");
-  const visLeft = scroll?.scrollLeft ?? 0;
-  const visTop = scroll?.scrollTop ?? 0;
-  const visW = scroll?.clientWidth || stage?.clientWidth || frame?.content.width || 960;
-  const visH = scroll?.clientHeight || stage?.clientHeight || frame?.content.height || 790;
+  const zoom = camera?.zoom ?? 1;
+  const originX = camera?.originX ?? 0;
+  const originY = camera?.originY ?? 0;
+  const visW = stage?.clientWidth || frame?.content.width || 960;
+  const visH = stage?.clientHeight || frame?.content.height || 790;
   const width = Math.min(HUB_RENAME_WIDTH, Math.max(160, visW - HUB_RENAME_PAD * 2));
-  const cx = hub ? hub.x : visLeft + visW / 2;
-  const cy = hub ? hub.y + 26 * scale : visTop + visH / 2;
-  const left = Math.min(Math.max(cx - width / 2, visLeft + HUB_RENAME_PAD), Math.max(visLeft + HUB_RENAME_PAD, visLeft + visW - width - HUB_RENAME_PAD));
-  const top = Math.min(Math.max(cy - HUB_RENAME_HEIGHT / 2, visTop + HUB_RENAME_PAD), Math.max(visTop + HUB_RENAME_PAD, visTop + visH - HUB_RENAME_HEIGHT - HUB_RENAME_PAD));
+  const cx = hub ? originX + hub.x * zoom : visW / 2;
+  const cy = hub ? originY + (hub.y + 26 * scale) * zoom : visH / 2;
+  const left = Math.min(Math.max(cx - width / 2, HUB_RENAME_PAD), Math.max(HUB_RENAME_PAD, visW - width - HUB_RENAME_PAD));
+  const top = Math.min(Math.max(cy - HUB_RENAME_HEIGHT / 2, HUB_RENAME_PAD), Math.max(HUB_RENAME_PAD, visH - HUB_RENAME_HEIGHT - HUB_RENAME_PAD));
   return { left, top, width };
 }
 

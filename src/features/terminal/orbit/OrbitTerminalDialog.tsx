@@ -30,6 +30,7 @@ const FOCUSABLE = "button:not([disabled]), a[href], input:not([disabled]), selec
 
 export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, rename, onBeginRename, onJump, onMinimize, onClose, onChoice }: Props) {
   const dialogRef = useRef<HTMLElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const renameRef = useRef(rename);
@@ -139,13 +140,23 @@ export function OrbitTerminalDialog({ card, cards, stageHeight, terminalSlot, re
     };
   }, [renameId]);
 
+  useEffect(() => {
+    const backdrop = backdropRef.current;
+    if (!backdrop) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) event.preventDefault();
+    };
+    backdrop.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    return () => backdrop.removeEventListener("wheel", onWheel, { capture: true });
+  }, []);
+
   const parentCard = card.parentId ? cards.find((item) => item.id === card.parentId) : undefined;
   const parentName = card.parentName ?? parentCard?.name;
   const links: { id: string; name: string; kind: "parent" | "child" }[] = [];
   if (card.parentId && parentName) links.push({ id: card.parentId, name: parentName, kind: "parent" });
   for (const child of cards) if (child.parentId === card.id) links.push({ id: child.id, name: child.name, kind: "child" });
 
-  const dialog = <div className="orbit-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+  const dialog = <div ref={backdropRef} className="orbit-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <article ref={dialogRef} className="orbit-dialog" role="dialog" aria-modal="true" aria-label={card.name} tabIndex={-1}>
       <header className="orbit-dialog-header">
         <div className="orbit-dialog-heading">

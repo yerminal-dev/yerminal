@@ -8,7 +8,10 @@ type DragSession = {
   pointerType: string;
   startX: number;
   startY: number;
+  lastX: number;
+  lastY: number;
   startPoint: OrbitPoint;
+  point: OrbitPoint;
   el: HTMLElement;
   moved: boolean;
   sawButtons: boolean;
@@ -30,6 +33,7 @@ type Params = {
   onOpen: (id: string) => void;
   mainSize: OrbitSize;
   satSize: OrbitSize;
+  zoomRef?: MutableRefObject<number>;
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -50,6 +54,7 @@ export function useOrbitDrag({
   onOpen,
   mainSize,
   satSize,
+  zoomRef,
 }: Params) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const dragRef = useRef<DragSession | null>(null);
@@ -122,11 +127,16 @@ export function useOrbitDrag({
     const dx = event.clientX - session.startX;
     const dy = event.clientY - session.startY;
     if (!session.moved && Math.hypot(dx, dy) < 6) return;
+    const zoom = zoomRef && zoomRef.current > 0.01 ? zoomRef.current : 1;
     if (!session.moved) {
       session.moved = true;
       draggingRef.current = session.id;
       setDraggingId(session.id);
     }
+    const stepX = event.clientX - session.lastX;
+    const stepY = event.clientY - session.lastY;
+    session.lastX = event.clientX;
+    session.lastY = event.clientY;
     const stage = stageRef.current;
     if (!stage) return;
     const rect = stage.getBoundingClientRect();
@@ -136,11 +146,12 @@ export function useOrbitDrag({
     const height = frameRef.current?.content.height || rect.height;
     const padX = Math.min(width / 2, (measured.width * scale) / 2);
     const padY = Math.min(height / 2, (measured.height * scale) / 2);
-    const x = clamp(session.startPoint.x + dx, padX, Math.max(padX, width - padX));
-    const y = clamp(session.startPoint.y + dy, padY, Math.max(padY, height - padY));
-    engineRef.current.setDrag({ id: session.id, point: { x, y } });
+    const x = clamp(session.point.x + stepX / zoom, padX, Math.max(padX, width - padX));
+    const y = clamp(session.point.y + stepY / zoom, padY, Math.max(padY, height - padY));
+    session.point = { x, y };
+    engineRef.current.setDrag({ id: session.id, point: session.point });
     wakeRef.current();
-  }, [endSession, draggingRef, stageRef, sizesRef, frameRef, engineRef, wakeRef, mainSize, satSize]);
+  }, [endSession, draggingRef, stageRef, sizesRef, frameRef, engineRef, wakeRef, mainSize, satSize, zoomRef]);
 
   const applyEnd = useCallback((event: PointerEvent, isRelease: boolean) => {
     if (lastEventRef.current === event) return;
@@ -183,7 +194,10 @@ export function useOrbitDrag({
       pointerType: event.pointerType ?? "",
       startX: event.clientX,
       startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
       startPoint: point,
+      point: { ...point },
       el: element,
       moved: false,
       sawButtons: (event.buttons ?? 0) > 0,
