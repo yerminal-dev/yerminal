@@ -204,10 +204,10 @@ describe("orbit engine group card size targets", () => {
 
   it("preserves readable card widths for T1, T2, M2, and T4 across all three stages", () => {
     const cases: { name: string; groups: GroupSpec[]; minWidths: readonly [number, number, number] }[] = [
-      { name: "T1 2x2(1w)", groups: [{ id: "g0", cards: ["n", "w"] }, { id: "g1", cards: ["n", "n"] }], minWidths: [217, 217, 217] },
-      { name: "T2 2(3+2)", groups: [{ id: "g0", cards: ["n", "n", "n"] }, { id: "g1", cards: ["n", "n"] }], minWidths: [192, 217, 217] },
-      { name: "M2 2waiting", groups: [{ id: "g0", cards: ["w", "w"] }, { id: "g1", cards: ["n", "n"] }], minWidths: [217, 217, 217] },
-      { name: "T4 4x3", groups: ["g0", "g1", "g2", "g3"].map((id) => ({ id, cards: ["n", "n", "n"] as const })), minWidths: [127, 135, 192] },
+      { name: "T1 2x2(1w)", groups: [{ id: "g0", cards: ["n", "w"] }, { id: "g1", cards: ["n", "n"] }], minWidths: [224 * 0.97, 224 * 0.97, 224 * 0.97] },
+      { name: "T2 2(3+2)", groups: [{ id: "g0", cards: ["n", "n", "n"] }, { id: "g1", cards: ["n", "n"] }], minWidths: [0.885 * 224 * 0.97, 224 * 0.97, 224 * 0.97] },
+      { name: "M2 2waiting", groups: [{ id: "g0", cards: ["w", "w"] }, { id: "g1", cards: ["n", "n"] }], minWidths: [224 * 0.97, 224 * 0.97, 224 * 0.97] },
+      { name: "T4 4x3", groups: ["g0", "g1", "g2", "g3"].map((id) => ({ id, cards: ["n", "n", "n"] as const })), minWidths: [0.8 * 164 * 0.97, 0.849 * 164 * 0.97, 0.885 * 224 * 0.97] },
     ];
     for (const item of cases) {
       const nodes = scene(item.groups);
