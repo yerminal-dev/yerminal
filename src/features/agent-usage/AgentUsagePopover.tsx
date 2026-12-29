@@ -13,14 +13,15 @@ import { claudeLimitsNote, useClaudeStatusLineReport } from "./claudeStatusLine"
 import { agyLimitsNote, useAgyStatusLineReport } from "./agyStatusLine";
 import { isRefreshableAgent, refreshAgentLimits, useAgentRefreshState } from "./refreshAgentLimits";
 import type { UsageState } from "./useAgentUsagePoll";
+import { UsageMcpsLine } from "../mcps/UsageMcpsLine";
 import "./agent-usage-popover.css";
 
 const FIVE_HOUR_MINUTES = 300;
 const WEEK_MINUTES = 10080;
 
 /**
- * Title bar popover: the Stitch layout. Agent tabs, a 5-hour and a weekly limit card, the model row, active sessions and
- * the hourly chart. Sections without backend data show an empty state; nothing is invented.
+ * Title bar popover: the Stitch layout. Agent tabs, a 5-hour and a weekly limit card, the model row, the Yerminal
+ * MCPs line and the hourly chart. Sections without backend data show an empty state; nothing is invented.
  */
 export function AgentUsagePopover({
   usage,
@@ -80,10 +81,7 @@ export function AgentUsagePopover({
 
     {selected && <AgentBody agent={selected} refreshError={refresh.error} />}
 
-    <section className="usage-pop-section" aria-label="Active sessions">
-      <h3 className="usage-pop-section-title">Active sessions</h3>
-      <p className="usage-pop-empty">No session data yet</p>
-    </section>
+    {selected && <UsageMcpsLine agentId={selected.id} />}
 
     <div className="usage-pop-chart" role="img" aria-label="Hourly usage">
       <p className="usage-pop-empty">No hourly history yet</p>

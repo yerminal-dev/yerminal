@@ -202,16 +202,6 @@
   line-height: 20px;
 }
 
-.usage-pop-section { display: grid; gap: 6px; }
-
-.usage-pop-section-title {
-  margin: 0;
-  color: var(--theme-text);
-  font-size: var(--fs-md);
-  font-weight: 500;
-  line-height: 16px;
-}
-
 .usage-pop-chart {
   display: grid;
   place-items: center;
