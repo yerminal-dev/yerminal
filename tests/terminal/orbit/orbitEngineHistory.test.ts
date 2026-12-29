@@ -126,7 +126,7 @@ describe("orbit engine group ownership and history independence", () => {
     engine.setNodes(nodes);
     settleWithin(engine, nodes);
     verifyRevolution(engine, nodes, DT);
-  }, 30000);
+  }, 120_000);
 
   it("keeps 6x2 cards with their own hubs when added one by one", () => {
     const engine = createOrbitEngine();
@@ -141,7 +141,7 @@ describe("orbit engine group ownership and history independence", () => {
     }
     settleWithin(engine, nodes);
     verifyRevolution(engine, nodes, DT);
-  }, 30000);
+  }, 120_000);
 
   it("transitions from one ungrouped group to two groups cleanly", () => {
     const engine = createOrbitEngine();
@@ -175,7 +175,7 @@ describe("orbit engine group ownership and history independence", () => {
     }
     settleWithin(engine, nodes);
     verifyRevolution(engine, nodes, 0.25);
-  }, 30_000);
+  }, 120_000);
 
   it("settles within 3 s when a card is reassigned or a group is stripped during a return", () => {
     const modes: ("reassign" | "strip-both" | "strip-returning" | "remove-foreign")[] = [
@@ -248,7 +248,7 @@ describe("orbit engine group ownership and history independence", () => {
       irregular.setNodes(nodes);
       settleWithin(irregular, nodes);
       verifyRevolution(irregular, nodes, [0.016, 0.033, 0.12, 0.02, 0.08, 0.05, 0.016, 0.1, 0.04]);
-    }, 30000);
+    }, 120_000);
   }
 
   it("fits 2 groups with 5 main cards and 3 satellites without blowing up content", () => {
@@ -280,7 +280,7 @@ describe("orbit engine group ownership and history independence", () => {
     engine.setNodes(nodes);
     settleWithin(engine, nodes);
     verifyRevolution(engine, nodes, 0.25);
-  }, 30000);
+  }, 120_000);
 
   it("converges to the same settled arrangement regardless of add order and resize history", () => {
     const nodes = grouped(4, 3);

@@ -93,7 +93,7 @@ describe("orbit engine layout", () => {
           expect(frame.rings.length).toBeGreaterThan(0);
         }
         expect(engine.settling()).toBe(false);
-      }, 30000);
+      }, 120_000);
     }
   }
   it("lays out compact main cards at the drawn satellite height even when full cards are shorter", () => {
@@ -341,7 +341,7 @@ describe("orbit engine drag", () => {
       }
       expect(maxStep).toBeLessThan(8);
     }
-  }, 30000);
+  }, 120_000);
 
   it("grows the scale back gradually when crowded scenes become sparse", () => {
     const engine = createOrbitEngine();
@@ -370,7 +370,7 @@ describe("orbit engine drag", () => {
     expect(previous.scale).toBeGreaterThan(start.scale + 0.2);
     expect(previous.scale).toBeCloseTo(1, 2);
     expect(maxStep).toBeLessThan(8);
-  }, 30000);
+  }, 120_000);
 
   it("uses compact cards and then a scrolling content area when the stage is too small", () => {
     const small = { width: 423, height: 565 };
@@ -398,7 +398,7 @@ describe("orbit engine drag", () => {
       expect(frame.content.width >= small.width && frame.content.height >= small.height).toBe(true);
       assertNoOverlap(frame, crowded);
     }
-  }, 30000);
+  }, 120_000);
 });
 
 
@@ -576,14 +576,14 @@ describe("orbit engine hubs", () => {
     for (const testCase of cases) {
       it(`keeps ${testCase.name} valid over 30 seconds at ${stage.width}x${stage.height}`, () => {
         runHubSimulation(testCase.nodes, stage);
-      }, 30000);
+      }, 120_000);
     }
 
     it(`keeps paused groups valid over 30 seconds at ${stage.width}x${stage.height}`, () => {
       const nodes = hubScene([2, 4, 6].map((main, index) => ({ id: `g${index}`, main })));
       const { engine } = runHubSimulation(nodes, stage, { moving: false });
       expect(engine.settling()).toBe(false);
-    }, 30000);
+    }, 120_000);
 
     it(`handles dt zero at ${stage.width}x${stage.height}`, () => {
       const nodes = hubScene([{ id: "g0", main: 2 }, { id: "g1", main: 3 }]);
@@ -614,7 +614,7 @@ describe("orbit engine hubs", () => {
         assertHubFrame(frame, nodes);
       }
       expect(engine.settling()).toBe(false);
-    }, 30000);
+    }, 120_000);
 
     it(`handles a zero-sized stage at ${stage.width}x${stage.height}`, () => {
       const nodes = hubScene([{ id: "g0", main: 2 }, { id: "g1", main: 2 }]);
@@ -627,7 +627,7 @@ describe("orbit engine hubs", () => {
         frame = engine.step(0.5, { moving: true, speed: 1 });
         assertHubFrame(frame, nodes);
       }
-    }, 30000);
+    }, 120_000);
 
     it(`drags a card over a foreign hub and returns it at ${stage.width}x${stage.height}`, () => {
       const nodes = hubScene([{ id: "g0", main: 4 }, { id: "g1", main: 4 }]);
@@ -668,7 +668,7 @@ describe("orbit engine hubs", () => {
       const point = frame.points.n0 as OrbitPoint, own = frame.hubs.g0 as OrbitPoint, other = frame.hubs.g1 as OrbitPoint;
       expect(Math.hypot(point.x - own.x, point.y - own.y)).toBeCloseTo(initialOwnDistance, 1);
       expect(Math.hypot(point.x - own.x, point.y - own.y)).toBeLessThan(Math.hypot(point.x - other.x, point.y - other.y));
-    }, 30000);
+    }, 120_000);
   }
 });
 

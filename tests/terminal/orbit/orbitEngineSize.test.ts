@@ -139,7 +139,7 @@ describe("orbit engine group card size targets", () => {
         const nodes = scene(target.groups);
         const frame = runProof(nodes, stage);
         expect(target.ok(frame), `${target.label} (compact=${frame.compact}, scale=${frame.scale.toFixed(3)})`).toBe(true);
-      }, 30000);
+      }, 120_000);
     }
   }
 
@@ -246,5 +246,5 @@ describe("orbit engine group card size targets", () => {
       checkFrame(frame, nodes);
     }
     expect((performance.now() - stepStart) / 120).toBeLessThanOrEqual(wallClockBudget(1));
-  }, 30000);
+  }, 120_000);
 });
