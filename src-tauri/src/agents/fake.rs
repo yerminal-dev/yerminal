@@ -1,14 +1,17 @@
 //! A fake [`AgentHost`] for the tests: terminals, processes and events are plain maps.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use super::host::{AgentHost, ResolvedProfile, StartSpec};
 use super::permission::{PermissionArgs, DEFAULT_MAX};
-use super::registry::{AgentRegistry, Limits};
-use crate::terminal::{LineError, ScreenSource};
+use super::registry::{AgentRegistry, Limits, Report};
+use crate::terminal::{Activity, LineError, ScreenSource};
+
+static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 #[derive(Default)]
 pub struct State {
@@ -35,6 +38,13 @@ pub struct State {
     pub events: Vec<(String, Value)>,
     /// Agent-tree limits; the defaults unless a test sets them.
     pub limits: Limits,
+    /// How far the test clock was moved on.
+    pub clock: Duration,
+    pub activities: HashMap<String, Activity>,
+    /// The sub-agent reports while a line is typed into it.
+    pub report_on_write: Option<Report>,
+    /// The sub-agent reports right after this key was queued.
+    pub report_on_queue: Option<(String, String, Report)>,
 }
 
 #[derive(Clone, Default)]
@@ -112,6 +122,39 @@ impl FakeHost {
         } else {
             state.waiting.remove(terminal);
         }
+    }
+
+    /// Moves the clock on by `seconds`.
+    pub fn advance(&self, seconds: u64) {
+        self.state().clock += Duration::from_secs(seconds);
+    }
+
+    /// The user writes to `terminal` now; `held` leaves text in its input box unsubmitted.
+    pub fn type_keys(&self, terminal: &str, held: bool) {
+        let now = self.now();
+        let mut state = self.state();
+        let activity = state.activities.entry(terminal.into()).or_default();
+        activity.held = held;
+        activity.last_input = Some(now);
+    }
+
+    /// The program in `terminal` prints a little now.
+    pub fn print(&self, terminal: &str) {
+        let now = self.now();
+        self.state()
+            .activities
+            .entry(terminal.into())
+            .or_default()
+            .last_output = Some(now);
+    }
+
+    /// The program in `terminal` prints like a program at work now.
+    pub fn work(&self, terminal: &str) {
+        let now = self.now();
+        let mut state = self.state();
+        let activity = state.activities.entry(terminal.into()).or_default();
+        activity.last_output = Some(now);
+        activity.last_work = Some(now);
     }
 
     /// The program in `terminal` shows a menu (then it also waits), or no longer does.
@@ -207,6 +250,10 @@ impl AgentHost for FakeHost {
             return Err(error);
         }
         self.state().writes.push((terminal.into(), text.into()));
+        let report = self.state().report_on_write.take();
+        if let Some(report) = report {
+            super::service::report(self, terminal, report).expect("report");
+        }
         Ok(())
     }
 
@@ -217,7 +264,14 @@ impl AgentHost for FakeHost {
             state.queued_late.push(key.into());
         }
         state.queued.retain(|(t, k, _)| !(t == terminal && k == key));
+        // As the real inbox does: a line queued anew was not typed yet.
+        state.typed.retain(|(t, k)| !(t == terminal && k == key));
         state.queued.push((terminal.into(), key.into(), line.into()));
+        let due = state.report_on_queue.take_if(|(wanted, _, _)| wanted == key);
+        drop(state);
+        if let Some((_, child, report)) = due {
+            super::service::report(self, &child, report).expect("report");
+        }
     }
 
     fn withdraw_line(&self, terminal: &str, key: &str) {
@@ -238,6 +292,18 @@ impl AgentHost for FakeHost {
 
     fn is_confirming(&self, terminal: &str) -> bool {
         self.state().confirming.contains(terminal)
+    }
+
+    fn now(&self) -> Instant {
+        *EPOCH + self.state().clock
+    }
+
+    fn activity(&self, terminal: &str) -> Activity {
+        self.state()
+            .activities
+            .get(terminal)
+            .copied()
+            .unwrap_or_default()
     }
 
     fn emit(&self, event: &str, payload: Value) {

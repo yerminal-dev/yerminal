@@ -26,7 +26,7 @@ pub(super) fn resolve_working_directory(value: Option<String>) -> Result<PathBuf
         .map_err(|error| format!("Could not open working directory: {error}"))
 }
 
-pub(super) fn resolve_shell(shell: ShellKind) -> Result<String, String> {
+pub(in crate::terminal) fn resolve_shell(shell: ShellKind) -> Result<String, String> {
     #[cfg(target_os = "windows")]
     let candidates: Vec<String> = match shell {
         ShellKind::Powershell => vec!["powershell.exe".into(), "pwsh.exe".into()],
@@ -86,6 +86,21 @@ pub(super) fn resolve_program(program: &str) -> Result<String, String> {
         std::env::var_os("PATH").as_deref(),
         pathext.as_deref(),
     )
+}
+
+/// [`resolve_program`] on the search path `path` when one is given.
+pub(super) fn resolve_program_on(
+    program: &str,
+    path: Option<&std::ffi::OsStr>,
+) -> Result<String, String> {
+    match path {
+        Some(path) => resolve_program_in(
+            program,
+            Some(path),
+            std::env::var("PATHEXT").ok().as_deref(),
+        ),
+        None => resolve_program(program),
+    }
 }
 
 /// Resolves `program` against an explicit search path (and, on Windows, an

@@ -64,13 +64,18 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().expect("test runtime").block_on(future)
 }
 
+mod ready;
+
 #[test]
 fn hello_lists_the_agent_methods() {
     block_on(async {
         let rig = Rig::new().await;
         let names = rig.shared.registry.names();
         for name in
-            ["agent_spawn", "agent_list", "agent_status", "agent_read", "agent_send", "agent_wait", "agent_close", "agent_report"]
+            [
+                "agent_spawn", "agent_list", "agent_status", "agent_read", "agent_send",
+                "agent_wait", "agent_close", "agent_report", "agent_ready",
+            ]
         {
             assert!(names.contains(&name), "{name} missing in {names:?}");
         }

@@ -6,8 +6,12 @@ mod commands;
 mod limits;
 mod notices;
 mod permissions;
+mod quiet;
 mod reports;
 mod spawning;
+mod stops;
+mod told;
+mod turns;
 
 use super::fake::FakeHost;
 use super::host::AgentHost;

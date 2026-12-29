@@ -147,6 +147,8 @@ pub fn run() {
             // Toast clicks are only reported for toasts shown after a handler exists.
             terminal::register_attention_actions(_app.handle());
             terminal::spawn_attention_monitor(_app.handle().clone());
+            // Sub-agents start without a shell, so the shell's PATH is asked for ahead of them.
+            terminal::start_shell_path_probe();
             // Follows the sub-agent terminals (status events, exit notices for their parents).
             agents::watcher::spawn_watcher(_app.handle().clone());
             // Local IPC bridge for the MCP helpers; runs without it when the endpoint is taken.

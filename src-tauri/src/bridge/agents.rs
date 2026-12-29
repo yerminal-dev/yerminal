@@ -23,7 +23,8 @@
 //!   `parent` is the id of the terminal that started it.
 //! - `agent_read {id, lines?: 40}` -> `{text}`: the last `lines` (at most 200) lines of the screen,
 //!   as plain text.
-//! - `agent_send {id, text}` -> `{sent: true}`: types `text`, then Enter, while its program runs
+//! - `agent_send {id, text}` -> `{sent: true, unread_report?}` (the report the text replaces, when
+//!   the caller never got it in a reply): types `text`, then Enter, while its program runs
 //!   (`not_found` when it has ended, `needs_confirmation` when it shows a menu).
 //! - `agent_close {id}` -> `{closed: true}`: closes the sub-agent's terminal (running or finished)
 //!   and removes its row (`agent-closed`); afterwards the id is `not_found`. Its subtree closes
@@ -37,6 +38,14 @@
 //!   sub-agent itself (others: `not_a_sub_agent`). `summary` holds at most 8000 characters. The
 //!   report goes to the parent unless `to` names an ancestor agent; a `to` that is not an ancestor
 //!   fails with `bad_request`.
+//!
+//! - `agent_ready` -> `{accepted: true}`: the MCP server of an agent program started. A sub-agent
+//!   whose program calls no `agent_*` method within 60 s of its start has `can_report: false`.
+//!
+//! An agent also has `previous_report?` (from before the newest `agent_send`), `stopped?` and
+//! `last_text?` (its program waited 20 s for input without a report; `agent_wait` counts it as
+//! done) and `can_report?` (only `false`). A parent is told once of such a sub-agent with
+//! `no_report_tool: [{id, name, note}]`.
 //!
 //! Every reply to the terminal at the top of a tree also has `new_descendants: [{id, name, tool,
 //! parent, depth}]` when its sub-agents opened agents it was not told of yet. Every reply to a
@@ -66,11 +75,12 @@ pub const AGENT_SEND: &str = "agent_send";
 pub const AGENT_WAIT: &str = "agent_wait";
 pub const AGENT_CLOSE: &str = "agent_close";
 pub const AGENT_REPORT: &str = "agent_report";
+pub const AGENT_READY: &str = "agent_ready";
 
 /// Longest `agent_wait`, below the clients' request timeout.
 pub const MAX_WAIT_MS: u64 = 55_000;
 
-/// Registers the eight sub-agent methods.
+/// Registers the sub-agent methods.
 pub fn register<C: AgentHost>(registry: &mut MethodRegistry<C>) {
     registry.register(AGENT_SPAWN, agent_spawn::<C>);
     registry.register(AGENT_LIST, agent_list::<C>);
@@ -80,6 +90,7 @@ pub fn register<C: AgentHost>(registry: &mut MethodRegistry<C>) {
     registry.register(AGENT_WAIT, agent_wait::<C>);
     registry.register(AGENT_CLOSE, agent_close::<C>);
     registry.register(AGENT_REPORT, agent_report::<C>);
+    registry.register(AGENT_READY, agent_ready::<C>);
 }
 
 impl From<AgentError> for BridgeError {
@@ -133,6 +144,7 @@ where
     let pid = super::current_peer_pid();
     tokio::task::spawn_blocking(move || {
         let terminal = pid.and_then(|pid| ctx.terminal_of(pid)).ok_or(AgentError::NotInTerminal)?;
+        ctx.registry().connect(&terminal);
         work(&ctx, &terminal)
     })
     .await
@@ -283,4 +295,19 @@ async fn agent_report<C: AgentHost>(ctx: C, params: Value) -> MethodResult {
         service::report_to(host, child, Report { status, summary }, to.as_deref())
     })
     .await
+}
+
+/// Takes no news and leaves the terminal as it is: the program may still show its first screen.
+async fn agent_ready<C: AgentHost>(ctx: C, _params: Value) -> MethodResult {
+    let pid = super::current_peer_pid();
+    tokio::task::spawn_blocking(move || {
+        let terminal = pid
+            .and_then(|pid| ctx.peer_terminal(pid))
+            .ok_or(AgentError::NotInTerminal)?;
+        ctx.registry().connect(&terminal);
+        Ok::<_, AgentError>(serde_json::json!({ "accepted": true }))
+    })
+    .await
+    .map_err(|_| BridgeError::internal("The sub-agent request failed"))?
+    .map_err(BridgeError::from)
 }

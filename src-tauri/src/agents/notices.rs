@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 use super::host::AgentHost;
 use super::registry::{AgentRecord, AgentRegistry};
+use super::stops::{stop_key, NO_TOOL_NOTE};
 use super::typed::typed_name;
 
 /// Opened sub-agents their top terminal was not told of yet: terminal -> ids, oldest first.
@@ -100,6 +101,7 @@ pub fn forget<H: AgentHost>(host: &H, caller: &str, record: &AgentRecord) {
     let id = &record.id;
     registry.notices.confirming().remove(id);
     host.withdraw_line(&record.parent, &confirm_key(id));
+    host.withdraw_line(&record.parent, &stop_key(id));
     let top = top_of(&registry, caller);
     host.withdraw_line(&top, &line_key(id));
     let mut news = registry.notices.lock();
@@ -118,8 +120,8 @@ pub fn pending<H: AgentHost>(host: &H, terminal: &str) -> bool {
         })
 }
 
-/// `reply` to `terminal` with its news as `new_descendants` and `needs_confirmation` (no field without
-/// news). The news then counts as told: the queued lines are withdrawn.
+/// `reply` to `terminal` with its news as `new_descendants`, `needs_confirmation` and
+/// `no_report_tool` (no field without news). The news then counts as told: the queued lines are withdrawn.
 pub fn attach<H: AgentHost>(host: &H, terminal: &str, mut reply: Value) -> Value {
     let registry = host.registry();
     let opened = registry.notices.lock().remove(terminal).unwrap_or_default();
@@ -156,6 +158,14 @@ pub fn attach<H: AgentHost>(host: &H, terminal: &str, mut reply: Value) -> Value
     }
     if !confirming.is_empty() {
         reply["needs_confirmation"] = json!(confirming);
+    }
+    let silent: Vec<Value> = registry
+        .take_silent_tools(terminal)
+        .into_iter()
+        .map(|agent| json!({ "id": agent.id, "name": agent.name, "note": NO_TOOL_NOTE }))
+        .collect();
+    if !silent.is_empty() {
+        reply["no_report_tool"] = json!(silent);
     }
     reply
 }

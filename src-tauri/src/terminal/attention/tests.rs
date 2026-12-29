@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Duration;
 
 /// Replays what bash sends for `sleep 8; printf '\e]9;merhaba\a'`: the echo of the typed
 /// line (literal backslashes), then the real OSC 9 in a later chunk, wrapped in prompt sequences.
@@ -159,4 +160,52 @@ fn a_key_that_answers_a_menu_is_no_unsent_text() {
     attention.observe_input("1");
     attention.note_menu(Instant::now(), false);
     assert_eq!(keys(attention.take_deliverable()), ["spawn:a2"]);
+}
+
+/// A stop is told from these: a working program that redraws is never waiting, and the user's
+/// unsent text is told apart from work.
+#[test]
+fn a_redrawing_program_never_waits_and_unsent_text_is_held() {
+    let attention = SessionAttention::new(true);
+    let start = Instant::now();
+    for _ in 0..30 {
+        attention.observe_output("s1", &"x".repeat(100));
+        attention.settle(start + Duration::from_secs(1));
+    }
+    assert!(!attention.waiting() && !attention.activity().held);
+    attention.observe_output("s1", "\x1b]9;ready\x07");
+    assert!(attention.waiting());
+    assert_eq!(attention.activity().last_input, None);
+    attention.observe_input("h");
+    assert!(!attention.waiting() && attention.activity().held);
+    attention.observe_input("\x7f");
+    assert!(attention.waiting() && !attention.activity().held);
+    attention.observe_input("h");
+    attention.observe_input("\r");
+    assert!(!attention.waiting() && !attention.activity().held);
+    assert!(attention.activity().last_input.is_some());
+}
+
+#[test]
+fn only_output_like_a_programs_work_counts_as_work() {
+    let attention = SessionAttention::new(true);
+    attention.observe_output("s1", &"x".repeat(100));
+    assert!(attention.activity().last_output.is_some());
+    assert_eq!(
+        attention.activity().last_work,
+        None,
+        "a little output is no work"
+    );
+    let tracker = &mut AttentionTracker::default();
+    let start = Instant::now();
+    tracker.on_output(start, 2048);
+    assert_eq!(tracker.last_work(), None);
+    tracker.on_output(start + Duration::from_secs(2), 10);
+    assert_eq!(tracker.last_work(), Some(start + Duration::from_secs(2)));
+    tracker.on_output(start + Duration::from_secs(60), 10);
+    assert_eq!(
+        tracker.last_work(),
+        Some(start + Duration::from_secs(2)),
+        "a redraw is no work"
+    );
 }

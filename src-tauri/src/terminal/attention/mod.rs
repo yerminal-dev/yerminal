@@ -24,6 +24,7 @@ pub use monitor::spawn_attention_monitor;
 pub use toast::{register_attention_actions, show_attention_toast};
 
 use super::agent_chain::AgentProcesses;
+use super::Activity;
 use draft::Draft;
 use inbox::{Inbox, KeyedLines};
 pub(crate) use inbox::{CONFIRM_KEY, NEWS_KEY};
@@ -170,6 +171,16 @@ impl SessionAttention {
     pub(super) fn waiting(&self) -> bool {
         let state = self.state();
         state.tracker.waiting() || state.menu.shown()
+    }
+
+    pub(super) fn activity(&self) -> Activity {
+        let state = self.state();
+        Activity {
+            held: state.tracker.held(),
+            last_input: state.tracker.last_input(),
+            last_output: state.tracker.last_output(),
+            last_work: state.tracker.last_work(),
+        }
     }
 
     /// Whether the program shows a menu, where Enter would pick a choice (see [`menu`]).
