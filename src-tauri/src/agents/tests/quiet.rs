@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use super::{done, host, spawn, spawn_under, PARENT};
 use crate::agents::fake::FakeHost;
 use crate::agents::host::AgentHost;
+use crate::agents::service::STATUS_EVENT;
 use crate::agents::{service, watcher};
 
 fn quiet(id: &str) -> String {
@@ -43,7 +44,7 @@ fn a_quiet_turn_is_told_after_60_seconds_and_only_once() {
     watcher::tick(&host);
     assert_eq!(host.queued_for(PARENT), [quiet(&id)]);
     assert_eq!(view(&host, &id)["stopped"], true);
-    assert_eq!(view(&host, &id)["status"], "waiting");
+    assert_eq!(view(&host, &id)["status"], "running");
     host.type_queued(PARENT);
     after(&host, 300);
     assert!(host.queued_for(PARENT).is_empty(), "once");
@@ -151,4 +152,33 @@ fn quiet_is_counted_from_the_end_of_the_last_sub_agent() {
     host.advance(2);
     watcher::tick(&host);
     assert_eq!(view(&host, &middle)["stopped"], true);
+}
+
+#[test]
+fn a_quiet_stop_keeps_the_status_running_and_is_still_done_for_agent_wait() {
+    let host = host();
+    let id = connected(&host);
+    after(&host, 60);
+    let seen = view(&host, &id);
+    assert_eq!(seen["stopped"], true);
+    assert!(seen["last_text"].is_string());
+    assert_eq!(
+        seen["status"], "running",
+        "a quiet program is not shown as waiting"
+    );
+    let statuses: Vec<Value> = host
+        .events_named(STATUS_EVENT)
+        .iter()
+        .map(|event| event["status"].clone())
+        .collect();
+    assert!(!statuses.contains(&json!("waiting")), "{statuses:?}");
+    assert_eq!(host.queued_for(PARENT), [quiet(&id)]);
+    let reply = super::block_on(service::wait(
+        &host,
+        PARENT,
+        Some(vec![id.clone()]),
+        std::time::Duration::ZERO,
+    ))
+    .unwrap();
+    assert_eq!(reply["done"][0]["id"], json!(id));
 }

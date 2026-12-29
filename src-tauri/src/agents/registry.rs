@@ -315,8 +315,8 @@ impl AgentRegistry {
             let status = match (running, agent.report.is_some()) {
                 (false, _) => AgentStatus::Exited,
                 (true, true) => AgentStatus::Reported,
-                // A quiet program that was told as stopped counts as waiting, too.
-                (true, false) if waiting || agent.watch.stopped.is_some() => AgentStatus::Waiting,
+                // Only a program that waits for input is shown as waiting; a quiet one stays running.
+                (true, false) if waiting => AgentStatus::Waiting,
                 (true, false) => AgentStatus::Running,
             };
             if status == agent.status {

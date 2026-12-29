@@ -175,6 +175,13 @@ describe("agent terminal rows", () => {
     if (isAgentStatusEvent(again)) rows = applyAgentStatus(rows, again);
     expect(agentDotStatus(rows[1])).toBe("running");
   });
+  it("shows a quiet stop as running, not as waiting", () => {
+    let rows = addAgentTerminal([terminal("p1")], spawn("a1"), 5);
+    const quiet: unknown = { id: "a1", status: "running" };
+    expect(isAgentStatusEvent(quiet)).toBe(true);
+    if (isAgentStatusEvent(quiet)) rows = applyAgentStatus(rows, quiet);
+    expect(agentDotStatus(rows[1])).toBe("running");
+  });
   it("refuses a report that is not an object with a summary", () => {
     expect(isAgentStatusEvent({ id: "a1", status: "reported", report: "done" })).toBe(false);
     expect(isAgentStatusEvent({ id: "a1", status: "reported", report: null })).toBe(false);
