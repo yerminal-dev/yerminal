@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 type ScrollbarMetrics = { overflow: boolean; thumbLeft: number; thumbWidth: number; value: number; max: number };
 
@@ -47,6 +47,7 @@ type EditorTabStripProps = {
 };
 
 export function EditorTabStrip({ groupName, activeTabId, tabKey, onContextMenu, children }: EditorTabStripProps) {
+  const tabsId = "editor-tabs-" + useId();
   const stripRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -74,27 +75,41 @@ export function EditorTabStrip({ groupName, activeTabId, tabKey, onContextMenu, 
       if (max <= 0) return;
       const raw = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
       if (!raw) return;
-      event.preventDefault();
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1;
-      strip.scrollLeft = Math.max(0, Math.min(max, strip.scrollLeft + raw * unit));
+      const before = strip.scrollLeft;
+      const next = Math.max(0, Math.min(max, before + raw * unit));
+      // At either end the strip cannot move: leave the event to the page.
+      if (next === before) return;
+      event.preventDefault();
+      strip.scrollLeft = next;
       sync();
     };
+    const bar = barRef.current;
+    const fonts = typeof document === "undefined" ? undefined : document.fonts;
     strip.addEventListener("wheel", onWheel, { passive: false });
     strip.addEventListener("scroll", sync, { passive: true });
-    const bar = barRef.current;
     bar?.addEventListener("wheel", onWheel, { passive: false });
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => sync());
-    observer?.observe(strip);
     window.addEventListener("resize", sync);
+    fonts?.addEventListener?.("loadingdone", sync);
     sync();
     return () => {
       strip.removeEventListener("wheel", onWheel);
       strip.removeEventListener("scroll", sync);
       bar?.removeEventListener("wheel", onWheel);
-      observer?.disconnect();
       window.removeEventListener("resize", sync);
+      fonts?.removeEventListener?.("loadingdone", sync);
     };
   }, [sync]);
+
+  // The strip and every tab are observed: a tab that gets wider or narrower (rename, dirty mark, icon, font) moves the thumb.
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => sync());
+    observer.observe(strip);
+    strip.querySelectorAll<HTMLElement>(".editor-file-tab").forEach((tab) => observer.observe(tab));
+    return () => observer.disconnect();
+  }, [sync, tabKey]);
 
   useLayoutEffect(() => {
     const strip = stripRef.current;
@@ -156,7 +171,7 @@ export function EditorTabStrip({ groupName, activeTabId, tabKey, onContextMenu, 
   };
 
   return <>
-    <nav ref={stripRef} className="editor-file-tabs" role="tablist" aria-label={groupName + " open files"} onContextMenu={onContextMenu}>
+    <nav ref={stripRef} id={tabsId} className="editor-file-tabs" role="tablist" aria-label={groupName + " open files"} onContextMenu={onContextMenu}>
       {children}
     </nav>
     <div
@@ -165,6 +180,7 @@ export function EditorTabStrip({ groupName, activeTabId, tabKey, onContextMenu, 
       data-overflow={metrics.overflow ? "true" : "false"}
       data-dragging={dragging ? "true" : "false"}
       role="scrollbar"
+      aria-controls={tabsId}
       aria-label={`Scroll ${groupName} tabs`}
       aria-orientation="horizontal"
       aria-valuemin={0}
