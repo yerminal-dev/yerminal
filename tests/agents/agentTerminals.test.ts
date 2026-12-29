@@ -154,11 +154,30 @@ describe("agent terminal rows", () => {
     let rows = addAgentTerminal([terminal("p1")], spawn("a1"), 5);
     rows = applyAgentStatus(rows, { id: "a1", status: "waiting" });
     expect(agentDotStatus(rows[1])).toBe("waiting");
-    rows = applyAgentStatus(rows, { id: "a1", status: "reported", report: "done" });
+    rows = applyAgentStatus(rows, { id: "a1", status: "reported", report: { status: "done", summary: "done" } });
     expect(rows[1]).toMatchObject({ agentStatus: "reported", agentReport: "done" });
     rows = applyAgentStatus(rows, { id: "a1", status: "exited" });
     expect(rows[1].exited).toBe(true);
     expect(agentDotStatus(rows[1])).toBe("exited");
+  });
+  it("takes the events the app sends for a reported and a stopped agent", () => {
+    const reported: unknown = { id: "a1", status: "reported", report: { status: "blocked", summary: "need a key" } };
+    const stopped: unknown = { id: "a2", status: "waiting" };
+    const again: unknown = { id: "a1", status: "running" };
+    let rows = addAgentTerminal(addAgentTerminal([terminal("p1")], spawn("a1"), 5), spawn("a2"), 6);
+    for (const event of [reported, stopped]) {
+      expect(isAgentStatusEvent(event)).toBe(true);
+      if (isAgentStatusEvent(event)) rows = applyAgentStatus(rows, event);
+    }
+    expect(agentDotStatus(rows[1])).toBe("reported");
+    expect(rows[1].agentReport).toBe("need a key");
+    expect(agentDotStatus(rows[2])).toBe("waiting");
+    if (isAgentStatusEvent(again)) rows = applyAgentStatus(rows, again);
+    expect(agentDotStatus(rows[1])).toBe("running");
+  });
+  it("refuses a report that is not an object with a summary", () => {
+    expect(isAgentStatusEvent({ id: "a1", status: "reported", report: "done" })).toBe(false);
+    expect(isAgentStatusEvent({ id: "a1", status: "reported", report: null })).toBe(false);
   });
   it("ignores status for plain terminals and unknown ids", () => {
     const rows = [terminal("p1")];
