@@ -446,7 +446,7 @@ function expectedHubIds(nodes: readonly OrbitNode[]): string[] {
   return [...new Set(nodes.map((node) => node.groupId ?? ""))].sort();
 }
 
-type HubOptions = { skipOwnership?: boolean; skipOverlapFor?: string };
+type HubOptions = { skipOwnership?: boolean; skipOwnershipFor?: string; skipOverlapFor?: string };
 
 function assertHubFrame(frame: OrbitFrame, nodes: readonly OrbitNode[], options: HubOptions = {}): void {
   const tolerance = 0.5, eps = 1e-6, scale = frame.scale;
@@ -486,7 +486,7 @@ function assertHubFrame(frame: OrbitFrame, nodes: readonly OrbitNode[], options:
         maxOverlap = Math.max(maxOverlap, Math.min(a.hw + hub.hw - Math.abs(a.x - hub.x), a.hh + hub.hh - Math.abs(a.y - hub.y)));
       }
     }
-    if (!options.skipOwnership && !a.node.satellite && hubs.length > 1) {
+    if (!options.skipOwnership && options.skipOwnershipFor !== a.node.id && !a.node.satellite && hubs.length > 1) {
       const own = hubs.find((hub) => hub.id === (a.node.groupId ?? ""));
       if (own) {
         const ownDistance = Math.hypot(a.x - own.x, a.y - own.y);
@@ -650,7 +650,7 @@ describe("orbit engine hubs", () => {
       let previous = frame;
       while (engine.settling() && steps < 180) {
         frame = engine.step(1 / 60, { moving: false, speed: 1 });
-        assertHubFrame(frame, nodes, { skipOverlapFor: "n0", skipOwnership: true });
+        assertHubFrame(frame, nodes, { skipOverlapFor: "n0", skipOwnershipFor: "n0" });
         const pa = previous.points.n0 as OrbitPoint, pb = frame.points.n0 as OrbitPoint;
         maxReturnJump = Math.max(maxReturnJump, Math.hypot(pb.x - pa.x, pb.y - pa.y));
         for (const node of nodes) {
@@ -673,11 +673,11 @@ describe("orbit engine hubs", () => {
 });
 
 describe("orbit engine hub group changes", () => {
-  function settle(engine: ReturnType<typeof createOrbitEngine>, nodes: OrbitNode[], previous: OrbitFrame, options: { moving?: boolean } = {}) {
+  function settle(engine: ReturnType<typeof createOrbitEngine>, nodes: OrbitNode[], previous: OrbitFrame, options: { moving?: boolean; skipOverlapFor?: string } = {}) {
     let frame = previous, maxHubStep = 0, maxCardStep = 0, steps = 0;
     while (engine.settling() && steps < 1200) {
       frame = engine.step(1 / 60, { moving: options.moving ?? false, speed: 1 });
-      assertHubFrame(frame, nodes, { skipOwnership: true });
+      assertHubFrame(frame, nodes, options.skipOverlapFor ? { skipOwnershipFor: options.skipOverlapFor, skipOverlapFor: options.skipOverlapFor } : { skipOwnership: true });
       for (const [id, point] of Object.entries(frame.hubs)) {
         const before = previous.hubs[id];
         if (before) maxHubStep = Math.max(maxHubStep, Math.hypot(point.x - before.x, point.y - before.y));
@@ -715,7 +715,7 @@ describe("orbit engine hub group changes", () => {
     let frame = engine.step(0, { moving: false, speed: 1 });
     const changed = base.map((node) => (node.id === "n0" ? { ...node, groupId: "g1" } : node));
     engine.setNodes(changed);
-    const settled = settle(engine, changed, frame);
+    const settled = settle(engine, changed, frame, { skipOverlapFor: "n0" });
     expect(Object.keys(settled.frame.hubs)).toEqual(["g0", "g1", "g2"]);
     expect(settled.maxHubStep).toBeLessThanOrEqual(3.01);
     expect(settled.maxCardStep).toBeLessThanOrEqual(8);
@@ -753,7 +753,7 @@ describe("orbit engine hub group changes", () => {
     let frame = engine.step(0, { moving: false, speed: 1 });
     const changed = base.map((node) => (node.id === "n0" ? { ...node, groupId: "gNew" } : node));
     engine.setNodes(changed);
-    const settled = settle(engine, changed, frame);
+    const settled = settle(engine, changed, frame, { skipOverlapFor: "n0" });
     expect(Object.keys(settled.frame.hubs).sort()).toEqual(["g0", "g1", "gNew"]);
     expect(settled.maxCardStep).toBeLessThanOrEqual(8);
     frame = settled.frame;
