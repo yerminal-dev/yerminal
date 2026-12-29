@@ -285,8 +285,8 @@ export function createOrbitEngine(): OrbitEngine {
           if (dist > maxMove + 1e-6 || !controlsClear(cx, cy, rects)) {
             const mcx = layoutArea.width / 2, mcy = layoutArea.height / 2;
             const coreClear = (x: number, y: number) => Math.abs(x - mcx) >= box.hw + CORE || Math.abs(y - mcy) >= box.hh + CORE;
-            const wasInCore = !coreClear(ox, oy), wasInCtrl = !controlsClear(ox, oy, rects);
-            const moveTo = (x: number, y: number) => (controlsClear(x, y, rects) || (wasInCtrl && x + y > ox + oy)) && (coreClear(x, y) || (wasInCore && Math.hypot(x - mcx, y - mcy) > Math.hypot(ox - mcx, oy - mcy))) && Math.hypot(x - ox, y - oy) <= maxMove + 1e-6;
+            const wasInCore = !coreClear(ox, oy);
+            const moveTo = (x: number, y: number) => controlsClear(x, y, rects) && (coreClear(x, y) || (wasInCore && Math.hypot(x - mcx, y - mcy) > Math.hypot(ox - mcx, oy - mcy))) && Math.hypot(x - ox, y - oy) <= maxMove + 1e-6;
             const capped = limitMove(ox, oy, cx, cy, maxMove), dx = Math.max(-maxMove, Math.min(maxMove, cx - ox)), dy = Math.max(-maxMove, Math.min(maxMove, cy - oy));
             if (moveTo(capped.x, capped.y)) { cx = capped.x; cy = capped.y; } else if (moveTo(ox + dx, oy)) { cx = ox + dx; cy = oy; } else if (moveTo(ox, oy + dy)) { cx = ox; cy = oy + dy; } else { cx = ox; cy = oy; }
           }

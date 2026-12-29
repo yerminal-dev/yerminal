@@ -142,6 +142,24 @@ describe("orbit engine group card size targets", () => {
     }
   }
 
+  for (const target of targets) {
+    it(`${target.name} is not smaller on larger stages than at 960x790`, () => {
+      const nodes = scene(target.groups);
+      const frames = STAGES.map((stage) => {
+        const engine = createOrbitEngine();
+        engine.setStage(stage);
+        engine.setNodes(nodes);
+        return engine.step(0, { moving: true, speed: 1 });
+      });
+      const base = frames[0]!;
+      for (let i = 1; i < frames.length; i += 1) {
+        const f = frames[i]!;
+        expect(f.scale, `${STAGES[i]!.width}x${STAGES[i]!.height} scale >= 960x790`).toBeGreaterThanOrEqual(base.scale - 1e-9);
+        if (!base.compact) expect(f.compact, `${STAGES[i]!.width}x${STAGES[i]!.height} stays full`).toBe(false);
+      }
+    });
+  }
+
   it("keeps card arrangement turning continuously around each hub", () => {
     const engine = createOrbitEngine();
     const nodes = scene([{ id: "g0", cards: ["n", "n"] }, { id: "g1", cards: ["n", "n"] }]);
