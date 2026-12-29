@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 mod actions;
 mod corrections;
+#[cfg(unix)]
+mod privacy;
 mod reading;
 
 /// A temporary HOME with fake programs on its own PATH.
