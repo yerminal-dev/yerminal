@@ -12,6 +12,12 @@ type DragSession = {
   lastY: number;
   startPoint: OrbitPoint;
   point: OrbitPoint;
+  /** Unclamped content position; the card shows its clamped value so overshoot can be undone. */
+  raw: OrbitPoint;
+  /** Raw position, client position and zoom at the last zoom change (absolute offset from here). */
+  rawAnchor: OrbitPoint;
+  clientAnchor: OrbitPoint;
+  zoomAnchor: number;
   el: HTMLElement;
   moved: boolean;
   sawButtons: boolean;
@@ -133,10 +139,18 @@ export function useOrbitDrag({
       draggingRef.current = session.id;
       setDraggingId(session.id);
     }
-    const stepX = event.clientX - session.lastX;
-    const stepY = event.clientY - session.lastY;
+    if (zoom !== session.zoomAnchor) {
+      // Zoom changed mid-drag: re-anchor at the last processed position so the card does not jump.
+      session.rawAnchor = session.raw;
+      session.clientAnchor = { x: session.lastX, y: session.lastY };
+      session.zoomAnchor = zoom;
+    }
     session.lastX = event.clientX;
     session.lastY = event.clientY;
+    session.raw = {
+      x: session.rawAnchor.x + (event.clientX - session.clientAnchor.x) / zoom,
+      y: session.rawAnchor.y + (event.clientY - session.clientAnchor.y) / zoom,
+    };
     const stage = stageRef.current;
     if (!stage) return;
     const rect = stage.getBoundingClientRect();
@@ -146,8 +160,8 @@ export function useOrbitDrag({
     const height = frameRef.current?.content.height || rect.height;
     const padX = Math.min(width / 2, (measured.width * scale) / 2);
     const padY = Math.min(height / 2, (measured.height * scale) / 2);
-    const x = clamp(session.point.x + stepX / zoom, padX, Math.max(padX, width - padX));
-    const y = clamp(session.point.y + stepY / zoom, padY, Math.max(padY, height - padY));
+    const x = clamp(session.raw.x, padX, Math.max(padX, width - padX));
+    const y = clamp(session.raw.y, padY, Math.max(padY, height - padY));
     session.point = { x, y };
     engineRef.current.setDrag({ id: session.id, point: session.point });
     wakeRef.current();
@@ -198,6 +212,10 @@ export function useOrbitDrag({
       lastY: event.clientY,
       startPoint: point,
       point: { ...point },
+      raw: { ...point },
+      rawAnchor: { ...point },
+      clientAnchor: { x: event.clientX, y: event.clientY },
+      zoomAnchor: NaN,
       el: element,
       moved: false,
       sawButtons: (event.buttons ?? 0) > 0,
