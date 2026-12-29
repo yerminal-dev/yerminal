@@ -1,3 +1,4 @@
+# The user's own sub-agent defaults (permission, answers, tool, model) are in Settings > Terminal > Sub-agents, not in this file.
 # `permission_args` are the flags a sub-agent start adds for a permission level (`ask`, `edits`,
 # `auto`, `full`); a missing or empty `ask` adds nothing. Any other level without flags is
 # unsupported for that tool, except that a missing `auto` runs as `edits` (never as `full`).
