@@ -121,7 +121,7 @@ describe("orbit drag release safety", () => {
     fireEvent(window, new Event("blur"));
     expect(c0.classList.contains("is-dragging")).toBe(false);
     expect(tracked.dropCount()).toBe(1);
-    fireEvent.click(c0);
+    fireEvent.click(c0, { detail: 1 });
     expect(onOpen).not.toHaveBeenCalled();
   });
 
@@ -235,5 +235,85 @@ describe("orbit drag release safety", () => {
     expect(c0.classList.contains("is-dragging")).toBe(true);
     view.unmount();
     expect(tracked.dropCount()).toBe(2);
+  });
+
+  it("opens on keyboard Enter right after drag released over sidebar", () => {
+    const { card, sidebar, tracked, onOpen } = renderStage();
+    const c0 = card("c0");
+    startDrag(c0, 1);
+    dispatchPointer(sidebar, "pointerup", { pointerId: 1, button: 0, buttons: 0, clientX: 30, clientY: 200 });
+    expect(c0.classList.contains("is-dragging")).toBe(false);
+    expect(tracked.dropCount()).toBe(1);
+    const openBtn = c0.querySelector(".orbit-card-open") as HTMLButtonElement;
+    openBtn.focus();
+    fireEvent.keyDown(openBtn, { key: "Enter" });
+    fireEvent.click(openBtn, { detail: 0 });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith("c0");
+  });
+
+  it("swallows late pointer click after blur-ended drag while allowing keyboard Enter", () => {
+    const { card, tracked, onOpen } = renderStage();
+    const c0 = card("c0");
+    const openBtn = c0.querySelector(".orbit-card-open") as HTMLButtonElement;
+
+    // Blur ends drag -> keyboard Enter opens immediately, late pointer click after release is still swallowed.
+    startDrag(c0, 1);
+    fireEvent(window, new Event("blur"));
+    expect(c0.classList.contains("is-dragging")).toBe(false);
+    expect(tracked.dropCount()).toBe(1);
+    openBtn.focus();
+    fireEvent.keyDown(openBtn, { key: "Enter" });
+    fireEvent.click(openBtn, { detail: 0 });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    dispatchPointer(c0, "pointerup", { pointerId: 1, button: 0, buttons: 0, clientX: 260, clientY: 240 });
+    fireEvent.click(c0, { detail: 1 });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    // Blur ends drag -> late pointer click after release does not open, then Enter opens.
+    startDrag(c0, 2);
+    fireEvent(window, new Event("blur"));
+    dispatchPointer(c0, "pointerup", { pointerId: 2, button: 0, buttons: 0, clientX: 260, clientY: 240 });
+    fireEvent.click(c0, { detail: 1 });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(openBtn, { key: "Enter" });
+    fireEvent.click(openBtn, { detail: 0 });
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an active drag going across stage re-renders with new cards, prefs, and onOpen props", () => {
+    const cards = makeCards();
+    const { view, card, tracked, onChoice, onCardMenu, onMinimize } = renderStage(cards);
+    const c0 = card("c0");
+    startDrag(c0, 4);
+    expect(c0.classList.contains("is-dragging")).toBe(true);
+    expect(tracked.dropCount()).toBe(0);
+
+    const nextCards = cards.map((c) => ({ ...c, task: `${c.task}-updated` }));
+    const nextPrefs: OrbitPrefs = { running: true, speed: 2 };
+    const nextOnOpen = vi.fn();
+    view.rerender(
+      <div>
+        <aside data-testid="sidebar">sidebar</aside>
+        <OrbitStage
+          cards={nextCards}
+          engine={tracked.engine}
+          prefs={nextPrefs}
+          openId={null}
+          onOpen={nextOnOpen}
+          onChoice={onChoice}
+          onCardMenu={onCardMenu}
+          onMinimize={onMinimize}
+        />
+      </div>,
+    );
+    expect(c0.classList.contains("is-dragging")).toBe(true);
+    expect(tracked.dropCount()).toBe(0);
+    dispatchPointer(window, "pointermove", { pointerId: 4, button: 0, buttons: 1, clientX: 320, clientY: 280 });
+    expect(c0.classList.contains("is-dragging")).toBe(true);
+    dispatchPointer(window, "pointerup", { pointerId: 4, button: 0, buttons: 0, clientX: 320, clientY: 280 });
+    expect(c0.classList.contains("is-dragging")).toBe(false);
+    expect(tracked.dropCount()).toBe(1);
+    expect(nextOnOpen).not.toHaveBeenCalled();
   });
 });

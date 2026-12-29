@@ -52,8 +52,35 @@ export function useOrbitDrag({
 }: Params) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const dragRef = useRef<DragSession | null>(null);
-  const suppressClickIdRef = useRef<string | null>(null);
+  const clearSuppressRef = useRef<() => void>(() => {});
   const lastEventRef = useRef<Event | null>(null);
+
+  const armClickSuppression = useCallback((cardId: string, isRelease: boolean) => {
+    clearSuppressRef.current();
+    let timer: number | null = null;
+    const clear = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      window.removeEventListener("click", onClick, true);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      if (clearSuppressRef.current === clear) clearSuppressRef.current = () => {};
+    };
+    const onClick = (event: MouseEvent) => {
+      if (event.detail === 0) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target?.closest(`[data-orbit-card-id="${cardId}"]`)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      clear();
+    };
+    const onPointerDown = () => clear();
+    clearSuppressRef.current = clear;
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    if (isRelease) timer = window.setTimeout(clear, 0);
+  }, []);
 
   const endSession = useCallback((session: DragSession, isRelease: boolean) => {
     if (session.ended) return;
@@ -65,14 +92,17 @@ export function useOrbitDrag({
         session.el.releasePointerCapture(session.pointerId);
       }
     } catch { /* optional */ }
-    if (session.moved || !isRelease) suppressClickIdRef.current = session.id;
+    if (session.moved || !isRelease) armClickSuppression(session.id, isRelease);
     if (!session.moved) return;
     engineRef.current.setDrag(null);
     draggingRef.current = null;
     setDraggingId(null);
     if (reducedRef.current) writeFrame(engineRef.current.step(60, { moving: false, speed: prefsRef.current.speed }));
     wakeRef.current();
-  }, [engineRef, draggingRef, reducedRef, prefsRef, wakeRef, writeFrame]);
+  }, [armClickSuppression, engineRef, draggingRef, reducedRef, prefsRef, wakeRef, writeFrame]);
+
+  const endSessionRef = useRef(endSession);
+  endSessionRef.current = endSession;
 
   const applyMove = useCallback((event: PointerEvent) => {
     if (lastEventRef.current === event) return;
@@ -125,11 +155,12 @@ export function useOrbitDrag({
   }, [cards, endSession]);
 
   useEffect(() => () => {
-    if (dragRef.current) endSession(dragRef.current, false);
-  }, [endSession]);
+    if (dragRef.current) endSessionRef.current(dragRef.current, false);
+    clearSuppressRef.current();
+  }, []);
 
   const handleCardPointerDown = useCallback((card: OrbitCardData, event: ReactPointerEvent<HTMLElement>) => {
-    suppressClickIdRef.current = null;
+    clearSuppressRef.current();
     if (event.button !== 0) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest("button")) return;
@@ -189,14 +220,7 @@ export function useOrbitDrag({
     applyEnd(event.nativeEvent, false);
   }, [applyEnd]);
 
-  const handleOpen = useCallback((id: string) => {
-    if (suppressClickIdRef.current !== null) {
-      const suppressed = suppressClickIdRef.current;
-      suppressClickIdRef.current = null;
-      if (suppressed === id) return;
-    }
-    onOpen(id);
-  }, [onOpen]);
+  const handleOpen = useCallback((id: string) => onOpen(id), [onOpen]);
 
   return {
     draggingId,
