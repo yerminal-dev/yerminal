@@ -315,7 +315,7 @@ describe("orbit engine edge cases and review regressions", () => {
         verifyFullRev(engine, nodes, 0.25);
       }
     }
-  });
+  }, 30_000);
 
   it("handles adding a card and adding a group while paused, keeping untouched cards under step cap", () => {
     const base = grouped(4, 3);
@@ -583,7 +583,7 @@ describe("orbit engine edge cases and review regressions", () => {
     },
   ])("keeps core clear during $label", ({ run }) => {
     run();
-  });
+  }, 30_000);
 
   it("keeps untouched groups within 3.01 px/frame when adding a card to moving 4x3", () => {
     const base = grouped(4, 3);

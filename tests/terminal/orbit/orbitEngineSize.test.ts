@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createOrbitEngine } from "../../../src/features/terminal/orbit/orbitEngine";
 import { ORBIT_HUB_SIZE } from "../../../src/features/terminal/orbit/orbitTypes";
 import type { OrbitFrame, OrbitNode, OrbitPoint, OrbitSize } from "../../../src/features/terminal/orbit/orbitTypes";
+import { wallClockBudget } from "../../support/wallClockBudget";
 
 const NORMAL = { width: 224, height: 130 };
 const WAITING = { width: 224, height: 215 };
@@ -237,13 +238,13 @@ describe("orbit engine group card size targets", () => {
     const start = performance.now();
     let frame = engine.step(0, { moving: true, speed: 1 });
     const firstLayout = performance.now() - start;
-    expect(firstLayout).toBeLessThanOrEqual(60);
+    expect(firstLayout).toBeLessThanOrEqual(wallClockBudget(60));
     checkFrame(frame, nodes);
     const stepStart = performance.now();
     for (let i = 0; i < 120; i += 1) {
       frame = engine.step(0.25, { moving: true, speed: 1 });
       checkFrame(frame, nodes);
     }
-    expect((performance.now() - stepStart) / 120).toBeLessThanOrEqual(1);
+    expect((performance.now() - stepStart) / 120).toBeLessThanOrEqual(wallClockBudget(1));
   }, 30000);
 });

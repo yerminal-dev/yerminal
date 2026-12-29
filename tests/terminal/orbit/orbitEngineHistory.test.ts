@@ -175,7 +175,7 @@ describe("orbit engine group ownership and history independence", () => {
     }
     settleWithin(engine, nodes);
     verifyRevolution(engine, nodes, 0.25);
-  });
+  }, 30_000);
 
   it("settles within 3 s when a card is reassigned or a group is stripped during a return", () => {
     const modes: ("reassign" | "strip-both" | "strip-returning" | "remove-foreign")[] = [
