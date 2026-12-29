@@ -11,6 +11,7 @@ import type { DiffVersions } from "../git/diffEditorModel";
 import { useFloatingEditorLayout, type EditorLayoutMode, type EditorResizeDirection } from "./floatingEditorLayout";
 import { PointerMenu, type PointerMenuTarget } from "../workspace/PointerMenu";
 import { editorTabMenuItems } from "./editorTabMenu";
+import { EditorTabStrip } from "./EditorTabStrip";
 import "./floating-editor-layout.css";
 import "./editor-ember.css";
 
@@ -195,8 +196,8 @@ function EditorGroupPane({ enabledLanguages, fontFamily, fontSize, minimap, them
       </div>
     </header>}
     <PointerMenu target={tabMenu} onClose={closeTabMenu} onEscape={returnTabMenuFocus} />
-    <nav className="editor-file-tabs" role="tablist" aria-label={group.name + " open files"} onContextMenu={openTabMenu}>
-      {groupTabs.map((tab) => <div className={"editor-file-tab" + (group.activeTabId === tab.id ? " selected" : "")} key={tab.id} data-tab-id={tab.id} onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }} onAuxClick={(event) => { if (event.button !== 1) return; event.preventDefault(); event.stopPropagation(); onClose(tab.id); }}>
+    <EditorTabStrip groupName={group.name} activeTabId={group.activeTabId} tabKey={group.tabIds.join("|")} onContextMenu={openTabMenu}>
+      {groupTabs.map((tab) => <div className={"editor-file-tab" + (group.activeTabId === tab.id ? " selected" : "")} key={tab.id} data-tab-id={tab.id} onClick={(event) => { if (event.target instanceof Element && event.target.closest(".editor-file-tab-select, .editor-file-tab-close")) return; onSelect(group.id, tab.id); }} onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }} onAuxClick={(event) => { if (event.button !== 1) return; event.preventDefault(); event.stopPropagation(); onClose(tab.id); }}>
         <button className="editor-file-tab-select" role="tab" aria-selected={group.activeTabId === tab.id} onClick={() => onSelect(group.id, tab.id)} type="button" title={tab.path + " · Middle-click to close"}>
           <span className="editor-file-tab-icon" aria-hidden="true">{tab.name.split(".").pop()?.slice(0, 2).toUpperCase() ?? "·"}</span>
           <span>{tab.name}</span>
@@ -207,7 +208,7 @@ function EditorGroupPane({ enabledLanguages, fontFamily, fontSize, minimap, them
         <button className="editor-file-tab-close" aria-label={"Close " + tab.name} title={"Close " + tab.name} onClick={() => onClose(tab.id)} type="button">×</button>
       </div>)}
       {groupTabs.length === 0 && <span className="editor-tabs-empty">No open files</span>}
-    </nav>
+    </EditorTabStrip>
     {activeTab?.view === "image" ? <ImagePreview key={activeTab.id} root={activeTab.root} path={activeTab.path} name={activeTab.name} onOpenSource={onOpenSource && /\.svg$/i.test(activeTab.path) ? () => onOpenSource(activeTab) : undefined} />
     : activeTab ? <>
       <EditorDiskNotice tab={activeTab} onReload={onReload} onOverwrite={onOverwrite} />
