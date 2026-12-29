@@ -98,9 +98,9 @@ function satelliteRadius(
       const proj = rx * u.ux + ry * u.uy;
       const perp = Math.sqrt(Math.max(0, rx * rx + ry * ry - proj * proj));
       const clearR = Math.hypot(box.hw, box.hh) + uRad + gap;
-      const limit = clearR * Math.SQRT2;
-      if (perp < limit) {
-        const need = proj + limit - perp;
+      if (perp < clearR * 2 && proj + clearR > 0) {
+        const t = Math.min(1, (clearR * 2 - perp) / clearR);
+        const need = (proj + clearR) * t;
         if (need > radius) radius = need;
       }
     }
