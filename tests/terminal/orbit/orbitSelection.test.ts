@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ORBIT_SELECTION_EVENTS, blockOrbitSelection } from "../../../src/features/terminal/orbit/orbitSelection";
 
 /** A press or selection that starts in the Orbit stage is cancelled; the rename field keeps its text selectable. */
@@ -87,5 +87,14 @@ describe("orbit selection guard", () => {
     (view.querySelector("span") as HTMLElement).dispatchEvent(new Event("mousedown", { bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(inside);
     dialog.remove();
+  });
+
+  it("moves focus from a press without the keyboard focus ring", () => {
+    const view = mount(`<div class="orbit-dock"><button id="dock">Free</button></div>`);
+    const button = view.querySelector("#dock") as HTMLButtonElement;
+    const focus = vi.spyOn(button, "focus");
+    button.dispatchEvent(new Event("mousedown", { bubbles: true, cancelable: true }));
+    expect(focus).toHaveBeenCalledWith(expect.objectContaining({ focusVisible: false }));
+    focus.mockRestore();
   });
 });

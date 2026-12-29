@@ -16,7 +16,8 @@ export function blockOrbitSelection(event: Event): void {
   const view = event.currentTarget instanceof Element ? event.currentTarget : null;
   for (let el: Element | null = target; el && el !== view; el = el.parentElement) {
     if (el instanceof HTMLElement && el.matches(FOCUS_TARGET) && !(el as HTMLButtonElement).disabled && el.getAttribute("aria-disabled") !== "true") {
-      el.focus({ preventScroll: true });
+      // a press is not keyboard use: focus moves without the focus ring that keyboard focus shows
+      el.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
       return;
     }
   }
